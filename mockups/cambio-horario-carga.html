@@ -85,15 +85,25 @@
   .hbar .b { height:12px; border-radius:6px; background:#ffffff0a; overflow:hidden; display:flex; }
   .hbar .b i { display:block; height:100%; }
   [hidden] { display:none !important; }
+  .rol { display:inline-flex; gap:4px; border:1px dashed #fbbf2466; border-radius:12px; padding:4px; margin-bottom:12px; font-size:12px; align-items:center; color:#fbbf24; }
+  .rol button { border:0; background:none; color:var(--sub); padding:6px 10px; border-radius:8px; cursor:pointer; font-size:12px; }
+  .rol button.on { background:#fbbf2422; color:#fbbf24; font-weight:600; }
+  .item { border:1px solid var(--line); background:var(--surface); border-radius:16px; padding:12px 14px; margin-bottom:8px; }
+  .item .cab { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:12px; color:var(--sub); }
+  .item .txt { margin-top:4px; }
+  .item .acc { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .btn.ok { background:#059669; border-color:#059669; color:#fff; font-weight:600; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="maqueta">MAQUETA · datos de ejemplo (CF RIVERA, jueves 03/12), nada se guarda. Probá cambiar horas, motivos y quién cubre.</div>
-  <h1><span style="color:var(--violet)">⇄</span> Cambios de horario</h1>
-  <p class="lead">Cada cambio se compara con la carga horaria de cada legajo: las horas que deja alguien se tienen que cubrir todas. A fin de mes, el informe junta las horas y las horas extra de cada legajo.</p>
+  <div class="maqueta">MAQUETA · datos de ejemplo (CF RIVERA, jueves 03/12), nada se guarda. Con «Ver como» cambiás entre lo que ve el local y lo que ve RR. HH.</div>
+  <div class="rol">Ver la maqueta como: <button class="on" data-rol="local">Local (CF RIVERA)</button><button data-rol="rrhh">RR. HH. / admin</button></div>
+  <h1><span style="color:var(--violet)">⇄</span> <span id="titulo">Cambios de horario</span></h1>
+  <p class="lead" id="lead">Cada cambio se compara con la carga horaria de cada legajo: las horas que deja alguien se tienen que cubrir todas. A fin de mes, el informe junta las horas y las horas extra de cada legajo.</p>
   <div class="tabs" id="tabs">
     <button class="tab on" data-v="cargar">Cargar cambio<small>local: encargado, sub, cajero</small></button>
+    <button class="tab" data-v="aprobar">Para aprobar<small>RR. HH. y admin</small></button>
     <button class="tab" data-v="motivos">Motivos<small>RR. HH. y admin</small></button>
     <button class="tab" data-v="valor">Valor hora extra<small>RR. HH. y admin</small></button>
     <button class="tab" data-v="informe">Informe del mes<small>RR. HH. y admin</small></button>
@@ -140,6 +150,22 @@
     <div class="resumen" id="resumen"></div>
     <button class="enviar" id="enviar">Enviar a RR. HH.</button>
     <p class="ayuda" id="porQue" style="text-align:center;margin-top:6px"></p>
+
+    <div style="margin-top:28px">
+      <h2>Planillas cargadas por CF RIVERA</h2>
+      <p class="ayuda" style="margin:0 0 8px">Todo lo que cargó el local y en qué quedó. Mientras está pendiente se puede borrar.</p>
+      <div class="chips" id="filtroLocal" style="margin-bottom:10px"></div>
+      <div id="listaLocal"></div>
+    </div>
+  </section>
+
+  <!-- ================= PARA APROBAR (RR. HH.) ================= -->
+  <section id="v-aprobar" hidden>
+    <div class="fila" style="margin-bottom:10px">
+      <select class="campo" style="width:auto"><option>Todos los locales</option><option>CF RIVERA</option><option>NVO CENTRO</option></select>
+      <div class="chips" id="filtroRrhh"></div>
+    </div>
+    <div id="listaRrhh"></div>
   </section>
 
   <!-- ================= MOTIVOS ================= -->
@@ -355,7 +381,7 @@ function pintar() {
         const ex = extra(t[1] - t[0], t[0], finde, p.area)
         const queda = p.plan.length ? `trabaja ${p.plan.map(([x, y]) => `${fmt(h2m(x))} a ${fmt(h2m(y))}`).join(' y ')} → suma ${fmtH(t[1] - t[0])}` : `estaba de franco → viene ${fmtH(t[1] - t[0])}`
         tag = `<span class="tag t-ok">${queda}</span> ` + (comp === 'pagar'
-          ? (ex.total ? `<span class="tag t-vio">${fmtH(ex.total)} extra a pagar${ex.n ? ` (${fmtH(ex.n)} nocturnas)` : ''} · ${pesos(ex.plata)}</span>` : `<span class="tag t-warn">${p.area === 'locales' ? 'menos de 1 h completa: no se paga' : 'menos de 30 min: no se paga'}</span>`)
+          ? (ex.total ? `<span class="tag t-vio">${fmtH(ex.total)} extra a pagar${ex.n ? ` (${fmtH(ex.n)} nocturnas)` : ''} ${rol === 'rrhh' ? ` · ${pesos(ex.plata)}` : ''}</span>` : `<span class="tag t-warn">${p.area === 'locales' ? 'menos de 1 h completa: no se paga' : 'menos de 30 min: no se paga'}</span>`)
           : `<span class="tag t-ok">${comp === 'devuelve' ? 'se le devuelve otro día' : 'arreglan entre ellos'}</span>`)
       }
     } else if (c.leg) { tag = '<span class="tag t-warn">poné de qué hora a qué hora</span>'; problemas.push('falta el horario de alguien que cubre') }
@@ -452,12 +478,17 @@ function pintarInforme() {
 
 // ---------- eventos ----------
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-v]'); if (t) { document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t)); for (const v of ['cargar', 'motivos', 'valor', 'informe']) $('v-' + v).hidden = v !== t.dataset.v; return }
+  const t = e.target.closest('[data-v]'); if (t) { verTab(t.dataset.v); return }
   const ev = e.target.closest('[data-ev]'); if (ev) { evento = ev.dataset.ev; pintar(); return }
   const mo = e.target.closest('[data-mo]'); if (mo) { motivoId = +mo.dataset.mo; pintar(); return }
   const q = e.target.closest('[data-quitar]'); if (q) { cubridores.splice(+q.dataset.quitar, 1); pintar(); return }
   if (e.target.id === 'masCubre') { const hu = hueco(persona($('quien').value)); cubridores.push({ leg: '', de: '', a: '', comp: 'pagar' }); pintar(); return }
-  if (e.target.id === 'enviar') { alert('Maqueta: se enviaría a RR. HH. como «Pendiente».'); return }
+  if (e.target.id === 'enviar') { enviar(); return }
+  const r = e.target.closest('[data-rol]'); if (r) { rol = r.dataset.rol; aplicarRol(); return }
+  const fi = e.target.closest('[data-fil]'); if (fi) { filtro[fi.dataset.lado] = fi.dataset.fil; pintarListas(); return }
+  const ap = e.target.closest('[data-ap]'); if (ap) { const x = PLANILLAS.find((p) => p.id === +ap.dataset.ap); x.e = 'Aprobado'; x.res = 'RR. HH. · hoy'; pintarListas(); return }
+  const re = e.target.closest('[data-re]'); if (re) { const x = PLANILLAS.find((p) => p.id === +re.dataset.re); const m = prompt('Motivo del rechazo'); if (m != null) { x.e = 'Rechazado'; x.rech = m || 'Sin motivo'; pintarListas() } return }
+  const bz = e.target.closest('[data-bz]'); if (bz) { if (confirm('¿Borrar esta planilla pendiente?')) { PLANILLAS = PLANILLAS.filter((p) => p.id !== +bz.dataset.bz); pintarListas() } return }
   if (e.target.id === 'nuevoMotivo') { abrirEditor(null); return }
   const ed = e.target.closest('[data-ed]'); if (ed) { abrirEditor(MOTIVOS.find((m) => m.id === +ed.dataset.ed)); return }
   const bo = e.target.closest('[data-bo]'); if (bo) { if (confirm('¿Borrar el motivo? Los cambios ya cargados lo conservan.')) { MOTIVOS = MOTIVOS.filter((m) => m.id !== +bo.dataset.bo); pintarMotivos(); pintar() } return }
@@ -476,7 +507,57 @@ document.addEventListener('input', (e) => {
   if (el.id === 'detalle' || el.id === 'fecha') pintar()
 })
 document.addEventListener('change', (e) => { if (e.target.dataset.c) { cubridores[+e.target.dataset.i][e.target.dataset.c] = e.target.value; pintar() } else if (['quien', 'cargador', 'fecha'].includes(e.target.id)) pintar() })
-pintar(); pintarMotivos(); pintarInforme()
+// ---------- planillas cargadas y roles ----------
+let rol = 'local'
+const filtro = { local: 'Todas', rrhh: 'Pendiente' }
+let PLANILLAS = [
+  { id: 5, local: 'CF RIVERA', f: 'Sábado 28/11', ev: 'No viene', h: '10 a 21', quien: 'ALESSANDRINI MATIAS', mot: 'Examen / estudio', col: '#0ea5e9', cubre: 'BOSSANA M. CONSTANZA 10 a 14 · JAYO CAMILA 14 a 21', por: 'JAYO CORONEL CAMILA', e: 'Pendiente', comp: true },
+  { id: 4, local: 'NVO CENTRO', f: 'Viernes 27/11', ev: 'Se va antes', h: '18 a 22', quien: 'VIVANCO FEDERICO', mot: 'Trámite', col: '#14b8a6', cubre: 'OLEA LESLIE 18 a 22', por: 'COMBA GERMAN', e: 'Pendiente' },
+  { id: 3, local: 'CF RIVERA', f: 'Martes 24/11', ev: 'Se va antes', h: '17 a 21', quien: 'JAYO CORONEL CAMILA', mot: 'Médico / enfermedad', col: '#f87171', cubre: 'LUNA EMIR 17 a 21', por: 'BOSSANA M. CONSTANZA', e: 'Aprobado', res: 'RR. HH. · 25/11', comp: true },
+  { id: 2, local: 'CF RIVERA', f: 'Lunes 23/11', ev: 'Hace horas extra', h: '18 a 21', quien: 'LOPEZ NAESSENS NAHUEL', mot: 'Mucha gente / inventario', col: '#22c55e', cubre: '', por: 'JAYO CORONEL CAMILA', e: 'Rechazado', rech: 'Los PPP no pueden hacer horas extra' },
+  { id: 1, local: 'CF RIVERA', f: 'Jueves 19/11', ev: 'Llega tarde', h: '10 a 11', quien: 'LUNA EMIR ISAAC', mot: 'Llegada tarde (transporte)', col: '#fb923c', cubre: '', por: 'JAYO CORONEL CAMILA', e: 'Aprobado', res: 'RR. HH. · 20/11' },
+]
+const CLASE = { Pendiente: 't-warn', Aprobado: 't-ok', Rechazado: 't-bad' }
+function tarjeta(p, lado) {
+  return `<div class="item"><div class="cab"><b style="color:var(--ink)">${p.f}</b>${lado === 'rrhh' ? `<span>${p.local}</span>` : ''}<span class="tag ${CLASE[p.e]}">${p.e}</span>
+      <span><span class="dot" style="background:${p.col}"></span> ${p.mot}</span>${p.comp ? '<span>📎 comprobante</span>' : ''}</div>
+    <div class="txt"><b>${p.quien}</b> · ${p.ev.toLowerCase()} · ${p.h}</div>
+    ${p.cubre ? `<div class="ayuda">Cubren: ${p.cubre}</div>` : ''}
+    <div class="ayuda">Lo cargó ${p.por}${p.res ? ` · aprobado por ${p.res}` : ''}${p.rech ? ` · <span style="color:var(--red)">rechazado: ${p.rech}</span>` : ''}</div>
+    ${p.e === 'Pendiente' ? `<div class="acc">${lado === 'rrhh' ? `<button class="btn ok" data-ap="${p.id}">Aprobar</button><button class="btn del" data-re="${p.id}">Rechazar</button>` : ''}<button class="btn" data-bz="${p.id}">Borrar</button></div>` : ''}</div>`
+}
+function pintarListas() {
+  const cuenta = (lista, e) => e === 'Todas' ? lista.length : lista.filter((p) => p.e === e).length
+  const propias = PLANILLAS.filter((p) => p.local === 'CF RIVERA')
+  $('filtroLocal').innerHTML = ['Todas', 'Pendiente', 'Aprobado', 'Rechazado'].map((e) => `<span class="chip ${filtro.local === e ? 'on' : ''}" data-fil="${e}" data-lado="local">${e === 'Todas' ? 'Todas' : e + 's'} ${cuenta(propias, e)}</span>`).join('')
+  $('listaLocal').innerHTML = propias.filter((p) => filtro.local === 'Todas' || p.e === filtro.local).map((p) => tarjeta(p, 'local')).join('') || '<p class="ayuda">No hay planillas.</p>'
+  $('filtroRrhh').innerHTML = ['Pendiente', 'Aprobado', 'Rechazado', 'Todas'].map((e) => `<span class="chip ${filtro.rrhh === e ? 'on' : ''}" data-fil="${e}" data-lado="rrhh">${e === 'Todas' ? 'Todas' : e + 's'} ${cuenta(PLANILLAS, e)}</span>`).join('')
+  $('listaRrhh').innerHTML = PLANILLAS.filter((p) => filtro.rrhh === 'Todas' || p.e === filtro.rrhh).map((p) => tarjeta(p, 'rrhh')).join('') || '<p class="ayuda">No hay planillas.</p>'
+}
+function verTab(v) {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x.dataset.v === v))
+  for (const k of ['cargar', 'aprobar', 'motivos', 'valor', 'informe']) $('v-' + k).hidden = k !== v
+}
+function aplicarRol() {
+  document.querySelectorAll('[data-rol]').forEach((b) => b.classList.toggle('on', b.dataset.rol === rol))
+  // el local solo carga y ve sus planillas: sin pestañas
+  $('tabs').hidden = rol === 'local'
+  $('titulo').textContent = rol === 'local' ? 'Nuevo cambio de horario' : 'Cambios de horario'
+  $('lead').textContent = rol === 'local'
+    ? 'Avisale a RR. HH. quién no va a estar y quién cubre esas horas. Se compara con la carga horaria: hasta que no estén cubiertas todas las horas no se puede enviar.'
+    : 'Cada cambio se compara con la carga horaria de cada legajo: las horas que deja alguien se tienen que cubrir todas. A fin de mes, el informe junta las horas y las horas extra de cada legajo.'
+  verTab(rol === 'local' ? 'cargar' : 'aprobar')
+  pintar()
+}
+function enviar() {
+  const g = persona($('quien').value)
+  PLANILLAS.unshift({ id: Date.now(), local: 'CF RIVERA', f: $('fecha').value.slice(8) + '/' + $('fecha').value.slice(5, 7), ev: EVENTOS.find((e) => e.id === evento).t, h: '', quien: g.n, mot: motivo().n, col: motivo().c,
+    cubre: cubridores.filter((c) => persona(c.leg)).map((c) => `${persona(c.leg).n} ${c.de} a ${c.a}`).join(' · '), por: persona($('cargador').value).n, e: 'Pendiente', comp: motivo().comprobante })
+  filtro.local = 'Pendiente'; pintarListas()
+  document.getElementById('listaLocal').scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+pintar(); pintarMotivos(); pintarInforme(); pintarListas(); aplicarRol()
 </script>
 </body>
 </html>
