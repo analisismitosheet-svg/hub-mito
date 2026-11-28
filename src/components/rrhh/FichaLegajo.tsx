@@ -4,8 +4,9 @@ import { supabase } from '@/lib/supabase'
 import { dow, ddmm, hhmm, horarioCorto, lunesDe, sumarDias, tramosDe, type Carga, type Emp, type Marcacion } from '@/lib/horarios'
 
 /* ------------------------------------------------------------------ */
-/*  Ficha del legajo (28/11/2026): se abre tocando un nombre en Carga   */
-/*  horaria o Marcaciones. El mes completo (26 al 25) de esa persona:   */
+/*  Ficha del legajo (28/11/2026): pestaña «Por legajo» de Carga        */
+/*  horaria y Marcaciones (se llega tocando un nombre). El mes completo */
+/*  (26 al 25) de esa persona:                                          */
 /*  lo planificado y lo que fichó cada día, con ausencias y llegadas    */
 /*  tarde, y la foto a la derecha. Foto en el bucket privado            */
 /*  legajos-fotos/<legajo>.jpg; la suben o cambian admin y rol rr_hh.   */
@@ -34,7 +35,8 @@ interface Props {
   /** admin o rol rr_hh: puede subir o cambiar la foto */
   puedeFoto: boolean
   feriados: Map<string, string>
-  onClose: () => void
+  /** Si viene, se muestra como ventana con botón para cerrar; si no, dentro de la pestaña «Por legajo» */
+  onClose?: () => void
 }
 
 export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feriados, onClose }: Props) {
@@ -72,6 +74,7 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
 
   // Cerrar con Escape
   useEffect(() => {
+    if (!onClose) return
     const f = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
@@ -115,10 +118,10 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
         if (p.length && t.length && aMin(t[t.length - 1][1]) < aMin(p[p.length - 1][1]) - TOLERANCIA) temprano++
         manuales += (m.marcas ?? '').split(' ').filter((x) => x.endsWith('M')).length
         if (m.incompleta) sinPareja++
-      } else if (p.length && f <= ultimoMarcado) ausencias++
+      } else if (p.length && f <= ultimoMarcado && !feriados.has(f)) ausencias++
     }
     return { plan, marcado, trabajados, ausencias, tarde, temprano, manuales, sinPareja }
-  }, [cargas, marcas, desde, hasta, ultimoMarcado])
+  }, [cargas, marcas, desde, hasta, ultimoMarcado, feriados])
 
   const dato = (t: string, v: string, clase = 'text-ink') => (
     <div className="rounded-xl border border-line bg-surface2 px-3 py-2">
@@ -128,8 +131,14 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
   )
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-6" onClick={onClose} role="dialog" aria-modal="true" aria-label={`Ficha de ${emp.nombre}`}>
-      <div className="w-full max-w-6xl rounded-2xl border border-line bg-[var(--surface-solid)] p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div
+      className={onClose ? 'fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-6' : 'mb-4'}
+      onClick={onClose} role={onClose ? 'dialog' : undefined} aria-modal={onClose ? true : undefined} aria-label={`Ficha de ${emp.nombre}`}
+    >
+      <div
+        className={onClose ? 'w-full max-w-6xl rounded-2xl border border-line bg-[var(--surface-solid)] p-4 shadow-2xl' : 'rounded-2xl border border-line bg-surface p-4'}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <p className={`text-xs font-bold ${emp.plan ? 'text-emerald-500' : 'text-sky-500'}`}>{emp.puesto || emp.local}</p>
@@ -139,7 +148,7 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
               {emp.horasSem != null && <> · {String(emp.horasSem).replace('.', ',')} h semanales</>} · {titulo} (del {ddmm(desde)} al {ddmm(hasta)})
             </p>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-sub hover:bg-surface2 hover:text-ink" aria-label="Cerrar"><X size={20} /></button>
+          {onClose && <button onClick={onClose} className="rounded-lg p-1.5 text-sub hover:bg-surface2 hover:text-ink" aria-label="Cerrar"><X size={20} /></button>}
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1fr_15rem]">
@@ -169,8 +178,8 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
                           const t = tramosDe(m?.horario)
                           const tarde = !!(p.length && t.length && aMin(t[0][0]) > aMin(p[0][0]) + TOLERANCIA)
                           const temprano = !!(p.length && t.length && aMin(t[t.length - 1][1]) < aMin(p[p.length - 1][1]) - TOLERANCIA)
-                          const ausente = !m && p.length > 0 && !!ultimoMarcado && f <= ultimoMarcado
                           const fer = feriados.get(f)
+                          const ausente = !m && p.length > 0 && !!ultimoMarcado && f <= ultimoMarcado && !fer
                           const fondo = ausente ? 'border-red-500/40 bg-red-500/10' : c?.tipo === 'vacaciones' ? 'border-line bg-teal-500/10'
                             : c?.tipo === 'licencia' ? 'border-line bg-amber-500/10' : !p.length && !m ? 'border-line bg-sky-500/5' : 'border-line'
                           const manuales = new Set((m?.marcas ?? '').split(' ').filter((x) => x.endsWith('M')).map((x) => x.slice(0, -1)))

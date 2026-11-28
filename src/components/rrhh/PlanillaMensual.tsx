@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Search, Store, Trash2, User, UserPlus, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import FichaLegajo from '@/components/rrhh/FichaLegajo'
@@ -259,7 +259,6 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const [eleccion, setEleccion] = useState<{ emp: Emp; otros: string[] } | null>(null)
   const [accion, setAccion] = useState<{ legajo: string; tipo: 'mover' | 'quitar'; destino?: string } | null>(null)
   const [trabajando, setTrabajando] = useState(false)
-  const [ficha, setFicha] = useState<Emp | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
 
@@ -340,18 +339,23 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     return out
   }
 
+  // Al cambiar de mes rápido, una respuesta vieja que llega tarde no tiene que pisar la del mes que se ve
+  const pedido = useRef(0)
   const cargar = useCallback(async () => {
     const sb = supabase
     if (!sb) { setCargando(false); return }
+    const yo = ++pedido.current
     setCargando(true)
     setError(null)
     const [cs, ms] = await Promise.all([
       leerTabla<Carga>('rrhh_carga_horaria', 'legajo,fecha,local,horario,horas,tipo', desde, hasta),
       esCarga ? Promise.resolve([] as Marcacion[]) : leerTabla<Marcacion>('rrhh_marcaciones', 'legajo,fecha,local,marcas,horario,horas,incompleta', desde, hasta),
     ])
+    if (yo !== pedido.current) return
     setCargas(new Map(cs.map((c) => [`${c.legajo}|${c.fecha}`, { ...c, horas: Number(c.horas) }])))
     setMarcas(new Map(ms.map((m) => [`${m.legajo}|${m.fecha}`, { ...m, horas: Number(m.horas) }])))
     const { data: fer } = await sb.from('objetivos_feriados').select('fecha,motivo').is('local', null).gte('fecha', desde).lte('fecha', hasta)
+    if (yo !== pedido.current) return
     setFeriados(new Map(((fer as { fecha: string; motivo: string | null }[] | null) ?? []).map((f) => [f.fecha, f.motivo || 'Feriado'])))
     setCargando(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -641,9 +645,9 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                         <td className="sticky left-0 z-10 bg-[var(--surface-solid)] px-1 align-top">
                           <div className="flex gap-1">
                             <button
-                              onClick={() => setFicha(e)}
+                              onClick={() => { setLegajo(e.legajo); setVista('legajo'); setAviso(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                               className={`min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left leading-tight hover:underline ${e.plan ? 'bg-emerald-500/10' : 'bg-orange-500/10'}`}
-                              title="Ver el mes completo y la foto"
+                              title="Ver el mes completo de esta persona (pestaña Por legajo)"
                             >
                               <span className={`block text-[10px] font-bold ${e.plan ? 'text-emerald-500' : 'text-sky-500'}`}>{e.puesto}</span>
                               <span className="block text-[12px] font-semibold text-ink">{e.nombre}</span>
@@ -710,7 +714,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                           if (col.fuera) return <td key={col.key} />
                           return (
                             <td key={col.key} className="align-top">
-                              <DiaMarcas emp={e} marca={marcas.get(`${e.legajo}|${col.fecha}`)} carga={cargas.get(`${e.legajo}|${col.fecha}`)} pasado={!!col.fecha && col.fecha <= hastaMarcado} />
+                              <DiaMarcas emp={e} marca={marcas.get(`${e.legajo}|${col.fecha}`)} carga={cargas.get(`${e.legajo}|${col.fecha}`)} pasado={!!col.fecha && col.fecha <= hastaMarcado && !feriados.has(col.fecha)} />
                             </td>
                           )
                         })}
@@ -863,9 +867,16 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
         </p>
       )}
 
+      {/* Por legajo: el mes completo de la persona con su foto; en Carga horaria, debajo, su semana tipo para editar */}
+      {vista === 'legajo' && empLegajo && (
+        <FichaLegajo
+          key={`${empLegajo.legajo}|${desde}`} emp={personas[0] ?? empLegajo} desde={desde} hasta={hasta} titulo={periodo}
+          puedeFoto={puedeEditar} feriados={feriados}
+        />
+      )}
       {vista === 'legajo' && !empLegajo ? (
         <p className="rounded-2xl border border-line bg-surface p-4 text-sm text-sub">Buscá una persona, o tocá un nombre en la vista «Por local».</p>
-      ) : (
+      ) : vista === 'legajo' && !esCarga ? null : (
         <div className="rounded-2xl border border-line bg-surface p-3">
           {/* Cabecera: apertura · local y período · totales */}
           <div className="mb-3 flex flex-wrap items-stretch gap-2">
@@ -949,12 +960,6 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
           </>
         )}
       </div>
-      {ficha && (
-        <FichaLegajo
-          emp={ficha} desde={desde} hasta={hasta} titulo={periodo} puedeFoto={puedeEditar}
-          feriados={feriados} onClose={() => setFicha(null)}
-        />
-      )}
     </>
   )
 }
