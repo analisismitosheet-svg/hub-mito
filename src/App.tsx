@@ -1018,11 +1018,11 @@ export default function App() {
           />
           <Route
             path="/tareas"
-            element={
-              <PermissionRoute permiso="tareas.view">
-                <TareasTablero />
-              </PermissionRoute>
-            }
+            element={<Navigate to="/tareas/web" replace />}
+          />
+          <Route
+            path="/tareas/:areaId"
+            element={<TareasTablero />}
           />
           <Route
             path="/chat-ia"

@@ -1030,7 +1030,7 @@ export const APPS: AppDef[] = [
     description: 'Tablero de ideas, en marcha y hechas, con fecha de idea y de terminada.',
     icon: KanbanSquare,
     kind: 'internal',
-    target: '/tareas',
+    target: '/tareas/web',
     color: '#8b5cf6',
     permiso: 'tareas.view',
   },
@@ -1206,7 +1206,24 @@ export const APPS: AppDef[] = [
     color: '#64748b',
     permiso: 'requerimientos.tareas',
   },
+  // ===== Organizador de tareas en cada área (28/11/2026) =====
+  // El mismo tablero de WEB, uno por área: lo ve el que entra al área y cada
+  // uno ve sus tarjetas (sql/tareas_tablero_por_area.sql). WEB sigue arriba con tareas.view.
+  ...AREAS.filter((a) => a.id !== 'web').map((a): AppDef => ({
+    id: `organizador-tareas-${a.id}`,
+    areaId: a.id,
+    title: 'Organizador de tareas',
+    description: 'Tablero de ideas, en marcha y hechas, con fecha de idea y de terminada.',
+    icon: KanbanSquare,
+    kind: 'internal',
+    target: `/tareas/${a.id}`,
+    color: '#8b5cf6',
+    permiso: `area_${a.id}.view`,
+  })),
 ]
+
+/** Apps del organizador por área (se arman solas, no se reubican desde Roles). */
+export const esOrganizadorDeArea = (appId: string) => appId.startsWith('organizador-tareas-')
 
 export function appsDeArea(areaId: string): AppDef[] {
   return APPS.filter((a) => !a.enMenu && !a.oculto && (a.areaId === areaId || a.areaIds?.includes(areaId)))

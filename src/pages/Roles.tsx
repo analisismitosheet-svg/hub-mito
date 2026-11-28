@@ -8,6 +8,7 @@ import { coloresUnicos } from '@/lib/coloresUnicos'
 import {
   AREAS,
   APPS,
+  esOrganizadorDeArea,
   cargarOverridesAreas,
   invalidarOverridesAreas,
   cargarAccionesArea,
@@ -940,7 +941,7 @@ function UbicacionMenus() {
     return <div className="flex items-center gap-2 py-6 text-sub"><Loader2 size={16} className="animate-spin" aria-hidden /> Cargando…</div>
   }
 
-  const apps = APPS.filter((a) => !q || a.title.toLowerCase().includes(q.toLowerCase()))
+  const apps = APPS.filter((a) => !esOrganizadorDeArea(a.id) && (!q || a.title.toLowerCase().includes(q.toLowerCase())))
 
   return (
     <section className="max-w-5xl rounded-2xl border border-line bg-surface p-4 shadow-soft">

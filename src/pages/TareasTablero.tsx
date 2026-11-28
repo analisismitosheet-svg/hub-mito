@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CircleCheck, Clock, KanbanSquare, Lightbulb, Play, Plus, Trash2, X } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
+import PermissionRoute from '@/components/PermissionRoute'
+import { getArea } from '@/config/areas'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 
@@ -11,7 +14,9 @@ import { useAuth } from '@/context/AuthContext'
 /*  ponen solas las fechas (inicio al arrancar, fin al terminar) y se   */
 /*  pueden corregir tocando la tarjeta. Cada uno ve lo suyo; el admin   */
 /*  ve todo con selector de persona. Tabla tareas_tablero              */
-/*  (sql/tareas_tablero.sql), permiso tareas.view.                      */
+/*  (sql/tareas_tablero.sql). Uno por área en /tareas/<area>           */
+/*  (sql/tareas_tablero_por_area.sql): WEB pide tareas.view, el resto   */
+/*  el permiso de entrar al área (area_<id>.view).                      */
 /* ------------------------------------------------------------------ */
 
 type Estado = 'idea' | 'marcha' | 'hecha'
@@ -57,7 +62,26 @@ function lunesIso(hoy: string) {
   return d.toISOString().slice(0, 10)
 }
 
-export default function TareasTablero() {
+/** Ruta /tareas/:areaId: valida el área y el permiso antes de mostrar el tablero */
+export default function TareasTableroRuta() {
+  const { areaId = '' } = useParams()
+  const area = getArea(areaId)
+  if (!area) {
+    return (
+      <Layout>
+        <BackButton />
+        <p className="mt-4 text-sub">Área no encontrada.</p>
+      </Layout>
+    )
+  }
+  return (
+    <PermissionRoute permiso={area.id === 'web' ? 'tareas.view' : `area_${area.id}.view`}>
+      <TareasTablero key={area.id} area={area.id} nombreArea={area.name} />
+    </PermissionRoute>
+  )
+}
+
+function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string }) {
   const { isAdmin, user } = useAuth()
   const [tareas, setTareas] = useState<Tarea[]>([])
   const [cargando, setCargando] = useState(true)
@@ -79,17 +103,18 @@ export default function TareasTablero() {
     const { data, error: e } = await supabase
       .from('tareas_tablero')
       .select('id,usuario_id,titulo,nota,etiqueta,estado,fecha_idea,fecha_inicio,fecha_fin')
+      .eq('area', area)
       .order('fecha_idea', { ascending: false })
       .order('id', { ascending: false })
       .limit(1000)
     if (e) setError(e.message)
     setTareas((data as Tarea[] | null) ?? [])
     setCargando(false)
-  }, [])
+  }, [area])
   useEffect(() => { void cargar() }, [cargar])
   useEffect(() => {
-    if (isAdmin && supabase) void supabase.rpc('tareas_tablero_duenos').then(({ data }) => setDuenos((data as { id: string; nombre: string }[] | null) ?? []))
-  }, [isAdmin, tareas.length])
+    if (isAdmin && supabase) void supabase.rpc('tareas_tablero_duenos', { p_area: area }).then(({ data }) => setDuenos((data as { id: string; nombre: string }[] | null) ?? []))
+  }, [isAdmin, tareas.length, area])
 
   const lunes = lunesIso(hoy)
   const visibles = useMemo(() => tareas.filter((t) => {
@@ -124,7 +149,7 @@ export default function TareasTablero() {
     if (!titulo) { setErrNueva(true); return }
     const { data, error: e } = await supabase
       .from('tareas_tablero')
-      .insert({ titulo, etiqueta: etiquetaNueva, fecha_idea: hoy })
+      .insert({ titulo, etiqueta: etiquetaNueva, fecha_idea: hoy, area })
       .select('id,usuario_id,titulo,nota,etiqueta,estado,fecha_idea,fecha_inicio,fecha_fin')
       .single()
     if (e) { setError(e.message); return }
@@ -158,6 +183,7 @@ export default function TareasTablero() {
       <header className="mb-4 mt-2">
         <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
           <KanbanSquare size={22} className="text-violet-500" aria-hidden /> Organizador de tareas
+          <span className="text-base font-normal text-sub">· {nombreArea}</span>
         </h1>
         <p className="mt-1 text-sm text-sub">Arrastrá las tarjetas de una columna a otra. Las fechas se ponen solas; tocá una tarjeta para corregirlas.</p>
       </header>
