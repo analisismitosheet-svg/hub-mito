@@ -36,6 +36,8 @@ interface PropuestaPub {
   desde: string | null
   hasta: string | null
   vence_at: string
+  /** Todo lo vendido del día (también lo que no se sugiere); falta en links viejos */
+  venta_total?: number | null
   vencida: boolean
   confirmada: boolean
   confirmada_at: string | null
@@ -177,7 +179,7 @@ export default function PropuestaFranquicia() {
               <div className="ml-auto flex shrink-0 gap-1.5 text-center">
                 <div className="rounded-xl bg-neutral-950/10 px-2 py-1 leading-tight">
                   <p className="text-[9.5px] font-extrabold uppercase tracking-wide">Venta total</p>
-                  <p className="text-base font-black tabular-nums">{prop.items.reduce((s, i) => s + (Number(i.vendido) || 0), 0)} <span className="text-[10px] font-bold">u.</span></p>
+                  <p className="text-base font-black tabular-nums">{prop.venta_total ?? prop.items.reduce((s, i) => s + (Number(i.vendido) || 0), 0)} <span className="text-[10px] font-bold">u.</span></p>
                 </div>
                 <div className="rounded-xl bg-neutral-950 px-2 py-1 leading-tight text-amber-300">
                   <p className="text-[9.5px] font-extrabold uppercase tracking-wide">Disponible a reponer</p>
