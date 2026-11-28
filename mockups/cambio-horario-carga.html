@@ -3,262 +3,480 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nuevo cambio de horario</title>
+<title>Cambios de horario</title>
 <style>
-  :root { --bg:#0b0b10; --surface:rgba(255,255,255,.035); --surface2:rgba(255,255,255,.07); --solid:#101016; --line:rgba(255,255,255,.09);
-          --ink:#ececf1; --sub:#9a9aab; --violet:#8b5cf6; --teal:#14b8a6; --sky:#0ea5e9; --amber:#f59e0b; --red:#f87171; --green:#10b981; }
+  :root { --bg:#0b0b10; --surface:rgba(255,255,255,.035); --surface2:rgba(255,255,255,.07); --line:rgba(255,255,255,.09);
+          --ink:#ececf1; --sub:#9a9aab; --violet:#8b5cf6; --teal:#14b8a6; --sky:#0ea5e9; --amber:#f59e0b; --red:#f87171; --green:#10b981; --orange:#fb923c; }
   * { box-sizing:border-box; }
   body { margin:0; background:radial-gradient(1200px 500px at 10% -10%, #3b1d6e55, transparent), radial-gradient(900px 500px at 110% 10%, #0e4b5a44, transparent), var(--bg);
          color:var(--ink); font:14px/1.45 Inter, system-ui, sans-serif; padding:16px; min-height:100vh; }
-  .wrap { max-width:880px; margin:0 auto; }
+  .wrap { max-width:980px; margin:0 auto; }
   .maqueta { font-size:11px; color:#fbbf24; border:1px dashed #fbbf2466; border-radius:10px; padding:6px 10px; margin-bottom:12px; }
-  .volver { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:7px 12px; color:var(--ink); font-size:13px; }
-  h1 { font-size:24px; margin:12px 0 4px; display:flex; gap:8px; align-items:center; font-weight:600; }
-  .lead { color:var(--sub); margin:0 0 16px; font-size:14px; }
+  h1 { font-size:24px; margin:4px 0 4px; display:flex; gap:8px; align-items:center; font-weight:600; }
+  h2 { font-size:18px; margin:0 0 4px; font-weight:600; }
+  .lead { color:var(--sub); margin:0 0 14px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; border:1px solid var(--line); background:var(--surface); border-radius:14px; padding:4px; margin-bottom:14px; }
+  .tab { border:0; background:none; color:var(--sub); padding:8px 14px; border-radius:10px; cursor:pointer; font-size:13px; }
+  .tab.on { background:var(--violet); color:#fff; font-weight:600; }
+  .tab small { display:block; font-size:10px; opacity:.75; }
   .caja { border:1px solid var(--line); background:var(--surface); border-radius:18px; padding:16px; margin-bottom:12px; }
   .titulo { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#9a9aabcc; margin:0 0 8px; font-weight:600; }
   .num { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:999px; background:var(--violet); color:#fff; font-size:11px; margin-right:6px; letter-spacing:0; }
   .grid2 { display:grid; gap:12px; grid-template-columns:1fr 1fr; }
-  @media (max-width:640px) { .grid2 { grid-template-columns:1fr; } }
+  @media (max-width:680px) { .grid2 { grid-template-columns:1fr; } }
   .campo { height:42px; width:100%; border:1px solid var(--line); background:var(--surface2); border-radius:12px; padding:0 12px; color:var(--ink); font-size:14px; }
+  .campo.chico { width:76px; text-align:center; font-variant-numeric:tabular-nums; }
   .fijo { display:flex; align-items:center; font-weight:600; }
-  select.campo { appearance:none; }
-  .tipos { display:grid; gap:8px; grid-template-columns:repeat(4,1fr); }
-  @media (max-width:640px) { .tipos { grid-template-columns:1fr 1fr; } }
-  .tipo { border:1px solid var(--line); background:var(--surface2); border-radius:14px; padding:10px 12px; color:var(--sub); text-align:left; cursor:pointer; font-size:13px; }
-  .tipo b { display:block; color:var(--ink); font-size:14px; margin-bottom:2px; }
-  .tipo.on { border-color:var(--c); background:color-mix(in srgb, var(--c) 16%, transparent); color:var(--ink); }
+  .opciones { display:grid; gap:8px; grid-template-columns:repeat(3,1fr); }
+  @media (max-width:680px) { .opciones { grid-template-columns:1fr 1fr; } }
+  .op { border:1px solid var(--line); background:var(--surface2); border-radius:14px; padding:10px 12px; color:var(--sub); text-align:left; cursor:pointer; font-size:12px; }
+  .op b { display:block; color:var(--ink); font-size:14px; margin-bottom:2px; }
+  .op.on { border-color:var(--c); background:color-mix(in srgb, var(--c) 16%, transparent); color:var(--ink); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { border:1px solid var(--line); background:var(--surface2); border-radius:10px; padding:7px 12px; color:var(--sub); cursor:pointer; font-size:13px; }
+  .chip { border:1px solid var(--line); background:var(--surface2); border-radius:10px; padding:7px 12px; color:var(--sub); cursor:pointer; font-size:13px; display:inline-flex; gap:6px; align-items:center; }
   .chip.on { border-color:#8b5cf699; background:#8b5cf622; color:var(--ink); font-weight:600; }
-  .hora { display:flex; gap:8px; align-items:center; }
-  .hora .campo { width:90px; text-align:center; font-variant-numeric:tabular-nums; }
-  .ayuda { font-size:12px; color:var(--sub); margin-top:6px; }
+  .dot { width:8px; height:8px; border-radius:99px; display:inline-block; }
+  .fila { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ayuda { font-size:12px; color:var(--sub); }
+  .tag { font-size:11px; border-radius:999px; padding:2px 8px; font-weight:600; white-space:nowrap; }
+  .t-ok { background:#10b98122; color:var(--green); } .t-warn { background:#f59e0b22; color:var(--amber); } .t-bad { background:#f8717122; color:var(--red); } .t-vio { background:#8b5cf622; color:#a78bfa; }
   .persona { display:flex; gap:10px; align-items:center; border:1px solid var(--line); background:var(--surface2); border-radius:14px; padding:10px; margin-top:8px; }
   .avatar { width:40px; height:40px; border-radius:12px; background:#ffffff12; display:grid; place-items:center; font-weight:700; color:var(--sub); flex:none; }
   .persona .n { font-weight:600; } .persona .s { font-size:12px; color:var(--sub); }
-  .tag { font-size:11px; border-radius:999px; padding:2px 8px; font-weight:600; }
-  .t-ok { background:#10b98122; color:var(--green); } .t-warn { background:#f59e0b22; color:var(--amber); } .t-bad { background:#f8717122; color:var(--red); }
-  .barras { margin-top:10px; display:grid; gap:6px; }
-  .barra { display:grid; grid-template-columns:130px 1fr 70px; gap:8px; align-items:center; font-size:12px; }
-  .pista { position:relative; height:18px; border-radius:6px; background:#ffffff0a; overflow:hidden; }
+  /* línea de tiempo */
+  .tl { margin-top:10px; display:grid; gap:6px; }
+  .tlf { display:grid; grid-template-columns:150px 1fr 64px; gap:8px; align-items:center; font-size:12px; }
+  .pista { position:relative; height:20px; border-radius:6px; background:#ffffff0a; overflow:hidden; }
   .tr { position:absolute; top:0; bottom:0; border-radius:5px; }
-  .tr.plan { background:#0ea5e955; } .tr.cubre { background:#8b5cf6; } .tr.fuera { background:repeating-linear-gradient(135deg,#f8717155 0 6px,#f8717122 6px 12px); }
-  .regla { display:grid; grid-template-columns:130px 1fr 70px; gap:8px; font-size:10px; color:var(--sub); }
-  .regla div:nth-child(2) { display:flex; justify-content:space-between; }
+  .tr.plan { background:#0ea5e955; } .tr.cubre { background:#8b5cf6; } .tr.hueco { background:repeating-linear-gradient(135deg,#f8717166 0 6px,#f8717122 6px 12px); }
+  .tr.choca { background:#f87171; }
+  .regla { display:grid; grid-template-columns:150px 1fr 64px; gap:8px; font-size:10px; color:var(--sub); }
+  .regla div { position:relative; height:12px; } .regla span.m { position:absolute; transform:translateX(-50%); }
+  .cubridor { display:grid; grid-template-columns:1fr auto auto auto auto; gap:8px; align-items:center; margin-top:8px; }
+  @media (max-width:680px) { .cubridor { grid-template-columns:1fr auto auto; } }
+  .x { border:1px solid var(--line); background:var(--surface2); color:var(--red); border-radius:10px; height:42px; width:42px; cursor:pointer; }
+  .mas { border:1px dashed #8b5cf688; background:#8b5cf610; color:#c4b5fd; border-radius:12px; height:42px; padding:0 14px; cursor:pointer; font-size:13px; margin-top:10px; }
+  .medidor { margin-top:12px; border-radius:14px; padding:10px 12px; border:1px solid; font-size:13px; }
+  .medidor.ok { border-color:#10b98155; background:#10b98112; color:var(--green); }
+  .medidor.falta { border-color:#f8717155; background:#f8717112; color:var(--red); }
+  .medidor .barra { height:8px; border-radius:99px; background:#ffffff14; overflow:hidden; margin-top:6px; }
+  .medidor .barra i { display:block; height:100%; border-radius:99px; background:currentColor; }
   .resumen { border:1px solid #8b5cf666; background:#8b5cf612; border-radius:18px; padding:14px 16px; margin-bottom:12px; }
-  .resumen p { margin:2px 0; }
+  .resumen p { margin:3px 0; }
   .enviar { width:100%; height:50px; border:0; border-radius:14px; background:var(--violet); color:#fff; font-size:16px; font-weight:600; cursor:pointer; box-shadow:0 8px 24px #8b5cf640; }
-  .enviar:disabled { opacity:.5; cursor:not-allowed; }
-  .lista h2 { font-size:18px; margin:28px 0 8px; }
-  .item { border:1px solid var(--line); background:var(--surface); border-radius:16px; padding:12px; margin-bottom:8px; }
-  .item .cab { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:12px; color:var(--sub); }
-  .item .txt { margin-top:4px; }
-  .ok { color:var(--green); font-size:13px; border:1px solid #10b98155; background:#10b98114; border-radius:12px; padding:10px 12px; margin-bottom:12px; display:none; }
-  textarea.campo { height:auto; padding:10px 12px; resize:vertical; }
+  .enviar:disabled { opacity:.45; cursor:not-allowed; box-shadow:none; }
+  .motivo-ayuda { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; }
+  .subir { display:flex; gap:10px; align-items:center; border:1px dashed var(--line); border-radius:12px; padding:10px; margin-top:8px; color:var(--sub); font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+  th { font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--sub); font-weight:600; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .si { color:var(--green); font-weight:600; } .no { color:var(--sub); }
+  .btn { border:1px solid var(--line); background:var(--surface2); color:var(--ink); border-radius:10px; padding:6px 10px; cursor:pointer; font-size:12px; }
+  .btn.pri { background:var(--violet); border-color:var(--violet); color:#fff; font-weight:600; }
+  .btn.del { color:var(--red); }
+  .scroll { overflow-x:auto; }
+  .matriz td input { width:110px; }
+  .kpis { display:grid; gap:8px; grid-template-columns:repeat(4,1fr); margin-bottom:12px; }
+  @media (max-width:680px) { .kpis { grid-template-columns:1fr 1fr; } }
+  .kpi { border:1px solid var(--line); background:var(--surface); border-radius:14px; padding:10px 12px; }
+  .kpi .t { font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--sub); } .kpi .v { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .hbar { display:grid; grid-template-columns:120px 1fr 70px; gap:8px; align-items:center; font-size:12px; margin:4px 0; }
+  .hbar .b { height:12px; border-radius:6px; background:#ffffff0a; overflow:hidden; display:flex; }
+  .hbar .b i { display:block; height:100%; }
+  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="maqueta">MAQUETA · datos de ejemplo (CF RIVERA), nada se guarda. Elegí, cambiá y mirá cómo se arma el resumen.</div>
-  <span class="volver">← Volver</span>
-  <h1><span style="color:var(--violet)">⇄</span> Nuevo cambio de horario</h1>
-  <p class="lead">Avisale a RR. HH. quién no va a estar y quién lo cubre. Cuando RR. HH. lo aprueba, el horario de ese día queda cambiado en la carga horaria.</p>
-  <div class="ok" id="ok">✓ Cambio enviado a RR. HH. Queda «Pendiente» hasta que lo aprueben.</div>
+  <div class="maqueta">MAQUETA · datos de ejemplo (CF RIVERA, jueves 03/12), nada se guarda. Probá cambiar horas, motivos y quién cubre.</div>
+  <h1><span style="color:var(--violet)">⇄</span> Cambios de horario</h1>
+  <p class="lead">Cada cambio se compara con la carga horaria de cada legajo: las horas que deja alguien se tienen que cubrir todas. A fin de mes, el informe junta las horas y las horas extra de cada legajo.</p>
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-v="cargar">Cargar cambio<small>local: encargado, sub, cajero</small></button>
+    <button class="tab" data-v="motivos">Motivos<small>RR. HH. y admin</small></button>
+    <button class="tab" data-v="valor">Valor hora extra<small>RR. HH. y admin</small></button>
+    <button class="tab" data-v="informe">Informe del mes<small>RR. HH. y admin</small></button>
+  </div>
 
-  <!-- 1. Local y quién carga -->
-  <div class="caja grid2">
-    <div>
-      <p class="titulo">Local</p>
-      <div class="campo fijo">CF RIVERA</div>
+  <!-- ================= CARGAR ================= -->
+  <section id="v-cargar">
+    <div class="caja grid2">
+      <div><p class="titulo">Local</p><div class="campo fijo">CF RIVERA</div></div>
+      <div><p class="titulo">¿Quién lo carga?</p><select class="campo" id="cargador"></select></div>
     </div>
-    <div>
-      <p class="titulo">¿Quién lo carga? (encargado, sub o cajero)</p>
-      <select class="campo" id="cargador"></select>
+
+    <div class="caja">
+      <p class="titulo"><span class="num">1</span>¿Quién y qué día?</p>
+      <div class="grid2">
+        <select class="campo" id="quien"></select>
+        <input type="date" class="campo" id="fecha" value="2026-12-03">
+      </div>
+      <div id="quienInfo"></div>
     </div>
-  </div>
 
-  <!-- 2. Qué pasa -->
-  <div class="caja">
-    <p class="titulo"><span class="num">1</span>¿Qué pasa?</p>
-    <div class="tipos" id="tipos"></div>
-  </div>
-
-  <!-- 3. Día y horario -->
-  <div class="caja grid2">
-    <div>
-      <p class="titulo"><span class="num">2</span>Día</p>
-      <input type="date" class="campo" id="fecha" value="2026-12-03">
-      <p class="ayuda" id="diaTxt"></p>
+    <div class="caja">
+      <p class="titulo"><span class="num">2</span>¿Qué pasa?</p>
+      <div class="opciones" id="eventos"></div>
+      <div class="fila" id="eventoHoras" style="margin-top:10px"></div>
     </div>
-    <div>
-      <p class="titulo">Horario del cambio</p>
-      <div class="hora"><span class="ayuda" style="margin:0">de</span><input class="campo" id="desde" value="14"><span class="ayuda" style="margin:0">a</span><input class="campo" id="hasta" value="18"><span class="ayuda" style="margin:0" id="horasTxt"></span></div>
-      <p class="ayuda">Escribí 14, 14:30, 18…</p>
+
+    <div class="caja">
+      <p class="titulo"><span class="num">3</span>Motivo</p>
+      <div class="chips" id="motivos"></div>
+      <div class="motivo-ayuda" id="motivoAyuda"></div>
+      <div class="subir" id="comprobante"><span style="font-size:20px">📎</span> Este motivo pide comprobante: subí la foto del certificado (o lo podés subir después).</div>
+      <input class="campo" id="detalle" placeholder="Detalle (opcional): ej. turno médico a las 16:30" style="margin-top:8px">
     </div>
-  </div>
 
-  <!-- 4. Quién no va a estar -->
-  <div class="caja" id="cajaFalta">
-    <p class="titulo"><span class="num">3</span><span id="tFalta">¿Quién no va a estar?</span></p>
-    <select class="campo" id="falta"></select>
-    <div id="faltaInfo"></div>
-    <p class="titulo" style="margin-top:14px">Motivo</p>
-    <div class="chips" id="motivos"></div>
-    <input class="campo" id="motivoTxt" placeholder="Detalle (opcional): ej. turno médico a las 15" style="margin-top:8px">
-  </div>
+    <div class="caja" id="cajaCubre">
+      <p class="titulo"><span class="num">4</span>¿Quién cubre esas horas?</p>
+      <p class="ayuda" id="cubreAyuda"></p>
+      <div id="cubridores"></div>
+      <button class="mas" id="masCubre">+ Agregar otro legajo que cubra</button>
+      <div class="medidor" id="medidor"></div>
+    </div>
 
-  <!-- 5. Quién lo cubre -->
-  <div class="caja" id="cajaCubre">
-    <p class="titulo"><span class="num">4</span><span id="tCubre">¿Quién lo cubre?</span></p>
-    <select class="campo" id="cubre"></select>
-    <div id="cubreInfo"></div>
-  </div>
+    <div class="resumen" id="resumen"></div>
+    <button class="enviar" id="enviar">Enviar a RR. HH.</button>
+    <p class="ayuda" id="porQue" style="text-align:center;margin-top:6px"></p>
+  </section>
 
-  <!-- 6. Compensación -->
-  <div class="caja" id="cajaComp">
-    <p class="titulo"><span class="num">5</span>¿Cómo se compensa?</p>
-    <div class="chips" id="comps"></div>
-    <input class="campo" id="devuelve" placeholder="Ej.: se lo devuelve el sábado 05/12 de 10 a 14" style="margin-top:8px">
-  </div>
+  <!-- ================= MOTIVOS ================= -->
+  <section id="v-motivos" hidden>
+    <div class="caja">
+      <div class="fila" style="justify-content:space-between"><div><h2>Motivos</h2><p class="ayuda" style="margin:0">Lo que elige el local al cargar un cambio. Cada motivo decide qué se habilita.</p></div><button class="btn pri" id="nuevoMotivo">+ Nuevo motivo</button></div>
+      <div class="scroll" style="margin-top:10px"><table id="tMotivos"></table></div>
+    </div>
+    <div class="caja" id="editorMotivo" hidden>
+      <h2 id="edTitulo">Nuevo motivo</h2>
+      <div class="grid2" style="margin-top:8px">
+        <div><p class="titulo">Nombre</p><input class="campo" id="edNombre" placeholder="Ej.: Donación de sangre"></div>
+        <div><p class="titulo">Color</p><div class="chips" id="edColores"></div></div>
+      </div>
+      <p class="titulo" style="margin-top:12px">Para qué casos se puede elegir</p>
+      <div class="chips" id="edEventos"></div>
+      <p class="titulo" style="margin-top:12px">Qué habilita</p>
+      <div class="chips" id="edFlags"></div>
+      <p class="titulo" style="margin-top:12px">Las horas del que cubre</p>
+      <div class="chips" id="edComp"></div>
+      <div class="fila" style="margin-top:12px"><button class="btn pri" id="edGuardar">Guardar</button><button class="btn" id="edCancelar">Cancelar</button></div>
+    </div>
+  </section>
 
-  <!-- Resumen -->
-  <div class="resumen" id="resumen"></div>
-  <button class="enviar" id="enviar">Enviar a RR. HH.</button>
+  <!-- ================= VALOR HORA EXTRA ================= -->
+  <section id="v-valor" hidden>
+    <div class="caja">
+      <h2>Valor de la hora extra</h2>
+      <p class="ayuda">Lo que se paga por cada hora extra según dónde, qué día y a qué hora. El informe del mes multiplica las horas por estos valores.</p>
+      <div class="scroll"><table class="matriz">
+        <tr><th></th><th>Día de semana · diurna</th><th>Día de semana · nocturna</th><th>Sábado, domingo y feriado · diurna</th><th>Sábado, domingo y feriado · nocturna</th></tr>
+        <tr><td><b>Fábrica</b><div class="ayuda">se paga cada 30 min</div></td><td><input class="campo" value="$ 6.500"></td><td><input class="campo" value="$ 7.800"></td><td><input class="campo" value="$ 9.750"></td><td><input class="campo" value="$ 11.700"></td></tr>
+        <tr><td><b>Locales</b><div class="ayuda">solo horas completas</div></td><td><input class="campo" value="$ 6.000"></td><td><input class="campo" value="$ 7.200"></td><td><input class="campo" value="$ 9.000"></td><td><input class="campo" value="$ 10.800"></td></tr>
+      </table></div>
+    </div>
+    <div class="caja grid2">
+      <div>
+        <p class="titulo">Horario nocturno</p>
+        <div class="fila"><span class="ayuda">de</span><input class="campo chico" value="21"><span class="ayuda">a</span><input class="campo chico" value="6"><span class="ayuda">hs</span></div>
+        <p class="ayuda">La parte de la hora extra que cae en este horario se paga como nocturna.</p>
+      </div>
+      <div>
+        <p class="titulo">Cómo se cuentan</p>
+        <p style="margin:0"><b>Fábrica:</b> por bloques de 30 min (1 h 40 → 1 h 30).</p>
+        <p style="margin:4px 0 0"><b>Locales:</b> solo horas enteras (1 h 40 → 1 h; 50 min → no se paga).</p>
+        <p class="ayuda">Vigente desde: <input type="date" class="campo" value="2026-11-26" style="width:160px;height:32px"></p>
+      </div>
+    </div>
+    <div class="caja"><p class="titulo">Historial</p><p class="ayuda" style="margin:0">26/11/2026 · valores actuales · cargó RR. HH.<br>26/08/2026 · Locales semana diurna $ 5.200 · cargó admin</p></div>
+  </section>
 
-  <div class="lista">
-    <h2>Cambios de CF RIVERA</h2>
-    <div class="chips" style="margin-bottom:10px"><span class="chip on">Pendientes 2</span><span class="chip">Aprobados 5</span><span class="chip">Rechazados 1</span></div>
-    <div id="lista"></div>
-  </div>
+  <!-- ================= INFORME ================= -->
+  <section id="v-informe" hidden>
+    <div class="fila" style="margin-bottom:12px">
+      <div class="campo fijo" style="width:auto">‹ &nbsp; Noviembre 2026 · del 26/10 al 25/11 &nbsp; ›</div>
+      <select class="campo" style="width:auto"><option>Todos los locales</option><option>CF RIVERA</option></select>
+      <button class="btn">Descargar Excel</button>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="t">Horas extra del mes</div><div class="v">86 h</div></div>
+      <div class="kpi"><div class="t">A pagar</div><div class="v">$ 612.400</div></div>
+      <div class="kpi"><div class="t">Horas cubiertas</div><div class="v">142 h</div></div>
+      <div class="kpi"><div class="t">Sin cubrir</div><div class="v" style="color:var(--red)">3 h</div></div>
+    </div>
+    <div class="grid2">
+      <div class="caja"><p class="titulo">Horas extra por local</p><div id="porLocal"></div>
+        <p class="ayuda"><span class="dot" style="background:#0ea5e9"></span> semana diurna &nbsp;<span class="dot" style="background:#6366f1"></span> semana nocturna &nbsp;<span class="dot" style="background:#f59e0b"></span> finde diurna &nbsp;<span class="dot" style="background:#ef4444"></span> finde nocturna</p></div>
+      <div class="caja"><p class="titulo">Motivos más usados</p><div id="porMotivo"></div></div>
+    </div>
+    <div class="caja">
+      <p class="titulo">Horas de cada legajo</p>
+      <div class="scroll"><table>
+        <tr><th>Legajo</th><th>Local</th><th class="n">Contrato</th><th class="n">Planif.</th><th class="n">Marcadas</th><th class="n">Faltó</th><th class="n">Cubrió</th><th class="n">Extra sem.</th><th class="n">Extra finde</th><th class="n">Nocturnas</th><th class="n">A pagar</th></tr>
+        <tbody id="tInforme"></tbody>
+      </table></div>
+      <p class="ayuda">Tocando un legajo se abre su mes (pestaña Por legajo). Las horas extra ya vienen redondeadas según fábrica o local.</p>
+    </div>
+  </section>
 </div>
 
 <script>
-const GENTE = [
-  { leg:'490', n:'ALESSANDRINI MATIAS', p:'CF RIVERA 1', ini:'MA', h:{4:['14','21']} },
-  { leg:'747', n:'JAYO CORONEL CAMILA', p:'CF RIVERA 2', ini:'CJ', h:{4:['10','17']}, enc:'Encargada' },
-  { leg:'1241', n:'BOSSANA MARIA CONSTANZA', p:'CF RIVERA 3', ini:'CB', h:{4:null}, enc:'Sub' },
-  { leg:'2010', n:'LUNA EMIR ISAAC', p:'CF RIVERA 4', ini:'EL', h:{4:['17','21']}, enc:'Cajero' },
-  { leg:'2480', n:'LOPEZ NAESSENS NAHUEL', p:'PPP', ini:'LN', h:{4:['10','14']} },
-]
-const TIPOS = [
-  { id:'cubre', t:'Cubre a otro', d:'Alguien hace el horario de otro', c:'#8b5cf6' },
-  { id:'intercambio', t:'Intercambio', d:'Dos se cambian el turno', c:'#0ea5e9' },
-  { id:'cambio', t:'Cambio de horario', d:'Uno entra o sale a otra hora', c:'#14b8a6' },
-  { id:'extra', t:'Hora extra', d:'Alguien se queda de más', c:'#f59e0b' },
-]
-const MOTIVOS = ['Médico / enfermedad', 'Examen / estudio', 'Trámite', 'Familiar', 'Personal', 'Otro']
-const COMPS = [['arreglan','Arreglan entre ellos'],['devuelve','Se lo devuelve otro día'],['pagar','Pagar horas extra']]
-const DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado']
-let tipo = 'cubre', motivo = 'Médico / enfermedad', comp = 'arreglan'
 const $ = (id) => document.getElementById(id)
-const h2m = (t) => { const m = String(t).trim().match(/^(\d{1,2})(?::(\d{2}))?$/); return m ? +m[1]*60 + +(m[2]||0) : null }
-const fmt = (m) => `${Math.floor(m/60)}${m%60 ? ':' + String(m%60).padStart(2,'0') : ''}`
-const persona = (leg) => GENTE.find((g) => g.leg === leg)
-const plan = (g, d) => g?.h[d] ?? null
+const h2m = (t) => { const m = String(t ?? '').trim().match(/^(\d{1,2})(?::(\d{2}))?$/); return m ? +m[1] * 60 + +(m[2] || 0) : null }
+const fmt = (m) => `${Math.floor(m / 60)}${m % 60 ? ':' + String(m % 60).padStart(2, '0') : ''}`
+const fmtH = (m) => m % 60 ? `${Math.floor(m / 60)} h ${m % 60}` : `${m / 60} h`
+const pesos = (n) => '$ ' + Math.round(n).toLocaleString('es-AR')
 
-$('cargador').innerHTML = '<option value="">Elegí tu legajo…</option>' + GENTE.filter(g=>g.enc).map(g=>`<option value="${g.leg}">${g.leg} · ${g.n} (${g.enc})</option>`).join('')
-$('cargador').value = '747'
-const opts = (ph) => `<option value="">${ph}</option>` + GENTE.map(g=>`<option value="${g.leg}">${g.leg} · ${g.n}</option>`).join('')
-$('falta').innerHTML = opts('Elegí el legajo…'); $('falta').value = '490'
-$('cubre').innerHTML = opts('Elegí el legajo…'); $('cubre').value = '2480'
-
-function pintarTipos() {
-  $('tipos').innerHTML = TIPOS.map(t => `<button class="tipo ${t.id===tipo?'on':''}" style="--c:${t.c}" data-t="${t.id}"><b>${t.t}</b>${t.d}</button>`).join('')
-  const cub = tipo === 'cubre' || tipo === 'intercambio'
-  $('cajaCubre').style.display = cub ? '' : 'none'
-  $('tFalta').textContent = tipo === 'cubre' ? '¿Quién no va a estar?' : tipo === 'intercambio' ? '¿Quién cambia el turno?' : tipo === 'extra' ? '¿Quién se queda de más?' : '¿A quién le cambia el horario?'
-  $('tCubre').textContent = tipo === 'cubre' ? '¿Quién lo cubre?' : '¿Con quién intercambia?'
-  document.querySelectorAll('#cajaFalta .titulo')[1].style.display = tipo === 'cubre' || tipo === 'cambio' ? '' : 'none'
-  $('motivos').style.display = $('motivoTxt').style.display = tipo === 'cubre' || tipo === 'cambio' ? '' : 'none'
-}
-function pintarChips() {
-  $('motivos').innerHTML = MOTIVOS.map(m => `<span class="chip ${m===motivo?'on':''}" data-m="${m}">${m}</span>`).join('')
-  $('comps').innerHTML = COMPS.map(([v,t]) => `<span class="chip ${v===comp?'on':''}" data-c="${v}">${t}</span>`).join('')
-  $('devuelve').style.display = comp === 'devuelve' ? '' : 'none'
-}
-function tarjeta(g, d, rol, a, b) {
-  if (!g) return ''
-  const p = plan(g, d)
-  let tag = '', extra = ''
-  if (rol === 'falta') {
-    if (!p) tag = '<span class="tag t-warn">ese día está de franco</span>'
-    else if (h2m(p[0]) <= a && h2m(p[1]) >= b) tag = `<span class="tag t-ok">ese día trabaja ${p[0]} a ${p[1]}</span>`
-    else tag = `<span class="tag t-warn">trabaja ${p[0]} a ${p[1]}: el cambio no cae en su horario</span>`
-  } else {
-    if (!p) tag = '<span class="tag t-ok">ese día está de franco: viene de 14 a 18</span>'.replace('14', fmt(a)).replace('18', fmt(b))
-    else if (h2m(p[1]) <= a || h2m(p[0]) >= b) tag = `<span class="tag t-ok">trabaja ${p[0]} a ${p[1]} → queda ${fmt(Math.min(h2m(p[0]),a))} a ${fmt(Math.max(h2m(p[1]),b))}</span>`
-    else tag = `<span class="tag t-bad">ya trabaja ${p[0]} a ${p[1]}: se pisa con el cambio</span>`
-  }
-  return `<div class="persona"><div class="avatar">${g.ini}</div><div><div class="n">${g.n}</div><div class="s">${g.p} · legajo ${g.leg}</div><div style="margin-top:4px">${tag}</div></div></div>`
-}
-function barras(d, a, b) {
-  const f = persona($('falta').value), c = persona($('cubre').value)
-  const ini = 9*60, fin = 22*60, pos = (m) => ((m-ini)/(fin-ini)*100).toFixed(1)
-  const fila = (g, rol) => {
-    if (!g) return ''
-    const p = plan(g, d)
-    let tr = ''
-    if (p) tr += `<div class="tr plan" style="left:${pos(h2m(p[0]))}%;width:${pos(h2m(p[1]))-pos(h2m(p[0]))}%"></div>`
-    if (rol === 'falta') tr += `<div class="tr fuera" style="left:${pos(a)}%;width:${pos(b)-pos(a)}%"></div>`
-    if (rol === 'cubre') tr += `<div class="tr cubre" style="left:${pos(a)}%;width:${pos(b)-pos(a)}%"></div>`
-    let hs = p ? h2m(p[1]) - h2m(p[0]) : 0
-    if (rol === 'falta') hs -= Math.max(0, Math.min(b, p ? h2m(p[1]) : 0) - Math.max(a, p ? h2m(p[0]) : 0))
-    if (rol === 'cubre') hs += b - a
-    return `<div class="barra"><span>${g.n.split(' ').slice(-1)[0]} ${g.n.split(' ')[0]}</span><div class="pista">${tr}</div><span style="text-align:right">${fmt(hs)} h</span></div>`
-  }
-  return `<div class="regla"><span></span><div><span>9</span><span>12</span><span>15</span><span>18</span><span>22</span></div><span></span></div>` +
-    fila(f, 'falta') + (tipo === 'cubre' || tipo === 'intercambio' ? fila(c, 'cubre') : '') +
-    `<div class="ayuda" style="display:flex;gap:12px;flex-wrap:wrap"><span><span class="tag" style="background:#0ea5e955">&nbsp;&nbsp;</span> horario que tenía</span><span><span class="tag" style="background:#f8717155">&nbsp;&nbsp;</span> no está</span><span><span class="tag" style="background:#8b5cf6">&nbsp;&nbsp;</span> cubre</span></div>`
-}
-function pintar() {
-  const fecha = $('fecha').value, d = new Date(fecha + 'T12:00').getDay()
-  const a = h2m($('desde').value), b = h2m($('hasta').value)
-  $('diaTxt').textContent = fecha ? `${DIAS[d][0].toUpperCase()+DIAS[d].slice(1)} ${fecha.slice(8)}/${fecha.slice(5,7)}` : ''
-  const okH = a != null && b != null && b > a
-  $('horasTxt').textContent = okH ? `= ${fmt(b-a)} h` : 'hora no válida'
-  const f = persona($('falta').value), c = persona($('cubre').value)
-  $('faltaInfo').innerHTML = okH ? tarjeta(f, d, 'falta', a, b) : ''
-  $('cubreInfo').innerHTML = okH ? tarjeta(c, d, 'cubre', a, b) : ''
-  const cub = tipo === 'cubre' || tipo === 'intercambio'
-  const listo = $('cargador').value && f && okH && (!cub || (c && c !== f))
-  $('enviar').disabled = !listo
-  const compTxt = comp === 'devuelve' ? `se lo devuelve: ${$('devuelve').value || '(falta el día)'}` : COMPS.find(x=>x[0]===comp)[1].toLowerCase()
-  const frase = tipo === 'cubre'
-    ? `<b>${c ? c.n : '…'}</b> cubre a <b>${f ? f.n : '…'}</b>`
-    : tipo === 'intercambio' ? `<b>${f ? f.n : '…'}</b> intercambia el turno con <b>${c ? c.n : '…'}</b>`
-    : tipo === 'extra' ? `<b>${f ? f.n : '…'}</b> se queda de más` : `<b>${f ? f.n : '…'}</b> cambia el horario`
-  $('resumen').innerHTML = `<p class="titulo" style="margin-bottom:6px">Resumen para RR. HH.</p>
-    <p>${frase} el <b>${$('diaTxt').textContent.toLowerCase()}</b> de <b>${okH ? fmt(a) : '?'} a ${okH ? fmt(b) : '?'}</b>${okH ? ` (${fmt(b-a)} h)` : ''}.</p>
-    ${tipo === 'cubre' || tipo === 'cambio' ? `<p>Motivo: ${motivo}${$('motivoTxt').value ? ' · ' + $('motivoTxt').value : ''}.</p>` : ''}
-    <p>Compensación: ${compTxt}. Lo carga <b>${persona($('cargador').value)?.n ?? '…'}</b>.</p>
-    ${okH && f ? barras(d, a, b) : ''}`
-}
-document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-t]'); if (t) { tipo = t.dataset.t; pintarTipos() }
-  const m = e.target.closest('[data-m]'); if (m) motivo = m.dataset.m
-  const c = e.target.closest('[data-c]'); if (c) comp = c.dataset.c
-  if (t || m || c) { pintarChips(); pintar() }
-})
-document.addEventListener('input', pintar)
-document.addEventListener('change', pintar)
-$('enviar').onclick = () => {
-  $('ok').style.display = 'block'; window.scrollTo({ top: 0, behavior: 'smooth' })
-  const f = persona($('falta').value), c = persona($('cubre').value)
-  LISTA.unshift({ e:'Pendiente', f:$('diaTxt').textContent, t: tipo === 'cubre' ? `${c.n} cubre a ${f.n}` : `${f.n} · ${TIPOS.find(x=>x.id===tipo).t.toLowerCase()}`, h:`${$('desde').value} a ${$('hasta').value}`, m: tipo==='cubre'?motivo:'', por: persona($('cargador').value).n })
-  pintarLista()
-}
-const LISTA = [
-  { e:'Pendiente', f:'Sábado 28/11', t:'BOSSANA MARIA CONSTANZA cubre a ALESSANDRINI MATIAS', h:'10 a 14', m:'Examen / estudio', por:'JAYO CORONEL CAMILA' },
-  { e:'Aprobado', f:'Martes 24/11', t:'LUNA EMIR ISAAC cubre a JAYO CORONEL CAMILA', h:'17 a 21', m:'Médico / enfermedad', por:'BOSSANA MARIA CONSTANZA' },
-  { e:'Rechazado', f:'Lunes 23/11', t:'LOPEZ NAESSENS NAHUEL · hora extra', h:'18 a 21', m:'', por:'JAYO CORONEL CAMILA', r:'Los PPP no pueden hacer horas extra' },
+// ---------- datos de ejemplo ----------
+const GENTE = [
+  { leg: '490', n: 'ALESSANDRINI MATIAS', p: 'CF RIVERA 1', ini: 'MA', plan: [['14:00', '18:00']], area: 'locales' },
+  { leg: '747', n: 'JAYO CORONEL CAMILA', p: 'CF RIVERA 2', ini: 'CJ', plan: [['10:00', '17:00']], enc: 'Encargada', area: 'locales' },
+  { leg: '1241', n: 'BOSSANA MARIA CONSTANZA', p: 'CF RIVERA 3', ini: 'CB', plan: [], enc: 'Sub', area: 'locales' },
+  { leg: '2010', n: 'LUNA EMIR ISAAC', p: 'CF RIVERA 4', ini: 'EL', plan: [['17:00', '21:00']], enc: 'Cajero', area: 'locales' },
+  { leg: '2480', n: 'LOPEZ NAESSENS NAHUEL', p: 'PPP', ini: 'LN', plan: [['10:00', '14:00']], area: 'locales' },
 ]
-function pintarLista() {
-  const cls = { Pendiente:'t-warn', Aprobado:'t-ok', Rechazado:'t-bad' }
-  $('lista').innerHTML = LISTA.map(x => `<div class="item"><div class="cab"><b style="color:var(--ink)">${x.f}</b><span>${x.h}</span><span class="tag ${cls[x.e]}">${x.e}</span>${x.m ? `<span>· ${x.m}</span>` : ''}</div>
-    <div class="txt">${x.t}</div><div class="ayuda" style="margin-top:2px">Lo cargó ${x.por}${x.r ? ` · <span style="color:var(--red)">${x.r}</span>` : ''}</div></div>`).join('')
+const EVENTOS = [
+  { id: 'antes', t: 'Se va antes', d: 'Hasta qué hora se queda', c: '#f87171' },
+  { id: 'tarde', t: 'Llega tarde', d: 'A qué hora entra', c: '#fb923c' },
+  { id: 'falta', t: 'No viene', d: 'Falta todo el turno', c: '#ef4444' },
+  { id: 'rato', t: 'Sale un rato', d: 'De qué hora a qué hora', c: '#f59e0b' },
+  { id: 'cambio', t: 'Cambia el horario', d: 'Hace otro horario ese día', c: '#14b8a6' },
+  { id: 'extra', t: 'Hace horas extra', d: 'Se queda de más', c: '#8b5cf6' },
+]
+let MOTIVOS = [
+  { id: 1, n: 'Médico / enfermedad', c: '#f87171', ev: ['antes', 'tarde', 'falta', 'rato'], reemplazo: true, comprobante: true, descuenta: false, comp: 'eleccion' },
+  { id: 2, n: 'Examen / estudio', c: '#0ea5e9', ev: ['antes', 'tarde', 'falta', 'rato'], reemplazo: true, comprobante: true, descuenta: false, comp: 'eleccion' },
+  { id: 3, n: 'Trámite', c: '#14b8a6', ev: ['antes', 'tarde', 'rato'], reemplazo: true, comprobante: false, descuenta: true, comp: 'eleccion' },
+  { id: 4, n: 'Familiar', c: '#f59e0b', ev: ['antes', 'tarde', 'falta', 'rato'], reemplazo: true, comprobante: false, descuenta: true, comp: 'eleccion' },
+  { id: 5, n: 'Llegada tarde (transporte)', c: '#fb923c', ev: ['tarde'], reemplazo: false, comprobante: false, descuenta: true, comp: 'eleccion' },
+  { id: 6, n: 'Cambio de franco', c: '#a78bfa', ev: ['cambio', 'falta'], reemplazo: true, comprobante: false, descuenta: false, comp: 'devuelve' },
+  { id: 7, n: 'Mucha gente / inventario', c: '#22c55e', ev: ['extra'], reemplazo: false, comprobante: false, descuenta: false, comp: 'pagar' },
+]
+const COMPS = { eleccion: 'El local elige', pagar: 'Siempre se pagan', devuelve: 'Siempre se devuelven', arreglan: 'Arreglan entre ellos' }
+const OP_COMP = [['pagar', 'Pagar horas extra'], ['devuelve', 'Se le devuelven otro día'], ['arreglan', 'Arreglan entre ellos']]
+const VALOR = { locales: { sd: 6000, sn: 7200, fd: 9000, fn: 10800 }, fabrica: { sd: 6500, sn: 7800, fd: 9750, fn: 11700 } }
+
+// ---------- estado del formulario ----------
+let evento = 'antes', motivoId = 1
+let cubridores = [{ leg: '2480', de: '16', a: '17', comp: 'pagar' }]
+let evHoras = { antes: '16', tarde: '', rato: ['', ''], cambio: ['', ''], extra: ['', ''] }
+
+const persona = (leg) => GENTE.find((g) => g.leg === leg)
+const motivo = () => MOTIVOS.find((m) => m.id === motivoId)
+const opts = (lista, ph) => `<option value="">${ph}</option>` + lista.map((g) => `<option value="${g.leg}">${g.leg} · ${g.n}${g.enc ? ` (${g.enc})` : ''}</option>`).join('')
+$('cargador').innerHTML = opts(GENTE.filter((g) => g.enc), 'Elegí tu legajo…'); $('cargador').value = '747'
+$('quien').innerHTML = opts(GENTE, '¿Quién?'); $('quien').value = '490'
+
+/** Hueco que deja la persona según lo que pasa: [[de, a]] en minutos */
+function hueco(g) {
+  if (!g || !g.plan.length) return []
+  const [a, b] = [h2m(g.plan[0][0]), h2m(g.plan[g.plan.length - 1][1])]
+  if (evento === 'falta') return g.plan.map(([x, y]) => [h2m(x), h2m(y)])
+  if (evento === 'antes') { const h = h2m(evHoras.antes); return h != null && h > a && h < b ? [[h, b]] : [] }
+  if (evento === 'tarde') { const h = h2m(evHoras.tarde); return h != null && h > a && h < b ? [[a, h]] : [] }
+  if (evento === 'rato') { const [x, y] = evHoras.rato.map(h2m); return x != null && y != null && y > x ? [[Math.max(x, a), Math.min(y, b)]] : [] }
+  return []
 }
-pintarTipos(); pintarChips(); pintar(); pintarLista()
+const largo = (ts) => ts.reduce((s, [x, y]) => s + Math.max(0, y - x), 0)
+const solapa = (a, b) => Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]))
+
+/** Horas extra de un tramo, separadas y redondeadas (locales: horas enteras; fábrica: cada 30 min) */
+function extra(min, de, finde, area) {
+  const noct = solapa([de, de + min], [21 * 60, 30 * 60]) + solapa([de, de + min], [0, 6 * 60])
+  const red = (m) => area === 'fabrica' ? Math.floor(m / 30) * 30 : Math.floor(m / 60) * 60
+  const total = red(min)
+  const n = Math.min(total, red(noct))
+  const d = total - n
+  const v = VALOR[area]
+  return { total, d, n, plata: (d / 60) * (finde ? v.fd : v.sd) + (n / 60) * (finde ? v.fn : v.sn) }
+}
+
+function linea(nombre, tramos, h = '') {
+  const ini = 9 * 60, fin = 22 * 60, pos = (m) => Math.max(0, Math.min(100, (m - ini) / (fin - ini) * 100))
+  return `<div class="tlf"><span>${nombre}</span><div class="pista">${tramos.map(([x, y, cls]) => `<div class="tr ${cls}" style="left:${pos(x)}%;width:${pos(y) - pos(x)}%"></div>`).join('')}</div><span style="text-align:right">${h}</span></div>`
+}
+const regla = () => `<div class="regla"><span></span><div>${[9, 12, 15, 18, 21].map((h) => `<span class="m" style="left:${(h * 60 - 540) / 780 * 100}%">${h}</span>`).join('')}</div><span></span></div>`
+
+function pintar() {
+  const fecha = $('fecha').value, d = new Date(fecha + 'T12:00').getDay(), finde = d === 0 || d === 6
+  const diaTxt = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][d] + ' ' + fecha.slice(8) + '/' + fecha.slice(5, 7)
+  const g = persona($('quien').value)
+  const planMin = g ? largo(g.plan.map(([x, y]) => [h2m(x), h2m(y)])) : 0
+
+  // 1. quién: su horario ese día
+  $('quienInfo').innerHTML = g ? `<div class="persona"><div class="avatar">${g.ini}</div><div style="flex:1"><div class="n">${g.n}</div><div class="s">${g.p} · legajo ${g.leg} · ${diaTxt}</div>
+    <div style="margin-top:4px">${g.plan.length ? `<span class="tag t-ok">según la carga horaria ese día trabaja ${g.plan.map(([x, y]) => `${fmt(h2m(x))} a ${fmt(h2m(y))}`).join(' y ')} (${fmtH(planMin)})</span>` : '<span class="tag t-warn">ese día está de franco</span>'}</div></div></div>` : ''
+
+  // 2. qué pasa
+  $('eventos').innerHTML = EVENTOS.map((e) => `<button class="op ${e.id === evento ? 'on' : ''}" style="--c:${e.c}" data-ev="${e.id}"><b>${e.t}</b>${e.d}</button>`).join('')
+  const inp = (k, i, ph) => `<input class="campo chico" data-h="${k}" ${i != null ? `data-i="${i}"` : ''} value="${i != null ? evHoras[k][i] : evHoras[k]}" placeholder="${ph}">`
+  $('eventoHoras').innerHTML = evento === 'antes' ? `<span class="ayuda">Se queda hasta las</span>${inp('antes', null, '16')}<span class="ayuda">hs</span>`
+    : evento === 'tarde' ? `<span class="ayuda">Entra a las</span>${inp('tarde', null, '16')}<span class="ayuda">hs</span>`
+    : evento === 'rato' ? `<span class="ayuda">No está de</span>${inp('rato', 0, '15')}<span class="ayuda">a</span>${inp('rato', 1, '16')}<span class="ayuda">hs</span>`
+    : evento === 'cambio' ? `<span class="ayuda">Ese día trabaja de</span>${inp('cambio', 0, '10')}<span class="ayuda">a</span>${inp('cambio', 1, '14')}<span class="ayuda">hs</span>`
+    : evento === 'extra' ? `<span class="ayuda">Se queda de</span>${inp('extra', 0, '18')}<span class="ayuda">a</span>${inp('extra', 1, '20')}<span class="ayuda">hs</span>`
+    : '<span class="ayuda">Falta todo el turno que tenía.</span>'
+
+  // 3. motivos que corresponden a lo que pasa
+  const disponibles = MOTIVOS.filter((m) => m.ev.includes(evento))
+  if (!disponibles.some((m) => m.id === motivoId)) motivoId = disponibles[0]?.id
+  const mo = motivo()
+  $('motivos').innerHTML = disponibles.map((m) => `<span class="chip ${m.id === motivoId ? 'on' : ''}" data-mo="${m.id}"><span class="dot" style="background:${m.c}"></span>${m.n}</span>`).join('')
+  $('motivoAyuda').innerHTML = mo ? [
+    mo.reemplazo ? '<span class="tag t-vio">hay que cubrir las horas</span>' : '<span class="tag t-ok">no hace falta reemplazo</span>',
+    mo.descuenta ? '<span class="tag t-bad">se le descuentan las horas</span>' : '<span class="tag t-ok">no se le descuenta</span>',
+    mo.comprobante ? '<span class="tag t-warn">pide comprobante</span>' : '',
+    mo.comp !== 'eleccion' ? `<span class="tag t-vio">horas del que cubre: ${COMPS[mo.comp].toLowerCase()}</span>` : '',
+  ].join('') : ''
+  $('comprobante').hidden = !mo?.comprobante
+
+  // 4. cubrir el hueco
+  const hu = hueco(g)
+  const necesita = !!mo?.reemplazo && hu.length > 0
+  $('cajaCubre').hidden = !necesita
+  const total = largo(hu)
+  $('cubreAyuda').innerHTML = necesita ? `Hay que cubrir <b style="color:var(--ink)">${hu.map(([x, y]) => `${fmt(x)} a ${fmt(y)}`).join(' y ')}</b> (${fmtH(total)}). Podés repartirlo entre varios legajos.` : ''
+  const compFija = mo && mo.comp !== 'eleccion' ? mo.comp : null
+  const problemas = []
+  let cubierto = []
+  $('cubridores').innerHTML = cubridores.map((c, i) => {
+    const p = persona(c.leg)
+    const t = [h2m(c.de), h2m(c.a)]
+    let tag = ''
+    if (p && t[0] != null && t[1] != null && t[1] > t[0]) {
+      const choca = p.plan.some(([x, y]) => solapa(t, [h2m(x), h2m(y)]) > 0)
+      const afuera = hu.every((h) => solapa(t, h) < t[1] - t[0])
+      if (p.leg === g?.leg) { tag = '<span class="tag t-bad">es la misma persona</span>'; problemas.push('uno de los que cubre es la misma persona') }
+      else if (choca) { tag = `<span class="tag t-bad">ya trabaja ${p.plan.map(([x, y]) => `${fmt(h2m(x))} a ${fmt(h2m(y))}`).join(' y ')}: se pisa</span>`; problemas.push(`${p.n.split(' ')[0]} ya trabaja en ese horario`) }
+      else if (afuera) { tag = '<span class="tag t-warn">ese horario no está en lo que hay que cubrir</span>'; problemas.push('hay un tramo que no corresponde al hueco') }
+      else {
+        cubierto.push(t)
+        const comp = compFija ?? c.comp
+        const ex = extra(t[1] - t[0], t[0], finde, p.area)
+        const queda = p.plan.length ? `trabaja ${p.plan.map(([x, y]) => `${fmt(h2m(x))} a ${fmt(h2m(y))}`).join(' y ')} → suma ${fmtH(t[1] - t[0])}` : `estaba de franco → viene ${fmtH(t[1] - t[0])}`
+        tag = `<span class="tag t-ok">${queda}</span> ` + (comp === 'pagar'
+          ? (ex.total ? `<span class="tag t-vio">${fmtH(ex.total)} extra a pagar${ex.n ? ` (${fmtH(ex.n)} nocturnas)` : ''} · ${pesos(ex.plata)}</span>` : `<span class="tag t-warn">${p.area === 'locales' ? 'menos de 1 h completa: no se paga' : 'menos de 30 min: no se paga'}</span>`)
+          : `<span class="tag t-ok">${comp === 'devuelve' ? 'se le devuelve otro día' : 'arreglan entre ellos'}</span>`)
+      }
+    } else if (c.leg) { tag = '<span class="tag t-warn">poné de qué hora a qué hora</span>'; problemas.push('falta el horario de alguien que cubre') }
+    return `<div class="cubridor">
+      <select class="campo" data-c="leg" data-i="${i}">${opts(GENTE, 'Legajo que cubre…')}</select>
+      <input class="campo chico" data-c="de" data-i="${i}" value="${c.de}" placeholder="de">
+      <input class="campo chico" data-c="a" data-i="${i}" value="${c.a}" placeholder="a">
+      ${compFija ? `<span class="tag t-vio">${OP_COMP.find((x) => x[0] === compFija)[1]}</span>` : `<select class="campo" data-c="comp" data-i="${i}" style="width:auto">${OP_COMP.map(([v, t]) => `<option value="${v}" ${v === c.comp ? 'selected' : ''}>${t}</option>`).join('')}</select>`}
+      <button class="x" data-quitar="${i}" title="Quitar">✕</button>
+    </div><div style="margin:4px 0 0 2px">${tag}</div>`
+  }).join('')
+  document.querySelectorAll('[data-c="leg"]').forEach((s) => { s.value = cubridores[+s.dataset.i].leg })
+
+  // cuánto del hueco quedó cubierto (sin contar dos veces el mismo minuto)
+  let cub = 0
+  const faltan = []
+  for (const h of hu) {
+    let m = h[0]
+    const ord = [...cubierto].sort((a, b) => a[0] - b[0])
+    for (const t of ord) { if (t[1] <= m) continue; if (t[0] > m) faltan.push([m, Math.min(t[0], h[1])]); m = Math.max(m, t[1]); if (m >= h[1]) break }
+    if (m < h[1]) faltan.push([m, h[1]])
+    cub += largo([h]) - largo(faltan.filter((f) => f[0] >= h[0] && f[1] <= h[1]))
+  }
+  const completo = necesita ? largo(faltan) === 0 : true
+  $('medidor').className = 'medidor ' + (completo ? 'ok' : 'falta')
+  $('medidor').innerHTML = necesita ? `${completo ? '✓ Cubiertas todas las horas' : `Falta cubrir ${faltan.map(([x, y]) => `${fmt(x)} a ${fmt(y)}`).join(' y ')} (${fmtH(largo(faltan))})`} · ${fmtH(cub)} de ${fmtH(total)}
+    <div class="barra"><i style="width:${total ? cub / total * 100 : 0}%"></i></div>` : ''
+
+  // resumen + línea de tiempo
+  const frase = g ? `<b>${g.n}</b> ${EVENTOS.find((e) => e.id === evento).t.toLowerCase()}${evento === 'antes' ? ` (se queda hasta las ${evHoras.antes || '?'})` : evento === 'tarde' ? ` (entra a las ${evHoras.tarde || '?'})` : ''} el <b>${diaTxt.toLowerCase()}</b>.` : 'Elegí quién.'
+  const lineas = g ? [linea(g.n.split(' ').slice(0, 2).join(' '), [...g.plan.map(([x, y]) => [h2m(x), h2m(y), 'plan']), ...hu.map(([x, y]) => [x, y, 'hueco'])], fmtH(planMin - total))] : []
+  for (const c of cubridores) {
+    const p = persona(c.leg), t = [h2m(c.de), h2m(c.a)]
+    if (!p || t[0] == null || t[1] == null || t[1] <= t[0]) continue
+    const choca = p.plan.some(([x, y]) => solapa(t, [h2m(x), h2m(y)]) > 0)
+    lineas.push(linea(p.n.split(' ').slice(0, 2).join(' '), [...p.plan.map(([x, y]) => [h2m(x), h2m(y), 'plan']), [t[0], t[1], choca ? 'choca' : 'cubre']], fmtH(largo(p.plan.map(([x, y]) => [h2m(x), h2m(y)])) + t[1] - t[0])))
+  }
+  $('resumen').innerHTML = `<p class="titulo" style="margin-bottom:6px">Resumen para RR. HH.</p><p>${frase}</p>
+    <p>Motivo: <b>${mo?.n ?? '—'}</b>${$('detalle').value ? ' · ' + $('detalle').value : ''}. ${mo?.descuenta ? 'Se le descuentan' : 'No se le descuentan'} ${fmtH(total)}.</p>
+    ${necesita ? `<p>Lo cubren: ${cubridores.filter((c) => persona(c.leg)).map((c) => `<b>${persona(c.leg).n}</b> de ${c.de} a ${c.a}`).join(', ') || '—'}.</p>` : ''}
+    <div class="tl">${regla()}${lineas.join('')}</div>
+    <p class="ayuda" style="margin-top:6px"><span class="dot" style="background:#0ea5e955"></span> horario de la carga horaria &nbsp; <span class="dot" style="background:#f87171aa"></span> no está &nbsp; <span class="dot" style="background:#8b5cf6"></span> cubre &nbsp; <span class="dot" style="background:#f87171"></span> se pisa</p>`
+
+  const motivosFalta = []
+  if (!$('cargador').value) motivosFalta.push('elegí quién lo carga')
+  if (!g) motivosFalta.push('elegí quién')
+  if (['antes', 'tarde', 'rato', 'falta'].includes(evento) && g && !hu.length) motivosFalta.push(g.plan.length ? 'el horario no cae dentro de lo que tenía ese día' : 'ese día está de franco')
+  if (necesita && !completo) motivosFalta.push(`falta cubrir ${fmtH(largo(faltan))}: completá el horario o agregá otro legajo`)
+  motivosFalta.push(...problemas)
+  $('enviar').disabled = motivosFalta.length > 0
+  $('porQue').textContent = motivosFalta.length ? 'Para enviar: ' + [...new Set(motivosFalta)].join(' · ') : ''
+}
+
+// ---------- motivos (RR. HH.) ----------
+let editando = null
+const FLAGS = [['reemplazo', 'Hay que cubrir las horas'], ['comprobante', 'Pide comprobante (foto)'], ['descuenta', 'Se le descuentan las horas']]
+const COLORES = ['#f87171', '#fb923c', '#f59e0b', '#22c55e', '#14b8a6', '#0ea5e9', '#8b5cf6', '#ec4899']
+function pintarMotivos() {
+  $('tMotivos').innerHTML = `<tr><th>Motivo</th><th>Casos</th><th>Cubrir</th><th>Comprobante</th><th>Descuenta</th><th>Horas del que cubre</th><th></th></tr>` +
+    MOTIVOS.map((m) => `<tr><td><span class="dot" style="background:${m.c}"></span> <b>${m.n}</b></td>
+      <td class="ayuda">${m.ev.map((e) => EVENTOS.find((x) => x.id === e).t).join(', ')}</td>
+      <td class="${m.reemplazo ? 'si' : 'no'}">${m.reemplazo ? 'Sí' : 'No'}</td><td class="${m.comprobante ? 'si' : 'no'}">${m.comprobante ? 'Sí' : 'No'}</td>
+      <td class="${m.descuenta ? 'si' : 'no'}">${m.descuenta ? 'Sí' : 'No'}</td><td>${COMPS[m.comp]}</td>
+      <td style="white-space:nowrap"><button class="btn" data-ed="${m.id}">Editar</button> <button class="btn del" data-bo="${m.id}">Borrar</button></td></tr>`).join('')
+}
+function abrirEditor(m) {
+  editando = m ? { ...m, ev: [...m.ev] } : { id: Date.now(), n: '', c: COLORES[5], ev: ['antes', 'tarde', 'falta', 'rato'], reemplazo: true, comprobante: false, descuenta: false, comp: 'eleccion', nuevo: true }
+  $('editorMotivo').hidden = false; $('edTitulo').textContent = m ? `Editar «${m.n}»` : 'Nuevo motivo'; $('edNombre').value = editando.n
+  pintarEditor(); $('editorMotivo').scrollIntoView({ behavior: 'smooth' })
+}
+function pintarEditor() {
+  $('edColores').innerHTML = COLORES.map((c) => `<span class="chip ${c === editando.c ? 'on' : ''}" data-col="${c}"><span class="dot" style="background:${c}"></span></span>`).join('')
+  $('edEventos').innerHTML = EVENTOS.map((e) => `<span class="chip ${editando.ev.includes(e.id) ? 'on' : ''}" data-eev="${e.id}">${e.t}</span>`).join('')
+  $('edFlags').innerHTML = FLAGS.map(([k, t]) => `<span class="chip ${editando[k] ? 'on' : ''}" data-fl="${k}">${editando[k] ? '✓' : '○'} ${t}</span>`).join('')
+  $('edComp').innerHTML = Object.entries(COMPS).map(([k, t]) => `<span class="chip ${editando.comp === k ? 'on' : ''}" data-ecomp="${k}">${t}</span>`).join('')
+}
+
+// ---------- informe ----------
+function pintarInforme() {
+  const loc = [['CF RIVERA', 6, 2, 5, 1], ['NVO CENTRO', 14, 3, 8, 2], ['HIPER', 9, 1, 6, 0], ['BUSTOS', 7, 0, 4, 1], ['FABRICA', 11, 4, 2, 0]]
+  const max = Math.max(...loc.map((l) => l[1] + l[2] + l[3] + l[4]))
+  $('porLocal').innerHTML = loc.map(([n, a, b, c, d]) => `<div class="hbar"><span>${n}</span><div class="b">${[[a, '#0ea5e9'], [b, '#6366f1'], [c, '#f59e0b'], [d, '#ef4444']].map(([v, col]) => `<i style="width:${v / max * 100}%;background:${col}"></i>`).join('')}</div><span style="text-align:right">${a + b + c + d} h</span></div>`).join('')
+  const mot = [['Médico / enfermedad', 18, '#f87171'], ['Examen / estudio', 11, '#0ea5e9'], ['Cambio de franco', 9, '#a78bfa'], ['Trámite', 6, '#14b8a6'], ['Familiar', 4, '#f59e0b']]
+  $('porMotivo').innerHTML = mot.map(([n, v, c]) => `<div class="hbar"><span>${n}</span><div class="b"><i style="width:${v / 18 * 100}%;background:${c}"></i></div><span style="text-align:right">${v} veces</span></div>`).join('')
+  const filas = [
+    ['490 · ALESSANDRINI MATIAS', 'CF RIVERA', 205.7, 206, 199.5, 6, 0, 0, 0, 0, 0],
+    ['747 · JAYO CORONEL CAMILA', 'CF RIVERA', 205.7, 206, 208, 0, 4, 2, 2, 0, 30000],
+    ['1241 · BOSSANA MARIA CONSTANZA', 'CF RIVERA', 102.9, 103, 109, 0, 6, 3, 3, 1, 46200],
+    ['2010 · LUNA EMIR ISAAC', 'CF RIVERA', 102.9, 104, 101, 3, 1, 1, 0, 0, 6000],
+    ['2480 · LOPEZ NAESSENS NAHUEL', 'CF RIVERA', 85.7, 86, 87, 0, 1, 0, 0, 0, 0],
+  ]
+  $('tInforme').innerHTML = filas.map((f) => `<tr><td><b>${f[0]}</b></td><td class="ayuda">${f[1]}</td>${f.slice(2, 10).map((v, i) => `<td class="n" style="${i === 3 && v ? 'color:var(--red)' : i >= 5 && v ? 'color:#a78bfa;font-weight:600' : ''}">${v ? v + (i < 3 ? '' : ' h') : '—'}</td>`).join('')}<td class="n"><b>${f[10] ? pesos(f[10]) : '—'}</b></td></tr>`).join('')
+}
+
+// ---------- eventos ----------
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-v]'); if (t) { document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t)); for (const v of ['cargar', 'motivos', 'valor', 'informe']) $('v-' + v).hidden = v !== t.dataset.v; return }
+  const ev = e.target.closest('[data-ev]'); if (ev) { evento = ev.dataset.ev; pintar(); return }
+  const mo = e.target.closest('[data-mo]'); if (mo) { motivoId = +mo.dataset.mo; pintar(); return }
+  const q = e.target.closest('[data-quitar]'); if (q) { cubridores.splice(+q.dataset.quitar, 1); pintar(); return }
+  if (e.target.id === 'masCubre') { const hu = hueco(persona($('quien').value)); cubridores.push({ leg: '', de: '', a: '', comp: 'pagar' }); pintar(); return }
+  if (e.target.id === 'enviar') { alert('Maqueta: se enviaría a RR. HH. como «Pendiente».'); return }
+  if (e.target.id === 'nuevoMotivo') { abrirEditor(null); return }
+  const ed = e.target.closest('[data-ed]'); if (ed) { abrirEditor(MOTIVOS.find((m) => m.id === +ed.dataset.ed)); return }
+  const bo = e.target.closest('[data-bo]'); if (bo) { if (confirm('¿Borrar el motivo? Los cambios ya cargados lo conservan.')) { MOTIVOS = MOTIVOS.filter((m) => m.id !== +bo.dataset.bo); pintarMotivos(); pintar() } return }
+  const col = e.target.closest('[data-col]'); if (col) { editando.c = col.dataset.col; pintarEditor(); return }
+  const eev = e.target.closest('[data-eev]'); if (eev) { const k = eev.dataset.eev; editando.ev = editando.ev.includes(k) ? editando.ev.filter((x) => x !== k) : [...editando.ev, k]; pintarEditor(); return }
+  const fl = e.target.closest('[data-fl]'); if (fl) { editando[fl.dataset.fl] = !editando[fl.dataset.fl]; pintarEditor(); return }
+  const ec = e.target.closest('[data-ecomp]'); if (ec) { editando.comp = ec.dataset.ecomp; pintarEditor(); return }
+  if (e.target.id === 'edGuardar') { editando.n = $('edNombre').value.trim() || 'Sin nombre'; const i = MOTIVOS.findIndex((m) => m.id === editando.id); if (i >= 0) MOTIVOS[i] = editando; else MOTIVOS.push(editando); $('editorMotivo').hidden = true; pintarMotivos(); pintar(); return }
+  if (e.target.id === 'edCancelar') { $('editorMotivo').hidden = true }
+})
+document.addEventListener('input', (e) => {
+  const el = e.target
+  if (el.dataset.h) { if (el.dataset.i != null) evHoras[el.dataset.h][+el.dataset.i] = el.value; else evHoras[el.dataset.h] = el.value }
+  if (el.dataset.c) cubridores[+el.dataset.i][el.dataset.c] = el.value
+  if (el.dataset.h || el.dataset.c) { const pos = el.selectionStart, k = [el.dataset.h, el.dataset.c, el.dataset.i].join('|'); pintar(); const n = [...document.querySelectorAll('input')].find((x) => [x.dataset.h, x.dataset.c, x.dataset.i].join('|') === k); if (n) { n.focus(); n.setSelectionRange(pos, pos) }; return }
+  if (el.id === 'detalle' || el.id === 'fecha') pintar()
+})
+document.addEventListener('change', (e) => { if (e.target.dataset.c) { cubridores[+e.target.dataset.i][e.target.dataset.c] = e.target.value; pintar() } else if (['quien', 'cargador', 'fecha'].includes(e.target.id)) pintar() })
+pintar(); pintarMotivos(); pintarInforme()
 </script>
 </body>
 </html>
