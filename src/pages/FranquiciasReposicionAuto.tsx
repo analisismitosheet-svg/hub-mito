@@ -36,6 +36,8 @@ interface ConfigCliente {
   auto_activo: boolean
   auto_dias: number[]
   auto_hora: string
+  /** Reponer todo lo vendido sin mirar el stock del cliente (si no: vendido − stock del cliente) */
+  auto_reponer_todo?: boolean
   auto_ultimo_hasta: string | null
   auto_pedido_at: string | null
   auto_error: string | null
@@ -72,8 +74,8 @@ interface Propuesta {
 interface Envio { id: number; propuesta_id: string; telefono: string; token: string; estado: 'pendiente' | 'enviado' | 'error'; detalle: string | null; enviado_at: string | null; abierto_at: string | null }
 interface Item { id: number; art: string; descrip: string | null; material: string | null; color: string | null; talle: string | null; vendido: number; stock_cli: number; stock_mito: number; sugerido: number; precio: number | null; cantidad: number | null }
 
-interface Form { cliente: string; base: string; sucursal: string; telefonos: string[]; activo: boolean; dias: number[]; hora: string }
-const FORM_VACIO: Form = { cliente: '', base: '', sucursal: '', telefonos: [], activo: true, dias: [1, 2, 3, 4, 5, 6], hora: '09:00' }
+interface Form { cliente: string; base: string; sucursal: string; telefonos: string[]; activo: boolean; dias: number[]; hora: string; reponerTodo: boolean }
+const FORM_VACIO: Form = { cliente: '', base: '', sucursal: '', telefonos: [], activo: true, dias: [1, 2, 3, 4, 5, 6], hora: '09:00', reponerTodo: false }
 
 /** POST a /api/informe con el JWT de la sesión. */
 async function apiInforme(payload: Record<string, unknown>): Promise<{ enviados?: number; errores?: number; detalle?: string[] }> {
@@ -175,7 +177,7 @@ export default function FranquiciasReposicionAuto() {
   const cargar = useCallback(async () => {
     if (!supabase) return
     const [cfg, props] = await Promise.all([
-      supabase.from('franquicias_clientes').select('cliente_id,base,telefono,telefonos,auto_activo,auto_dias,auto_hora,auto_ultimo_hasta,auto_pedido_at,auto_error').order('cliente_id'),
+      supabase.from('franquicias_clientes').select('cliente_id,base,telefono,telefonos,auto_activo,auto_dias,auto_hora,auto_reponer_todo,auto_ultimo_hasta,auto_pedido_at,auto_error').order('cliente_id'),
       supabase.from('franquicias_propuestas').select('id,numero,franquicia,cliente_id,cliente_nombre,origen,desde,hasta,estado,token,vence_at,unidades_propuestas,total_propuesto,unidades_confirmadas,total_confirmado,confirmada_at,confirmada_por,dragon_pedido,dragon_pedido_polo,dragon_polo_falta,dragon_error,dragon_anulado_at,dragon_anulado_por,comentario,creado_at,reemplazada_por')
         .eq('tipo', 'reposicion').order('hasta', { ascending: false, nullsFirst: false }).order('creado_at', { ascending: false }).limit(120),
     ])
@@ -238,6 +240,7 @@ export default function FranquiciasReposicionAuto() {
       activo: c ? c.auto_activo : true,
       dias: c?.auto_dias?.length ? c.auto_dias : [1, 2, 3, 4, 5, 6],
       hora: c?.auto_hora ?? '09:00',
+      reponerTodo: c?.auto_reponer_todo ?? false,
     })
     setBusca(`${cod} · ${nombreCliente(cod)}`)
     setNuevoWa('')
@@ -273,7 +276,7 @@ export default function FranquiciasReposicionAuto() {
     setAviso(null)
     const { error } = await supabase.rpc('franquicias_guardar_auto', {
       p_cliente: form.cliente, p_base: form.base, p_sucursal: form.sucursal, p_telefonos: telefonos,
-      p_activo: form.activo, p_dias: form.dias, p_hora: form.hora,
+      p_activo: form.activo, p_dias: form.dias, p_hora: form.hora, p_reponer_todo: form.reponerTodo,
     })
     setGuardando(false)
     if (error) { setAviso({ ok: false, txt: error.message }); return }
@@ -491,6 +494,20 @@ export default function FranquiciasReposicionAuto() {
             </div>
           </div>
 
+          <div className="mt-4">
+            <span className={lbl}>Qué sugiere reponer</span>
+            <label className="inline-flex cursor-pointer items-start gap-2 rounded-xl border border-line2 bg-surface px-3 py-2 text-xs text-ink">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-500" checked={form.reponerTodo}
+                onChange={(e) => setForm((f) => ({ ...f, reponerTodo: e.target.checked }))} />
+              <span>
+                <b>Reponer todo lo vendido del día</b>, sin importar el stock del cliente
+                <span className="block text-sub">{form.reponerTodo
+                  ? 'Sugiere todo lo que vendió.'
+                  : 'Destildado: sugiere solo lo que se quedó sin stock (vendido − stock del cliente).'} En los dos casos sale de MITO y lo que falta lo completa Polo.</span>
+              </span>
+            </label>
+          </div>
+
           <div className="mt-4 grid items-end gap-3 md:grid-cols-[auto_auto_auto_1fr_auto]">
             <div>
               <span className={lbl}>Estado de la tarea</span>
@@ -575,6 +592,10 @@ export default function FranquiciasReposicionAuto() {
                     <span className="rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300">{c.base} (stock: {baseDe(c.base)?.sucursal || '—'})</span>
                     <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${c.auto_activo ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400' : 'border-line bg-surface2 text-sub'}`}>
                       {c.auto_activo ? `⏰ ${resumenDias(c.auto_dias)} · ${c.auto_hora} hs` : '⏸ Pausado'}
+                    </span>
+                    <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-sub"
+                      title={c.auto_reponer_todo ? 'Sugiere todo lo vendido, sin mirar el stock del cliente' : 'Sugiere vendido − stock del cliente'}>
+                      {c.auto_reponer_todo ? 'Repone todo lo vendido' : 'Repone lo que quedó sin stock'}
                     </span>
                     {ultima && <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-sub">Última: <b className="text-ink">{fmt(ultima.unidades_propuestas)} u.</b> · {fmtPesos(Number(ultima.total_propuesto))}</span>}
                     <button type="button" className={btnSec} disabled={ocupado === `armar-${c.cliente_id}` || Boolean(c.auto_pedido_at)} onClick={() => void armarAhora(c)}
