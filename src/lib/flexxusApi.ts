@@ -3,6 +3,7 @@
  *
  *   GET /api/sql/flexxus?consulta=ventas&desde=AAAA-MM-DD&hasta=AAAA-MM-DD[&forzar=1]
  *   GET /api/sql/flexxus?consulta=saldos[&forzar=1]
+ *   GET /api/sql/flexxus?consulta=proveedores[&forzar=1]   (deuda con proveedores)
  *   GET /api/sql/flexxus?consulta=asientos&desde=&hasta=   (hasta 93 días)
  *   GET /api/sql/flexxus?consulta=balance&desde=&hasta=    (sumas y saldos por cuenta, con saldo previo)
  *   GET /api/sql/flexxus?consulta=mayor&desde=&hasta=&cuenta=   (líneas de una cuenta)
@@ -30,7 +31,7 @@ type Res = {
 }
 
 const PERMISO = 'flexxus.view'
-const CONSULTAS = ['ventas', 'saldos', 'asientos', 'balance', 'mayor', 'centros'] as const
+const CONSULTAS = ['ventas', 'saldos', 'proveedores', 'asientos', 'balance', 'mayor', 'centros'] as const
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 
 /** URL efectiva del Puente: la guardada en sql_conexion, si no el env. */
@@ -70,7 +71,7 @@ export default async function handler(req: Req, res: Res) {
   if (!CONSULTAS.includes(consulta)) return res.status(400).json({ error: 'Consulta inválida' })
   const desde = primero(req.query.desde).trim()
   const hasta = primero(req.query.hasta).trim()
-  if (consulta !== 'saldos' && (!FECHA.test(desde) || !FECHA.test(hasta))) {
+  if (consulta !== 'saldos' && consulta !== 'proveedores' && (!FECHA.test(desde) || !FECHA.test(hasta))) {
     return res.status(400).json({ error: 'Faltan las fechas desde/hasta (AAAA-MM-DD)' })
   }
   const cuenta = primero(req.query.cuenta).trim()

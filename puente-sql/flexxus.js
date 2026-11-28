@@ -11,6 +11,7 @@
  *
  *   { accion: 'flexxus', consulta: 'ventas',  desde, hasta } -> { comprobantes }
  *   { accion: 'flexxus', consulta: 'saldos' }                 -> { deuda, hoy }
+ *   { accion: 'flexxus', consulta: 'proveedores' }            -> { deuda, devoluciones, hoy }
  *   { accion: 'flexxus', consulta: 'asientos', desde, hasta } -> { lineas, cuentas }  (hasta 93 días)
  *   { accion: 'flexxus', consulta: 'balance',  desde, hasta } -> { ejercicio, movimientos (previo/debe/haber), cuentas }
  *   { accion: 'flexxus', consulta: 'mayor',    desde, hasta, cuenta } -> { lineas }  (detalle de una cuenta)
@@ -85,16 +86,26 @@ async function ventas(srv, desde, hasta) {
   }
 }
 
+/** Parte sin IVA de un saldo: proporcional al neto / total del comprobante. */
+function sinIva(saldo, neto, iva) {
+  const total = neto + iva
+  return total ? (saldo * neto) / total : saldo
+}
+
 async function saldos(srv) {
+  // VISTADEUDACLIENTES no trae el IVA: se toma del comprobante (CABEZACOMPROBANTES.TOTAL es sin IVA)
   const filas = await correr(
     srv,
     `SELECT CLI, RS, CUIT, LIM, T, N, CONVERT(char(10), F, 23) AS F, CONVERT(char(10), V, 23) AS V,
-            DEBE, MON, COT
+            DEBE, MON, COT, NETO, IVA
        FROM ${oq(`SELECT d.CODIGOCLIENTE AS CLI, cl.RAZONSOCIAL AS RS, cl.CUIT AS CUIT, cl.LIMITECREDITO AS LIM,
                          d.TIPOCOMPROBANTE AS T, d.NUMEROCOMPROBANTE AS N, d.FECHACOMPROBANTE AS F,
-                         d.FECHAVENCIMIENTO AS V, d.DEBE AS DEBE, d.CODIGOMONEDA AS MON, COALESCE(d.COTIZACION, 1) AS COT
+                         d.FECHAVENCIMIENTO AS V, d.DEBE AS DEBE, d.CODIGOMONEDA AS MON, COALESCE(d.COTIZACION, 1) AS COT,
+                         c.TOTAL AS NETO, COALESCE(c.IVA1, 0) + COALESCE(c.IVA2, 0) AS IVA
                     FROM VISTADEUDACLIENTES d
                     LEFT JOIN CLIENTES cl ON cl.CODIGOCLIENTE = d.CODIGOCLIENTE
+                    LEFT JOIN CABEZACOMPROBANTES c ON c.TIPOCOMPROBANTE = d.TIPOCOMPROBANTE
+                         AND c.NUMEROCOMPROBANTE = d.NUMEROCOMPROBANTE AND c.CODIGOCLIENTE = d.CODIGOCLIENTE
                    WHERE d.DEBE <> 0`)} q
       ORDER BY CLI, F`,
   )
@@ -103,6 +114,7 @@ async function saldos(srv) {
     deuda: filas.map((f) => {
       const mon = txt(f.MON)
       const esPesos = !mon || /^PESOS?$/i.test(mon)
+      const saldo = esPesos ? num(f.DEBE) : num(f.DEBE) * (num(f.COT) || 1)
       return {
         cliente: txt(f.CLI),
         razon: txt(f.RS),
@@ -112,11 +124,62 @@ async function saldos(srv) {
         numero: num(f.N),
         fecha: txt(f.F),
         vence: txt(f.V),
-        saldo: esPesos ? num(f.DEBE) : num(f.DEBE) * (num(f.COT) || 1),
+        saldo,
+        sin_iva: sinIva(saldo, num(f.NETO), num(f.IVA)),
         moneda: mon || 'PESOS',
       }
     }),
   }
+}
+
+/**
+ * Deuda con proveedores: Flexxus no tiene vista como la de clientes, se arma
+ * igual desde CABEZACOMPRAS (TOTAL es sin IVA): pendiente = TOTAL + IVA − PAGADO,
+ * solo cuenta corriente y sin anular. Fuera: remitos (RE/RI/INA) y las EGA
+ * «Anulación RT» del proveedor −1. Los CI son pagos a cuenta / anticipos y
+ * restan. Los RDC (remitos de devolución) vuelven aparte: no suman al saldo.
+ */
+async function proveedores(srv) {
+  const filas = await correr(
+    srv,
+    `SELECT P, RS, CUIT, T, N, CONVERT(char(10), F, 23) AS F, CONVERT(char(10), V, 23) AS V,
+            NETO, IVA, DEBE, MON, COT, OBS
+       FROM ${oq(`SELECT c.CODIGOPROVEEDOR AS P, COALESCE(p.RAZONSOCIAL, c.RAZONSOCIAL) AS RS, p.CUIT AS CUIT,
+                         c.TIPOCOMPROBANTE AS T, c.NUMEROCOMPROBANTE AS N, c.FECHACOMPROBANTE AS F,
+                         c.FECHAVENCIMIENTO AS V, c.TOTAL AS NETO, COALESCE(c.IVA1, 0) + COALESCE(c.IVA2, 0) AS IVA,
+                         c.TOTAL + COALESCE(c.IVA1, 0) + COALESCE(c.IVA2, 0) - COALESCE(c.PAGADO, 0) AS DEBE,
+                         c.CODIGOMONEDA AS MON, COALESCE(c.COTIZACION, 1) AS COT,
+                         CAST(SUBSTRING(c.COMENTARIOS FROM 1 FOR 120) AS VARCHAR(120)) AS OBS
+                    FROM CABEZACOMPRAS c
+                    LEFT JOIN PROVEEDORES p ON p.CODIGOPROVEEDOR = c.CODIGOPROVEEDOR
+                   WHERE c.CUENTACORRIENTE = 1 AND COALESCE(c.ANULADA, 0) = 0
+                     AND c.CODIGOPROVEEDOR <> '-1'
+                     AND c.TIPOCOMPROBANTE NOT IN ('RE', 'RI', 'INA', 'EGA')`)} q
+      WHERE ABS(DEBE) >= 0.01
+      ORDER BY P, F`,
+  )
+  const deuda = []
+  const devoluciones = []
+  for (const f of filas) {
+    const mon = txt(f.MON)
+    const esPesos = !mon || /^PESOS?$/i.test(mon)
+    const saldo = esPesos ? num(f.DEBE) : num(f.DEBE) * (num(f.COT) || 1)
+    const fila = {
+      proveedor: txt(f.P),
+      razon: txt(f.RS),
+      cuit: txt(f.CUIT),
+      tipo: txt(f.T),
+      numero: num(f.N),
+      fecha: txt(f.F),
+      vence: txt(f.V),
+      saldo,
+      sin_iva: sinIva(saldo, num(f.NETO), num(f.IVA)),
+      moneda: mon || 'PESOS',
+      obs: txt(f.OBS),
+    }
+    ;(fila.tipo === 'RDC' ? devoluciones : deuda).push(fila)
+  }
+  return { hoy: new Date().toISOString().slice(0, 10), deuda, devoluciones }
 }
 
 async function planDeCuentas(srv) {
@@ -364,7 +427,7 @@ async function usuariosAsientos(srv, d, h) {
 async function accionFlexxus(srv, asegurarConexion, body) {
   if (!srv) throw new Error('Falta el servidor local (SQL2_*) con el servidor vinculado FLEXXUS')
   const consulta = String(body?.consulta ?? '')
-  if (!['ventas', 'saldos', 'asientos', 'balance', 'mayor', 'centros'].includes(consulta)) throw new Error('Consulta de Flexxus inválida')
+  if (!['ventas', 'saldos', 'proveedores', 'asientos', 'balance', 'mayor', 'centros'].includes(consulta)) throw new Error('Consulta de Flexxus inválida')
   const clave = `${consulta}|${body?.desde ?? ''}|${body?.hasta ?? ''}|${body?.cuenta ?? ''}`
   const hay = cache.get(clave)
   if (!body?.forzar && hay && Date.now() - hay.en < CACHE_MS) return { ...hay.datos, calculado: new Date(hay.en).toISOString(), cacheado: true }
@@ -374,6 +437,7 @@ async function accionFlexxus(srv, asegurarConexion, body) {
   let datos
   if (consulta === 'ventas') datos = await ventas(srv, body?.desde, body?.hasta)
   else if (consulta === 'saldos') datos = await saldos(srv)
+  else if (consulta === 'proveedores') datos = await proveedores(srv)
   else if (consulta === 'asientos') datos = await asientos(srv, body?.desde, body?.hasta)
   else if (consulta === 'mayor') datos = await mayor(srv, body?.desde, body?.hasta, body?.cuenta)
   else if (consulta === 'centros') datos = await centros(srv, body?.desde, body?.hasta)

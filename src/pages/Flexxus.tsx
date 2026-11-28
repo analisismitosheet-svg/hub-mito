@@ -37,6 +37,7 @@ import {
   cargarCentros,
   cargarClasificacion,
   cargarMayor,
+  cargarProveedores,
   cargarSaldos,
   cargarVentas,
   diasEntre,
@@ -54,7 +55,7 @@ import {
   type Centros,
   type Clasificacion,
   type Mayor,
-  type Saldos,
+  type Proveedores,
   type Tramo,
   type Ventas,
 } from '@/lib/flexxus'
@@ -62,12 +63,12 @@ import {
 /**
  * Administración > Flexxus.
  *
- * Ventas, saldos de clientes y asientos contables leídos en vivo de la base
+ * Ventas (sin IVA / IVA / con IVA), saldos de clientes y de proveedores, y asientos contables leídos en vivo de la base
  * Firebird de Flexxus (M1T0O1) por el Puente SQL (servidor vinculado FLEXXUS,
  * solo lectura). Ver src/lib/flexxus.ts y puente-sql/flexxus.js.
  */
 
-type Solapa = 'ventas' | 'saldos' | 'asientos' | 'balance' | 'centros' | 'clasificacion'
+type Solapa = 'ventas' | 'saldos' | 'proveedores' | 'asientos' | 'balance' | 'centros' | 'clasificacion'
 
 const [cSky, cEmerald, cRose, cViolet, cAmber, cTeal, cOrange, cIndigo, cPink, cLima] = coloresUnicos([
   '#0284c7',
@@ -120,6 +121,7 @@ export default function Flexxus() {
   const solapas = [
     { id: 'ventas', texto: 'Ventas', icono: TrendingUp, color: cEmerald },
     { id: 'saldos', texto: 'Saldos de clientes', icono: Users, color: cViolet },
+    { id: 'proveedores', texto: 'Saldos de proveedores', icono: Landmark, color: cOrange },
     { id: 'asientos', texto: 'Asientos', icono: BookOpen, color: cAmber },
     { id: 'balance', texto: 'Sumas y saldos', icono: Scale, color: cTeal },
     { id: 'centros', texto: 'Centros de costo', icono: Building2, color: cPink },
@@ -164,7 +166,7 @@ export default function Flexxus() {
           ))}
         </div>
 
-        {solapa !== 'saldos' && solapa !== 'clasificacion' && (
+        {solapa !== 'saldos' && solapa !== 'proveedores' && solapa !== 'clasificacion' && (
           <div className="flex flex-wrap items-center gap-2">
             <CalendarRange size={16} className="text-sub" aria-hidden />
             <input type="date" value={desde} max={hasta} onChange={(e) => e.target.value && setDesde(e.target.value)} className={inputFecha} aria-label="Desde" />
@@ -188,7 +190,8 @@ export default function Flexxus() {
       </div>
 
       {solapa === 'ventas' && <SolapaVentas desde={desde} hasta={hasta} />}
-      {solapa === 'saldos' && <SolapaSaldos />}
+      {solapa === 'saldos' && <SolapaSaldos key="clientes" de="clientes" />}
+      {solapa === 'proveedores' && <SolapaSaldos key="proveedores" de="proveedores" />}
       {solapa === 'asientos' && <SolapaAsientos desde={desde} hasta={hasta} />}
       {solapa === 'balance' && <SolapaBalance desde={desde} hasta={hasta} />}
       {solapa === 'centros' && <SolapaCentros desde={desde} hasta={hasta} />}
@@ -315,6 +318,24 @@ const td = 'px-3 py-2'
 const tdR = 'px-3 py-2 text-right tabular-nums'
 const filaHead = 'border-b border-line text-left text-xs uppercase tracking-wide text-sub'
 const caja = 'max-h-[calc(100dvh-13rem)] overflow-auto rounded-2xl border border-line bg-surface'
+/* Columnas sin IVA / con IVA con un fondo apenas distinto para encontrarlas rápido */
+const colSin = 'bg-teal-500/[0.06]'
+const colCon = 'bg-violet-500/[0.07]'
+
+function sumaIva(xs: { sin: number; ivaP: number; con: number }[]) {
+  return xs.reduce((t, c) => ({ sin: t.sin + c.sin, iva: t.iva + c.ivaP, con: t.con + c.con }), { sin: 0, iva: 0, con: 0 })
+}
+
+type AcumVenta = { comps: number; facturado: number; notas: number; total: number; iva: number; con: number }
+const acumCero = (): AcumVenta => ({ comps: 0, facturado: 0, notas: 0, total: 0, iva: 0, con: 0 })
+function acumular(x: AcumVenta, c: { pesos: number; sin: number; ivaP: number; con: number }) {
+  x.comps++
+  if (c.pesos >= 0) x.facturado += c.sin
+  else x.notas += c.sin
+  x.total += c.sin
+  x.iva += c.ivaP
+  x.con += c.con
+}
 
 /* =============================== VENTAS =============================== */
 
@@ -333,61 +354,102 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
     [comps, q],
   )
 
-  const total = filtrados.reduce((t, c) => t + c.pesos, 0)
-  const notas = filtrados.filter((c) => c.pesos < 0)
-  const facturas = filtrados.filter((c) => c.pesos >= 0)
+  // Flexxus guarda TOTAL sin IVA: «pesos» es el neto en pesos y el IVA se pasa con la misma cotización
+  const conIva = useMemo(
+    () =>
+      filtrados.map((c) => {
+        const ivaP = c.total ? (c.iva * c.pesos) / c.total : 0
+        return { ...c, sin: c.pesos, ivaP, con: c.pesos + ivaP }
+      }),
+    [filtrados],
+  )
+  const tot = sumaIva(conIva)
+  const total = tot.sin
+  const notas = conIva.filter((c) => c.pesos < 0)
+  const facturas = conIva.filter((c) => c.pesos >= 0)
+  const totNotas = sumaIva(notas).sin
+  const totFacturas = sumaIva(facturas).sin
   const clientes = new Set(filtrados.map((c) => c.cliente)).size
 
   const porCliente = useMemo(() => {
-    const m = new Map<string, { cliente: string; razon: string; comps: number; facturado: number; notas: number; total: number }>()
-    for (const c of filtrados) {
-      const x = m.get(c.cliente) ?? { cliente: c.cliente, razon: c.razon, comps: 0, facturado: 0, notas: 0, total: 0 }
-      x.comps++
-      if (c.pesos >= 0) x.facturado += c.pesos
-      else x.notas += c.pesos
-      x.total += c.pesos
+    const m = new Map<string, AcumVenta & { cliente: string; razon: string }>()
+    for (const c of conIva) {
+      const x = m.get(c.cliente) ?? { cliente: c.cliente, razon: c.razon, ...acumCero() }
+      acumular(x, c)
       m.set(c.cliente, x)
     }
     return [...m.values()].sort((a, b) => b.total - a.total)
-  }, [filtrados])
+  }, [conIva])
 
   const porMes = useMemo(() => {
-    const m = new Map<string, { mes: string; comps: number; facturado: number; notas: number; total: number }>()
-    for (const c of filtrados) {
+    const m = new Map<string, AcumVenta & { mes: string }>()
+    for (const c of conIva) {
       const k = c.fecha.slice(0, 7)
-      const x = m.get(k) ?? { mes: k, comps: 0, facturado: 0, notas: 0, total: 0 }
-      x.comps++
-      if (c.pesos >= 0) x.facturado += c.pesos
-      else x.notas += c.pesos
-      x.total += c.pesos
+      const x = m.get(k) ?? { mes: k, ...acumCero() }
+      acumular(x, c)
       m.set(k, x)
     }
     return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes))
-  }, [filtrados])
+  }, [conIva])
   const maxMes = Math.max(1, ...porMes.map((m) => Math.abs(m.total)))
 
+  const columnasExcel = (x: AcumVenta) => ({
+    Comprobantes: x.comps,
+    'Facturado sin IVA': Math.round(x.facturado),
+    'Notas de crédito sin IVA': Math.round(x.notas),
+    'Total sin IVA': Math.round(x.total),
+    IVA: Math.round(x.iva),
+    'Total con IVA': Math.round(x.con),
+  })
   const exportar = () =>
     void bajarExcel(`flexxus_ventas_${desde}_${hasta}`, {
-      'Por cliente': porCliente.map((c) => ({
-        Cliente: c.cliente,
-        'Razón social': c.razon,
-        Comprobantes: c.comps,
-        Facturado: Math.round(c.facturado),
-        'Notas de crédito': Math.round(c.notas),
-        Total: Math.round(c.total),
-      })),
-      Comprobantes: filtrados.map((c) => ({
+      'Por cliente': porCliente.map((c) => ({ Cliente: c.cliente, 'Razón social': c.razon, ...columnasExcel(c) })),
+      'Por mes': porMes.map((m) => ({ Mes: m.mes, ...columnasExcel(m) })),
+      Comprobantes: conIva.map((c) => ({
         Fecha: c.fecha,
         Tipo: c.tipo,
         Número: nroComprobante(c.pv, c.numero),
         Cliente: c.cliente,
         'Razón social': c.razon,
         Moneda: c.moneda,
-        Total: c.total,
-        IVA: c.iva,
-        'Total en pesos': c.pesos,
+        'Sin IVA': c.sin,
+        IVA: c.ivaP,
+        'Con IVA': c.con,
       })),
     })
+
+  const filaTotal = (
+    <tr className="border-t border-line bg-surface2 font-semibold text-ink">
+      <td className={td}>Total</td>
+      <td className={tdR}>{numero(conIva.length)}</td>
+      <td className={tdR}>{pesos(totFacturas)}</td>
+      <td className={`${tdR} text-rose-500`}>{pesos(totNotas)}</td>
+      <td className={`${tdR} ${colSin}`}>{pesos(tot.sin)}</td>
+      <td className={tdR}>{pesos(tot.iva)}</td>
+      <td className={`${tdR} ${colCon}`}>{pesos(tot.con)}</td>
+      <td />
+    </tr>
+  )
+  const cabezaMontos = (
+    <>
+      <th className={thR}>Comp.</th>
+      <th className={thR}>Facturado s/IVA</th>
+      <th className={thR}>NC s/IVA</th>
+      <th className={`${thR} ${colSin}`}>Total sin IVA</th>
+      <th className={thR}>IVA</th>
+      <th className={`${thR} ${colCon}`}>Total con IVA</th>
+    </>
+  )
+  const celdasMontos = (x: AcumVenta) => (
+    <>
+      <td className={tdR}>{numero(x.comps)}</td>
+      <td className={tdR}>{pesos(x.facturado)}</td>
+      <td className={`${tdR} ${x.notas ? 'text-rose-500' : 'text-sub/50'}`}>{x.notas ? pesos(x.notas) : '—'}</td>
+      <td className={`${tdR} ${colSin} font-semibold text-ink`}>{pesos(x.total)}</td>
+      <td className={`${tdR} text-sub`}>{pesos(x.iva)}</td>
+      <td className={`${tdR} ${colCon} font-semibold text-ink`}>{pesos(x.con)}</td>
+    </>
+  )
 
   return (
     <div className="space-y-4 pb-6">
@@ -396,9 +458,15 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
         <>
           <Tarjetas
             items={[
-              { titulo: 'Ventas netas', valor: pesosCorto(total), pie: `${pesos(total)} con IVA`, icono: Wallet, color: cEmerald },
-              { titulo: 'Facturas y ND', valor: numero(facturas.length), pie: pesos(facturas.reduce((t, c) => t + c.pesos, 0)), icono: ReceiptText, color: cSky },
-              { titulo: 'Notas de crédito', valor: numero(notas.length), pie: pesos(notas.reduce((t, c) => t + c.pesos, 0)), icono: FileText, color: cRose },
+              { titulo: 'Ventas sin IVA', valor: pesosCorto(tot.sin), pie: `${pesos(tot.sin)} · neto de NC`, icono: Wallet, color: cEmerald },
+              { titulo: 'Ventas con IVA', valor: pesosCorto(tot.con), pie: `IVA ${pesos(tot.iva)}`, icono: ReceiptText, color: cSky },
+              {
+                titulo: 'Notas de crédito',
+                valor: numero(notas.length),
+                pie: `${pesos(totNotas)} sin IVA · ${numero(facturas.length)} facturas y ND`,
+                icono: FileText,
+                color: cRose,
+              },
               { titulo: 'Clientes', valor: numero(clientes), pie: `del ${fechaCorta(desde)} al ${fechaCorta(hasta)}`, icono: Users, color: cViolet },
             ]}
           />
@@ -433,14 +501,11 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
 
           {vista === 'cliente' && (
             <div className={caja}>
-              <table className="w-full min-w-[640px] text-sm">
+              <table className="w-full min-w-[980px] text-sm">
                 <thead>
                   <tr className={filaHead}>
                     <th className={th}>Cliente</th>
-                    <th className={thR}>Comp.</th>
-                    <th className={thR}>Facturado</th>
-                    <th className={thR}>Notas de crédito</th>
-                    <th className={thR}>Total</th>
+                    {cabezaMontos}
                     <th className={th}>% del total</th>
                   </tr>
                 </thead>
@@ -451,16 +516,13 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
                         <span className="font-medium text-ink">{c.razon || '—'}</span>
                         <span className="ml-1.5 text-xs text-sub">{c.cliente}</span>
                       </td>
-                      <td className={tdR}>{numero(c.comps)}</td>
-                      <td className={tdR}>{pesos(c.facturado)}</td>
-                      <td className={`${tdR} ${c.notas ? 'text-rose-500' : 'text-sub/50'}`}>{c.notas ? pesos(c.notas) : '—'}</td>
-                      <td className={`${tdR} font-semibold text-ink`}>{pesos(c.total)}</td>
+                      {celdasMontos(c)}
                       <td className={td}>
                         <Porcentaje valor={c.total} total={total} color={cEmerald} />
                       </td>
                     </tr>
                   ))}
-                  {porCliente.length === 0 && <SinFilas cols={6} />}
+                  {porCliente.length === 0 ? <SinFilas cols={8} /> : filaTotal}
                 </tbody>
               </table>
             </div>
@@ -468,15 +530,12 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
 
           {vista === 'mes' && (
             <div className={caja}>
-              <table className="w-full min-w-[560px] text-sm">
+              <table className="w-full min-w-[900px] text-sm">
                 <thead>
                   <tr className={filaHead}>
                     <th className={th}>Mes</th>
-                    <th className={thR}>Comp.</th>
-                    <th className={thR}>Facturado</th>
-                    <th className={thR}>Notas de crédito</th>
-                    <th className={thR}>Total</th>
-                    <th className={`${th} w-1/3`} />
+                    {cabezaMontos}
+                    <th className={`${th} w-1/6`} />
                   </tr>
                 </thead>
                 <tbody>
@@ -485,10 +544,7 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
                       <td className={`${td} font-medium capitalize text-ink`}>
                         {new Date(`${m.mes}-01T12:00:00`).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' })}
                       </td>
-                      <td className={tdR}>{numero(m.comps)}</td>
-                      <td className={tdR}>{pesos(m.facturado)}</td>
-                      <td className={`${tdR} text-rose-500`}>{m.notas ? pesos(m.notas) : '—'}</td>
-                      <td className={`${tdR} font-semibold text-ink`}>{pesos(m.total)}</td>
+                      {celdasMontos(m)}
                       <td className={td}>
                         <div className="h-2 rounded-full bg-surface2">
                           <div className="h-2 rounded-full" style={{ width: `${(Math.abs(m.total) / maxMes) * 100}%`, background: cEmerald }} />
@@ -496,7 +552,7 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
                       </td>
                     </tr>
                   ))}
-                  {porMes.length === 0 && <SinFilas cols={6} />}
+                  {porMes.length === 0 ? <SinFilas cols={8} /> : porMes.length > 1 && filaTotal}
                 </tbody>
               </table>
             </div>
@@ -504,18 +560,19 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
 
           {vista === 'comprobante' && (
             <div className={caja}>
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="w-full min-w-[820px] text-sm">
                 <thead>
                   <tr className={filaHead}>
                     <th className={th}>Fecha</th>
                     <th className={th}>Comprobante</th>
                     <th className={th}>Cliente</th>
+                    <th className={`${thR} ${colSin}`}>Sin IVA</th>
                     <th className={thR}>IVA</th>
-                    <th className={thR}>Total</th>
+                    <th className={`${thR} ${colCon}`}>Con IVA</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {[...filtrados]
+                  {[...conIva]
                     .reverse()
                     .slice(0, TOPE)
                     .map((c) => (
@@ -526,17 +583,18 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
                           <span className="tabular-nums text-sub">{nroComprobante(c.pv, c.numero)}</span>
                         </td>
                         <td className={td}>{c.razon}</td>
-                        <td className={`${tdR} text-sub`}>{pesos(c.iva)}</td>
-                        <td className={`${tdR} font-medium ${c.pesos < 0 ? 'text-rose-500' : 'text-ink'}`}>
-                          {pesos(c.pesos)}
+                        <td className={`${tdR} ${colSin} ${c.sin < 0 ? 'text-rose-500' : 'text-ink'}`}>{pesos(c.sin)}</td>
+                        <td className={`${tdR} text-sub`}>{pesos(c.ivaP)}</td>
+                        <td className={`${tdR} ${colCon} font-medium ${c.con < 0 ? 'text-rose-500' : 'text-ink'}`}>
+                          {pesos(c.con)}
                           {c.moneda !== 'PESOS' && <span className="ml-1 text-[10px] text-sub">{c.moneda}</span>}
                         </td>
                       </tr>
                     ))}
-                  {filtrados.length === 0 && <SinFilas cols={5} />}
+                  {conIva.length === 0 && <SinFilas cols={6} />}
                 </tbody>
               </table>
-              {filtrados.length > TOPE && <MasFilas mostradas={TOPE} total={filtrados.length} />}
+              {conIva.length > TOPE && <MasFilas mostradas={TOPE} total={conIva.length} />}
             </div>
           )}
         </>
@@ -547,187 +605,327 @@ function SolapaVentas({ desde, hasta }: { desde: string; hasta: string }) {
 
 /* =============================== SALDOS =============================== */
 
-function SolapaSaldos() {
-  const { datos, cargando, error, cargar } = useCarga<Saldos>((forzar) => cargarSaldos(forzar), [])
+/** Un comprobante pendiente, igual para clientes y proveedores. */
+type Pendiente = {
+  cuenta: string
+  razon: string
+  cuit: string
+  tipo: string
+  numero: number
+  fecha: string
+  vence: string
+  saldo: number
+  sin: number
+  moneda: string
+  obs: string
+}
+
+const tramosCero = (): Record<Tramo, number> => ({ a_vencer: 0, d30: 0, d60: 0, d90: 0, mas90: 0 })
+
+/* Antigüedad: las notas de crédito y pagos sin aplicar (saldo negativo) se
+   descuentan de la deuda más vieja primero; si sobra crédito, queda «a favor»
+   en A vencer. Así los tramos suman el saldo y no aparecen tramos negativos.
+   Se corre con el importe con IVA y con el sin IVA. */
+function antiguedad(comps: Pendiente[], hoy: string, monto: (d: Pendiente) => number) {
+  const tramos = tramosCero()
+  let vence = ''
+  let proximo = ''
+  let credito = -comps.filter((d) => monto(d) < 0).reduce((t, d) => t + monto(d), 0)
+  const deudas = comps.filter((d) => monto(d) > 0).sort((a, b) => (a.vence || a.fecha).localeCompare(b.vence || b.fecha))
+  for (const d of deudas) {
+    const usa = Math.min(credito, monto(d))
+    credito -= usa
+    const queda = monto(d) - usa
+    tramos[tramoDe(d.vence, hoy)] += queda
+    if (queda > 0.5 && d.vence) {
+      if (!vence) vence = d.vence
+      if (!proximo && d.vence >= hoy) proximo = d.vence
+    }
+  }
+  if (credito > 0) tramos.a_vencer -= credito
+  return { tramos, vence, proximo }
+}
+
+function SolapaSaldos({ de }: { de: 'clientes' | 'proveedores' }) {
+  const prov = de === 'proveedores'
+  const { datos, cargando, error, cargar } = useCarga<{ hoy: string; pend: Pendiente[]; devol: Pendiente[]; calculado: string | null; cacheado: boolean }>(
+    async (forzar) => {
+      if (prov) {
+        const r = await cargarProveedores(forzar)
+        const map = (d: Proveedores['deuda'][number]): Pendiente => ({ ...d, cuenta: d.proveedor, sin: d.sin_iva ?? d.saldo })
+        return { hoy: r.hoy, pend: r.deuda.map(map), devol: r.devoluciones.map(map), calculado: r.calculado, cacheado: r.cacheado }
+      }
+      const r = await cargarSaldos(forzar)
+      return {
+        hoy: r.hoy,
+        pend: r.deuda.map((d) => ({ ...d, cuenta: d.cliente, sin: d.sin_iva ?? d.saldo, obs: '' })),
+        devol: [],
+        calculado: r.calculado,
+        cacheado: r.cacheado,
+      }
+    },
+    [de],
+  )
   const [busqueda, setBusqueda] = useState('')
   const [abierto, setAbierto] = useState<string | null>(null)
   const [soloVencido, setSoloVencido] = useState(false)
+  const [tramosSinIva, setTramosSinIva] = useState(false)
+  const [mostrar, setMostrar] = useState<'debe' | 'favor' | 'todos'>('debe')
 
   const hoy = datos?.hoy ?? hoyIso()
   const q = norm(busqueda.trim())
 
-  const clientes = useMemo(() => {
-    const m = new Map<
-      string,
-      {
-        cliente: string
-        razon: string
-        cuit: string
-        limite: number
-        saldo: number
-        tramos: Record<Tramo, number>
-        comps: Saldos['deuda']
-        /** vencimiento más viejo que sigue impago (después de descontar el crédito) */
-        vence: string
-        /** próximo vencimiento de hoy en adelante */
-        proximo: string
-      }
-    >()
-    for (const d of datos?.deuda ?? []) {
-      const x =
-        m.get(d.cliente) ??
-        {
-          cliente: d.cliente,
-          razon: d.razon,
-          cuit: d.cuit,
-          limite: d.limite,
-          saldo: 0,
-          tramos: { a_vencer: 0, d30: 0, d60: 0, d90: 0, mas90: 0 },
-          comps: [],
-          vence: '',
-          proximo: '',
-        }
+  const todas = useMemo(() => {
+    const m = new Map<string, { cuenta: string; razon: string; cuit: string; saldo: number; sin: number; devol: number; comps: Pendiente[]; devols: Pendiente[] }>()
+    const de = (d: Pendiente) => {
+      const x = m.get(d.cuenta) ?? { cuenta: d.cuenta, razon: d.razon, cuit: d.cuit, saldo: 0, sin: 0, devol: 0, comps: [], devols: [] }
+      m.set(d.cuenta, x)
+      return x
+    }
+    for (const d of datos?.pend ?? []) {
+      const x = de(d)
       x.saldo += d.saldo
+      x.sin += d.sin
       x.comps.push(d)
-      m.set(d.cliente, x)
     }
-    /* Antigüedad: las notas de crédito y pagos sin aplicar (saldo negativo) se
-       descuentan de la deuda más vieja primero; si sobra crédito, queda «a favor»
-       en A vencer. Así los tramos suman el saldo y no aparecen tramos negativos. */
-    for (const c of m.values()) {
-      let credito = -c.comps.filter((d) => d.saldo < 0).reduce((t, d) => t + d.saldo, 0)
-      const deudas = c.comps.filter((d) => d.saldo > 0).sort((a, b) => (a.vence || a.fecha).localeCompare(b.vence || b.fecha))
-      for (const d of deudas) {
-        const usa = Math.min(credito, d.saldo)
-        credito -= usa
-        const queda = d.saldo - usa
-        c.tramos[tramoDe(d.vence, hoy)] += queda
-        if (queda > 0.5 && d.vence) {
-          if (!c.vence) c.vence = d.vence
-          if (!c.proximo && d.vence >= hoy) c.proximo = d.vence
-        }
-      }
-      if (credito > 0) c.tramos.a_vencer -= credito
+    for (const d of datos?.devol ?? []) {
+      const x = de(d)
+      x.devol += d.saldo
+      x.devols.push(d)
     }
-    return [...m.values()]
-      .filter((c) => Math.abs(c.saldo) >= 0.5)
-      .filter((c) => !q || norm(`${c.razon} ${c.cliente} ${c.cuit}`).includes(q))
-      .filter((c) => !soloVencido || c.saldo - c.tramos.a_vencer > 0.5)
-      .sort((a, b) => b.saldo - a.saldo)
-  }, [datos, hoy, q, soloVencido])
+    return [...m.values()].map((c) => {
+      const con = antiguedad(c.comps, hoy, (d) => d.saldo)
+      const sin = antiguedad(c.comps, hoy, (d) => d.sin)
+      return { ...c, tramos: con.tramos, tramosSin: sin.tramos, vence: con.vence, proximo: con.proximo }
+    })
+  }, [datos, hoy])
 
-  const tot = clientes.reduce(
+  const filas = useMemo(
+    () =>
+      todas
+        .filter((c) => Math.abs(c.saldo) >= 0.5 || (prov && mostrar === 'todos' && Math.abs(c.devol) >= 0.5))
+        .filter((c) => !prov || mostrar === 'todos' || (mostrar === 'debe' ? c.saldo >= 0.5 : c.saldo <= -0.5))
+        .filter((c) => !q || norm(`${c.razon} ${c.cuenta} ${c.cuit}`).includes(q))
+        .filter((c) => !soloVencido || c.saldo - c.tramos.a_vencer > 0.5)
+        .sort((a, b) => (prov && mostrar === 'favor' ? a.saldo - b.saldo : b.saldo - a.saldo)),
+    [todas, prov, mostrar, q, soloVencido],
+  )
+
+  const tot = filas.reduce(
     (t, c) => {
       t.saldo += c.saldo
-      for (const k of Object.keys(c.tramos) as Tramo[]) t.tramos[k] += c.tramos[k]
+      t.sin += c.sin
+      t.devol += c.devol
+      for (const k of Object.keys(c.tramos) as Tramo[]) {
+        t.tramos[k] += c.tramos[k]
+        t.tramosSin[k] += c.tramosSin[k]
+      }
       return t
     },
-    { saldo: 0, tramos: { a_vencer: 0, d30: 0, d60: 0, d90: 0, mas90: 0 } as Record<Tramo, number> },
+    { saldo: 0, sin: 0, devol: 0, tramos: tramosCero(), tramosSin: tramosCero() },
   )
-  const vencido = tot.saldo - tot.tramos.a_vencer
+
+  // Tarjetas: sobre todo el padrón (sin el buscador), separando lo que se debe de lo que está a favor
+  const debe = todas.filter((c) => c.saldo >= 0.5)
+  const favor = todas.filter((c) => c.saldo <= -0.5)
+  const sumar = (xs: typeof todas, k: 'saldo' | 'sin' | 'devol') => xs.reduce((t, c) => t + c[k], 0)
+  const vencidoDebe = debe.reduce((t, c) => t + c.saldo - c.tramos.a_vencer, 0)
+  const mas90 = debe.reduce((t, c) => t + c.tramos.mas90, 0)
+  const devolTotal = sumar(todas, 'devol')
+  const conDevol = todas.filter((c) => Math.abs(c.devol) >= 0.5).length
+
+  const quien = prov ? 'Proveedor' : 'Cliente'
+  const tramosVista = (c: { tramos: Record<Tramo, number>; tramosSin: Record<Tramo, number> }) => (tramosSinIva ? c.tramosSin : c.tramos)
+  const cols = 5 + TRAMOS.length + (prov ? 1 : 0)
 
   const exportar = () =>
-    void bajarExcel('flexxus_saldos_clientes', {
-      'Por cliente': clientes.map((c) => ({
-        Cliente: c.cliente,
+    void bajarExcel(`flexxus_saldos_${de}`, {
+      [`Por ${quien.toLowerCase()}`]: filas.map((c) => ({
+        [quien]: c.cuenta,
         'Razón social': c.razon,
         CUIT: c.cuit,
-        Saldo: Math.round(c.saldo),
+        'Saldo sin IVA': Math.round(c.sin),
+        IVA: Math.round(c.saldo - c.sin),
+        'Saldo con IVA': Math.round(c.saldo),
         'Vencimiento más viejo': c.vence,
         'Días vencido': c.vence && c.vence < hoy ? diasEntre(c.vence, hoy) - 1 : 0,
         'Próximo vencimiento': c.proximo,
-        ...Object.fromEntries(TRAMOS.map((t) => [t.texto, Math.round(c.tramos[t.id])])),
+        ...Object.fromEntries(TRAMOS.map((t) => [`${t.texto} con IVA`, Math.round(c.tramos[t.id])])),
+        ...Object.fromEntries(TRAMOS.map((t) => [`${t.texto} sin IVA`, Math.round(c.tramosSin[t.id])])),
+        ...(prov ? { 'Devoluciones sin NC (no suman)': Math.round(c.devol) } : {}),
       })),
-      Comprobantes: clientes.flatMap((c) =>
+      Comprobantes: filas.flatMap((c) =>
         c.comps.map((d) => ({
-          Cliente: c.cliente,
+          [quien]: c.cuenta,
           'Razón social': c.razon,
           Tipo: d.tipo,
           Número: nroComprobante(0, d.numero),
           Fecha: d.fecha,
           Vence: d.vence,
-          Saldo: d.saldo,
+          'Saldo sin IVA': d.sin,
+          IVA: d.saldo - d.sin,
+          'Saldo con IVA': d.saldo,
           Moneda: d.moneda,
+          ...(prov ? { Observaciones: d.obs } : {}),
         })),
       ),
+      ...(prov
+        ? {
+            'Devoluciones sin NC': filas.flatMap((c) =>
+              c.devols.map((d) => ({
+                Proveedor: c.cuenta,
+                'Razón social': c.razon,
+                Número: nroComprobante(0, d.numero),
+                Fecha: d.fecha,
+                Importe: d.saldo,
+                Observaciones: d.obs,
+              })),
+            ),
+          }
+        : {}),
     })
+
+  const tarjetas = prov
+    ? [
+        { titulo: 'Deuda a pagar', valor: pesosCorto(sumar(debe, 'saldo')), pie: `sin IVA ${pesos(sumar(debe, 'sin'))} · ${numero(debe.length)} proveedores`, icono: Wallet, color: cViolet },
+        {
+          titulo: 'Saldo a favor (anticipos / NC)',
+          valor: pesosCorto(-sumar(favor, 'saldo')),
+          pie: `sin IVA ${pesos(-sumar(favor, 'sin'))} · ${numero(favor.length)} proveedores`,
+          icono: Landmark,
+          color: cEmerald,
+        },
+        {
+          titulo: 'Vencido a pagar',
+          valor: pesosCorto(vencidoDebe),
+          pie: `con IVA · más de 90 días ${pesosCorto(mas90)}`,
+          icono: TriangleAlert,
+          color: cOrange,
+        },
+        {
+          titulo: 'Devoluciones sin NC',
+          valor: pesosCorto(-devolTotal),
+          pie: `remitos RDC de ${numero(conDevol)} proveedores · no suman al saldo`,
+          icono: FileText,
+          color: cRose,
+        },
+      ]
+    : [
+        { titulo: 'Saldo a cobrar', valor: pesosCorto(tot.saldo), pie: `sin IVA ${pesos(tot.sin)}`, icono: Wallet, color: cViolet },
+        {
+          titulo: 'Vencido',
+          valor: pesosCorto(tot.saldo - tot.tramos.a_vencer),
+          pie: tot.saldo > 0 ? `${(((tot.saldo - tot.tramos.a_vencer) / tot.saldo) * 100).toFixed(1)} % del saldo` : '—',
+          icono: TriangleAlert,
+          color: cOrange,
+        },
+        { titulo: 'Más de 90 días', valor: pesosCorto(tot.tramos.mas90), pie: `${pesos(tot.tramos.mas90)} con IVA`, icono: CalendarRange, color: cRose },
+        { titulo: 'Clientes con saldo', valor: numero(filas.length), pie: `al ${fechaCorta(hoy)}`, icono: Users, color: cIndigo },
+      ]
+
+  const segmento = <T extends string>(valor: T, set: (v: T) => void, opciones: readonly (readonly [T, string])[]) => (
+    <div className="flex items-center gap-1 rounded-xl border border-line bg-surface p-1">
+      {opciones.map(([id, t]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => set(id)}
+          className={`btn-press h-7 rounded-lg px-2.5 text-xs font-medium ${valor === id ? 'bg-surface2 text-ink' : 'text-sub hover:text-ink'}`}
+        >
+          {t}
+        </button>
+      ))}
+    </div>
+  )
 
   return (
     <div className="space-y-4 pb-6">
-      <Estado cargando={cargando} error={error} hay={!!datos} texto="Leyendo la deuda de clientes de Flexxus…" />
+      <Estado cargando={cargando} error={error} hay={!!datos} texto={`Leyendo la deuda de ${de} de Flexxus…`} />
       {datos && (
         <>
-          <Tarjetas
-            items={[
-              { titulo: 'Saldo a cobrar', valor: pesosCorto(tot.saldo), pie: pesos(tot.saldo), icono: Wallet, color: cViolet },
-              {
-                titulo: 'Vencido',
-                valor: pesosCorto(vencido),
-                pie: tot.saldo > 0 ? `${((vencido / tot.saldo) * 100).toFixed(1)} % del saldo` : '—',
-                icono: TriangleAlert,
-                color: cOrange,
-              },
-              { titulo: 'Más de 90 días', valor: pesosCorto(tot.tramos.mas90), pie: pesos(tot.tramos.mas90), icono: CalendarRange, color: cRose },
-              { titulo: 'Clientes con saldo', valor: numero(clientes.length), pie: `al ${fechaCorta(hoy)}`, icono: Users, color: cIndigo },
-            ]}
-          />
+          <Tarjetas items={tarjetas} />
           <Barra
             busqueda={busqueda}
             setBusqueda={setBusqueda}
-            placeholder="Buscar cliente o CUIT…"
+            placeholder={`Buscar ${quien.toLowerCase()} o CUIT…`}
             calculado={datos.calculado}
             cacheado={datos.cacheado}
             cargando={cargando}
             onActualizar={() => void cargar(true)}
             onExcel={exportar}
             extra={
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-sub">
-                <input type="checkbox" checked={soloVencido} onChange={(e) => setSoloVencido(e.target.checked)} /> Solo con deuda vencida
-                <span className="text-sub/60" title="Las notas de crédito y pagos sin aplicar se descuentan de la deuda más vieja de cada cliente">
-                  · NC sin aplicar descontadas de lo más viejo
+              <div className="flex flex-wrap items-center gap-2 text-xs text-sub">
+                {prov &&
+                  segmento(mostrar, setMostrar, [
+                    ['debe', 'Les debemos'],
+                    ['favor', 'A favor'],
+                    ['todos', 'Todos'],
+                  ] as const)}
+                <span>Tramos</span>
+                {segmento(tramosSinIva ? 's' : 'c', (v) => setTramosSinIva(v === 's'), [
+                  ['c', 'con IVA'],
+                  ['s', 'sin IVA'],
+                ] as const)}
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" checked={soloVencido} onChange={(e) => setSoloVencido(e.target.checked)} /> Solo vencido
+                </label>
+                <span
+                  className="text-sub/60"
+                  title={
+                    prov
+                      ? 'Los pagos a cuenta (CI) y las notas de crédito se descuentan de la deuda más vieja. Los remitos de devolución (RDC) van aparte y no suman.'
+                      : 'Las notas de crédito y pagos sin aplicar se descuentan de la deuda más vieja de cada cliente'
+                  }
+                >
+                  · NC y pagos a cuenta descontados de lo más viejo
                 </span>
-              </label>
+              </div>
             }
           />
           <div className={caja}>
-            <table className="w-full min-w-[860px] text-sm">
+            <table className="w-full min-w-[1080px] text-sm">
               <thead>
                 <tr className={filaHead}>
-                  <th className={th}>Cliente</th>
-                  <th className={thR}>Saldo</th>
+                  <th className={th}>{quien}</th>
+                  <th className={`${thR} ${colSin}`}>Saldo sin IVA</th>
+                  <th className={thR}>IVA</th>
+                  <th className={`${thR} ${colCon}`}>Saldo con IVA</th>
                   <th className={th}>Vencimiento</th>
                   {TRAMOS.map((t) => (
-                    <th key={t.id} className={thR}>
+                    <th key={t.id} className={`${thR} ${tramosSinIva ? colSin : colCon}`}>
                       {t.texto}
                     </th>
                   ))}
+                  {prov && (
+                    <th className={thR} title="Remitos de devolución (RDC) sin nota de crédito: no suman al saldo">
+                      Devol. sin NC
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
-                {clientes.slice(0, TOPE).map((c) => {
+                {filas.slice(0, TOPE).map((c) => {
                   const atraso = c.vence && c.vence < hoy ? diasEntre(c.vence, hoy) - 1 : 0
-                  const ab = abierto === c.cliente
+                  const ab = abierto === c.cuenta
+                  const tr = tramosVista(c)
                   return (
-                    <Fragment key={c.cliente}>
-                      <tr
-                        className="cursor-pointer border-b border-line/60 transition hover:bg-surface2/60"
-                        onClick={() => setAbierto(ab ? null : c.cliente)}
-                      >
+                    <Fragment key={c.cuenta}>
+                      <tr className="cursor-pointer border-b border-line/60 transition hover:bg-surface2/60" onClick={() => setAbierto(ab ? null : c.cuenta)}>
                         <td className={td}>
                           <span className="inline-flex items-center gap-1.5">
                             <ChevronDown size={14} className={`text-sub transition ${ab ? '' : '-rotate-90'}`} aria-hidden />
                             <span className="font-medium text-ink">{c.razon || '—'}</span>
-                            <span className="text-xs text-sub">{c.cliente}</span>
+                            <span className="text-xs text-sub">{c.cuenta}</span>
                           </span>
                           {c.cuit && <span className="ml-5 block text-[11px] text-sub/70">CUIT {c.cuit}</span>}
                         </td>
-                        <td className={`${tdR} font-semibold text-ink`}>{pesos(c.saldo)}</td>
+                        <td className={`${tdR} ${colSin} ${c.sin < 0 ? 'text-emerald-500' : 'text-ink'}`}>{pesos(c.sin)}</td>
+                        <td className={`${tdR} text-sub`}>{pesos(c.saldo - c.sin)}</td>
+                        <td className={`${tdR} ${colCon} font-semibold ${c.saldo < 0 ? 'text-emerald-500' : 'text-ink'}`}>{pesos(c.saldo)}</td>
                         <td className={`${td} whitespace-nowrap`}>
                           {c.vence ? (
                             <>
-                              <span className={`tabular-nums ${atraso > 90 ? 'text-rose-500' : atraso > 0 ? 'text-amber-500' : 'text-ink'}`}>
-                                {fechaCorta(c.vence)}
-                              </span>
+                              <span className={`tabular-nums ${atraso > 90 ? 'text-rose-500' : atraso > 0 ? 'text-amber-500' : 'text-ink'}`}>{fechaCorta(c.vence)}</span>
                               <span className="block text-[11px] text-sub/70">
                                 {atraso > 0 ? `vencido hace ${numero(atraso)} d` : 'al día'}
                                 {atraso > 0 && c.proximo ? ` · próx. ${fechaCorta(c.proximo)}` : ''}
@@ -740,75 +938,107 @@ function SolapaSaldos() {
                         {TRAMOS.map((t) => (
                           <td
                             key={t.id}
-                            className={`${tdR} ${
-                              Math.abs(c.tramos[t.id]) < 0.5 ? 'text-sub/40' : t.id === 'mas90' ? 'text-rose-500' : t.id === 'a_vencer' ? 'text-ink' : 'text-amber-500'
+                            className={`${tdR} ${tramosSinIva ? colSin : colCon} ${
+                              Math.abs(tr[t.id]) < 0.5
+                                ? 'text-sub/40'
+                                : tr[t.id] < 0
+                                  ? 'text-emerald-500'
+                                  : t.id === 'mas90'
+                                    ? 'text-rose-500'
+                                    : t.id === 'a_vencer'
+                                      ? 'text-ink'
+                                      : 'text-amber-500'
                             }`}
                           >
-                            {Math.abs(c.tramos[t.id]) < 0.5 ? '—' : pesos(c.tramos[t.id])}
+                            {Math.abs(tr[t.id]) < 0.5 ? '—' : pesos(tr[t.id])}
                           </td>
                         ))}
+                        {prov && <td className={`${tdR} text-sub`}>{Math.abs(c.devol) < 0.5 ? '—' : pesos(c.devol)}</td>}
                       </tr>
                       {ab && (
                         <tr className="border-b border-line/60 bg-surface2/40">
-                          <td colSpan={3 + TRAMOS.length} className="px-3 py-2">
-                            <table className="w-full text-xs">
-                              <thead>
-                                <tr className="text-left text-sub">
-                                  <th className="py-1 font-medium">Comprobante</th>
-                                  <th className="py-1 font-medium">Fecha</th>
-                                  <th className="py-1 font-medium">Vence</th>
-                                  <th className="py-1 text-right font-medium">Días vencido</th>
-                                  <th className="py-1 text-right font-medium">Saldo</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {c.comps.map((d) => {
-                                  const dias = d.vence ? diasEntre(d.vence, hoy) - 1 : 0
-                                  return (
-                                    <tr key={`${d.tipo}-${d.numero}`} className="border-t border-line/40">
-                                      <td className="py-1">
-                                        <span className="mr-1 font-semibold text-ink">{d.tipo}</span>
-                                        <span className="tabular-nums text-sub">{nroComprobante(0, d.numero)}</span>
-                                      </td>
-                                      <td className="py-1 text-sub">{fechaCorta(d.fecha)}</td>
-                                      <td className="py-1 text-sub">{fechaCorta(d.vence)}</td>
-                                      <td className={`py-1 text-right tabular-nums ${dias > 90 ? 'text-rose-500' : dias > 0 ? 'text-amber-500' : 'text-sub'}`}>
-                                        {dias > 0 ? numero(dias) : '—'}
-                                      </td>
-                                      <td className={`py-1 text-right tabular-nums ${d.saldo < 0 ? 'text-emerald-500' : 'text-ink'}`}>{pesos(d.saldo)}</td>
-                                    </tr>
-                                  )
-                                })}
-                              </tbody>
-                            </table>
+                          <td colSpan={cols} className="px-3 py-2">
+                            <DetallePendientes comps={c.comps} hoy={hoy} prov={prov} />
+                            {c.devols.length > 0 && (
+                              <>
+                                <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-sub">Devoluciones sin nota de crédito (no suman)</p>
+                                <DetallePendientes comps={c.devols} hoy={hoy} prov devolucion />
+                              </>
+                            )}
                           </td>
                         </tr>
                       )}
                     </Fragment>
                   )
                 })}
-                {clientes.length === 0 && <SinFilas cols={3 + TRAMOS.length} />}
+                {filas.length === 0 && <SinFilas cols={cols} />}
               </tbody>
-              {clientes.length > 0 && (
+              {filas.length > 0 && (
                 <tfoot>
                   <tr className="border-t border-line font-semibold text-ink">
-                    <td className={td}>Total</td>
-                    <td className={tdR}>{pesos(tot.saldo)}</td>
+                    <td className={td}>Total ({numero(filas.length)})</td>
+                    <td className={`${tdR} ${colSin}`}>{pesos(tot.sin)}</td>
+                    <td className={tdR}>{pesos(tot.saldo - tot.sin)}</td>
+                    <td className={`${tdR} ${colCon}`}>{pesos(tot.saldo)}</td>
                     <td />
                     {TRAMOS.map((t) => (
-                      <td key={t.id} className={tdR}>
-                        {pesos(tot.tramos[t.id])}
+                      <td key={t.id} className={`${tdR} ${tramosSinIva ? colSin : colCon}`}>
+                        {pesos(tramosVista(tot)[t.id])}
                       </td>
                     ))}
+                    {prov && <td className={tdR}>{pesos(tot.devol)}</td>}
                   </tr>
                 </tfoot>
               )}
             </table>
-            {clientes.length > TOPE && <MasFilas mostradas={TOPE} total={clientes.length} />}
+            {filas.length > TOPE && <MasFilas mostradas={TOPE} total={filas.length} />}
           </div>
         </>
       )}
     </div>
+  )
+}
+
+function DetallePendientes({ comps, hoy, prov, devolucion }: { comps: Pendiente[]; hoy: string; prov: boolean; devolucion?: boolean }) {
+  return (
+    <table className="w-full text-xs">
+      <thead>
+        <tr className="text-left text-sub">
+          <th className="py-1 font-medium">Comprobante</th>
+          <th className="py-1 font-medium">Fecha</th>
+          {!devolucion && <th className="py-1 font-medium">Vence</th>}
+          {!devolucion && <th className="py-1 text-right font-medium">Días vencido</th>}
+          {!devolucion && <th className="py-1 text-right font-medium">Sin IVA</th>}
+          {!devolucion && <th className="py-1 text-right font-medium">IVA</th>}
+          <th className="py-1 text-right font-medium">{devolucion ? 'Importe' : 'Con IVA'}</th>
+          {prov && <th className="py-1 pl-3 font-medium">Observaciones</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {comps.map((d) => {
+          const dias = d.vence ? diasEntre(d.vence, hoy) - 1 : 0
+          return (
+            <tr key={`${d.tipo}-${d.numero}-${d.fecha}`} className="border-t border-line/40">
+              <td className="py-1">
+                <span className="mr-1 font-semibold text-ink">{d.tipo}</span>
+                <span className="tabular-nums text-sub">{nroComprobante(0, d.numero)}</span>
+              </td>
+              <td className="py-1 text-sub">{fechaCorta(d.fecha)}</td>
+              {!devolucion && <td className="py-1 text-sub">{fechaCorta(d.vence)}</td>}
+              {!devolucion && (
+                <td className={`py-1 text-right tabular-nums ${dias > 90 ? 'text-rose-500' : dias > 0 ? 'text-amber-500' : 'text-sub'}`}>
+                  {dias > 0 && d.saldo > 0 ? numero(dias) : '—'}
+                </td>
+              )}
+              {!devolucion && <td className={`py-1 text-right tabular-nums ${d.sin < 0 ? 'text-emerald-500' : 'text-sub'}`}>{pesos(d.sin)}</td>}
+              {!devolucion && <td className="py-1 text-right tabular-nums text-sub">{pesos(d.saldo - d.sin)}</td>}
+              <td className={`py-1 text-right tabular-nums ${d.saldo < 0 ? 'text-emerald-500' : 'text-ink'}`}>{pesos(d.saldo)}</td>
+              {prov && <td className="max-w-[18rem] truncate py-1 pl-3 text-sub/80">{d.obs && d.obs !== '-' ? d.obs : ''}</td>}
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
   )
 }
 

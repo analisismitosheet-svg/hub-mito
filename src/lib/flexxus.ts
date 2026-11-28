@@ -31,8 +31,27 @@ export interface DeudaCliente {
   numero: number
   fecha: string
   vence: string
+  /** pendiente con IVA */
   saldo: number
+  /** parte sin IVA del pendiente (proporcional al neto del comprobante); falta si el puente es viejo */
+  sin_iva?: number
   moneda: string
+}
+
+/** Comprobante de compra pendiente con un proveedor (CABEZACOMPRAS). */
+export interface DeudaProveedor {
+  proveedor: string
+  razon: string
+  cuit: string
+  tipo: string
+  numero: number
+  fecha: string
+  vence: string
+  /** pendiente con IVA (negativo = a favor nuestro: NC, pagos a cuenta CI) */
+  saldo: number
+  sin_iva: number
+  moneda: string
+  obs: string
 }
 
 export interface Cuenta {
@@ -106,6 +125,8 @@ interface Meta {
 
 export type Ventas = Meta & { comprobantes: ComprobanteVenta[] }
 export type Saldos = Meta & { deuda: DeudaCliente[]; hoy: string }
+/** devoluciones = remitos RDC sin nota de crédito: no suman al saldo */
+export type Proveedores = Meta & { deuda: DeudaProveedor[]; devoluciones: DeudaProveedor[]; hoy: string }
 export type Asientos = Meta & { asientos: CabezaAsiento[]; lineas: LineaAsiento[]; cuentas: Cuenta[]; usuarios?: UsuarioAsiento[] }
 export type Balance = Meta & { movimientos: MovimientoCuenta[]; cuentas: Cuenta[]; ejercicio?: Ejercicio }
 export type Mayor = Meta & { cuenta: string; lineas: LineaMayor[]; recortado: boolean }
@@ -168,6 +189,7 @@ const f = (forzar: boolean): Record<string, string> => (forzar ? { forzar: '1' }
 export const cargarVentas = (desde: string, hasta: string, forzar = false) =>
   pedir<Ventas>({ consulta: 'ventas', desde, hasta, ...f(forzar) })
 export const cargarSaldos = (forzar = false) => pedir<Saldos>({ consulta: 'saldos', ...f(forzar) })
+export const cargarProveedores = (forzar = false) => pedir<Proveedores>({ consulta: 'proveedores', ...f(forzar) })
 export const cargarAsientos = (desde: string, hasta: string, forzar = false) =>
   pedir<Asientos>({ consulta: 'asientos', desde, hasta, ...f(forzar) })
 export const cargarBalance = (desde: string, hasta: string, forzar = false) =>
