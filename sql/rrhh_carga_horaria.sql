@@ -132,3 +132,25 @@ create policy rrhh_planilla_locales_ver on public.rrhh_planilla_locales for sele
 drop policy if exists rrhh_planilla_locales_editar on public.rrhh_planilla_locales;
 create policy rrhh_planilla_locales_editar on public.rrhh_planilla_locales for all to authenticated
   using (private.es_rrhh()) with check (private.es_rrhh());
+
+-- =====================================================
+-- 28/11/2026: foto de cada legajo (ficha del legajo en Carga horaria / Marcaciones).
+-- Bucket privado legajos-fotos, un archivo por legajo: <legajo>.jpg (se reemplaza al subir otra).
+-- Ven: quien ve Carga horaria o Marcaciones. Suben y reemplazan: admin y rol rr_hh.
+-- =====================================================
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('legajos-fotos', 'legajos-fotos', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists legajos_fotos_leer on storage.objects;
+drop policy if exists legajos_fotos_subir on storage.objects;
+drop policy if exists legajos_fotos_cambiar on storage.objects;
+drop policy if exists legajos_fotos_borrar on storage.objects;
+create policy legajos_fotos_leer on storage.objects for select to authenticated
+  using (bucket_id = 'legajos-fotos' and (private.es_rrhh() or private.tiene_permiso('rrhh.horarios.view') or private.tiene_permiso('rrhh.marcaciones.view')));
+create policy legajos_fotos_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'legajos-fotos' and private.es_rrhh());
+create policy legajos_fotos_cambiar on storage.objects for update to authenticated
+  using (bucket_id = 'legajos-fotos' and private.es_rrhh()) with check (bucket_id = 'legajos-fotos' and private.es_rrhh());
+create policy legajos_fotos_borrar on storage.objects for delete to authenticated
+  using (bucket_id = 'legajos-fotos' and private.es_rrhh());

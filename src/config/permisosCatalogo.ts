@@ -1,4 +1,5 @@
 import {
+  Repeat,
   Fingerprint,
   CalendarClock,
   Boxes,
@@ -267,6 +268,12 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
   {
     id: 'rrhh-marcaciones', areaId: 'rrhh', titulo: 'Marcaciones', descripcion: 'Fichadas del reloj contra la carga horaria (suben solo admin y RR. HH.)',
     icon: Fingerprint, color: '#c026d3', acciones: { ver: 'rrhh.marcaciones.view' },
+  },
+
+  {
+    id: 'cambios-horario', areaId: 'rrhh', titulo: 'Planilla cambios de horario', descripcion: 'Ver todos (RR. HH.) o cargar los de su local (Locales); aprueban admin y RR. HH.',
+    icon: Repeat, color: '#8b5cf6', acciones: { ver: 'cambios_horario.view', crear: 'cambios_horario.cargar' },
+    etiquetas: { crear: 'Cargar los de su local' },
   },
 
   // ===== Tesorería =====

@@ -58,6 +58,7 @@ import Cumpleanios from '@/pages/Cumpleanios'
 import FeriadosRrhh from '@/pages/FeriadosRrhh'
 import CargaHoraria from '@/pages/CargaHoraria'
 import Marcaciones from '@/pages/Marcaciones'
+import CambiosHorario from '@/pages/CambiosHorario'
 import ArqueosLocales from '@/pages/ArqueosLocales'
 import MisArqueos from '@/pages/MisArqueos'
 import RequerimientoNuevo from '@/pages/RequerimientoNuevo'
@@ -1125,6 +1126,14 @@ export default function App() {
             element={
               <PermissionRoute permiso="rrhh.marcaciones.view">
                 <Marcaciones />
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/cambios-horario"
+            element={
+              <PermissionRoute permiso={['cambios_horario.view', 'cambios_horario.cargar']}>
+                <CambiosHorario />
               </PermissionRoute>
             }
           />

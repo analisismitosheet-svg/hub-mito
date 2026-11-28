@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Search, Store, Trash2, User, UserPlus, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import FichaLegajo from '@/components/rrhh/FichaLegajo'
 import {
   dow, ddmm, duracion, hhmm, iso, localDe, lunesDe, parsearHora, sumarDias, tramosDe,
   type Apertura, type Carga, type Emp, type Marcacion,
@@ -216,20 +217,30 @@ interface Props {
 }
 
 /** Una columna de la planilla: en Carga horaria un día de la semana (todas sus fechas del mes); en Marcaciones una fecha. */
-interface Columna { key: string; titulo: string; sub: string; fechas: string[]; fecha?: string }
+interface Columna { key: string; titulo: string; sub: string; fechas: string[]; fecha?: string; fuera?: boolean }
 
 interface Asig { id: number; legajo: string; local: string; desde: string; hasta: string | null }
 const DESDE_SIEMPRE = '2000-01-01'
 
 const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+/** El mes de RR. HH. va del 26 del mes anterior al 25 (noviembre = 26/10 al 25/11) */
+export function periodoMes(anio: number, mes: number): { desde: string; hasta: string } {
+  const a = new Date(anio, mes - 1, 26)
+  return { desde: iso(a.getFullYear(), a.getMonth(), 26), hasta: iso(anio, mes, 25) }
+}
+/** Mes al que pertenece una fecha: del 26 en adelante ya es el mes siguiente */
+function mesDe(d: Date): { anio: number; mes: number } {
+  const x = d.getDate() >= 26 ? new Date(d.getFullYear(), d.getMonth() + 1, 1) : d
+  return { anio: x.getFullYear(), mes: x.getMonth() }
+}
+
 const firma = (c: Carga | undefined) => (c ? `${c.tipo}|${c.horario ?? ''}|${c.horas}` : '')
 
 export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar = 0, onEmpleados }: Props) {
   const hoy = new Date()
   const hoyIso = iso(hoy.getFullYear(), hoy.getMonth(), hoy.getDate())
-  const [anio, setAnio] = useState(hoy.getFullYear())
-  const [mes, setMes] = useState(hoy.getMonth())
-  const [lunes, setLunes] = useState(() => lunesDe(hoyIso))
+  const [anio, setAnio] = useState(() => mesDe(hoy).anio)
+  const [mes, setMes] = useState(() => mesDe(hoy).mes)
   const [vista, setVista] = useState<'local' | 'legajo'>('local')
   const [emps, setEmps] = useState<Emp[]>([])
   const [cargas, setCargas] = useState<Map<string, Carga>>(new Map())
@@ -248,27 +259,36 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const [eleccion, setEleccion] = useState<{ emp: Emp; otros: string[] } | null>(null)
   const [accion, setAccion] = useState<{ legajo: string; tipo: 'mover' | 'quitar'; destino?: string } | null>(null)
   const [trabajando, setTrabajando] = useState(false)
+  const [ficha, setFicha] = useState<Emp | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
 
   const esCarga = modo === 'carga'
   const editable = esCarga && puedeEditar
-  // Carga horaria: el mes entero. Marcaciones: la semana.
-  const diasMes = new Date(Date.UTC(anio, mes + 1, 0)).getUTCDate()
-  const desde = esCarga ? iso(anio, mes, 1) : lunes
-  const hasta = esCarga ? iso(anio, mes, diasMes) : sumarDias(lunes, 6)
+  // El mes de RR. HH.: del 26 del mes anterior al 25
+  const { desde, hasta } = periodoMes(anio, mes)
 
+  // Carga horaria: un lunes a domingo con todas las fechas de cada día en el mes
   const columnas: Columna[] = useMemo(() => {
-    if (esCarga) {
-      const fechasDe = (i: number) => {
-        const out: string[] = []
-        for (let d = 1; d <= diasMes; d++) { const f = iso(anio, mes, d); if ((dow(f) + 6) % 7 === i) out.push(f) }
-        return out
-      }
-      return DIAS_SEMANA.map((t, i) => { const fs = fechasDe(i); return { key: t, titulo: t, sub: `×${fs.length}`, fechas: fs } })
+    const fechasDe = (i: number) => {
+      const out: string[] = []
+      for (let f = desde; f <= hasta; f = sumarDias(f, 1)) if ((dow(f) + 6) % 7 === i) out.push(f)
+      return out
     }
-    return DIAS_SEMANA.map((t, i) => { const f = sumarDias(lunes, i); return { key: f, titulo: t, sub: ddmm(f), fechas: [f], fecha: f } })
-  }, [esCarga, anio, mes, diasMes, lunes])
+    return DIAS_SEMANA.map((t, i) => { const fs = fechasDe(i); return { key: t, titulo: t, sub: `×${fs.length}`, fechas: fs } })
+  }, [desde, hasta])
+  // Marcaciones: las semanas del mes, una debajo de la otra (los días fuera del 26–25 quedan vacíos)
+  const semanas: Columna[][] = useMemo(() => {
+    const out: Columna[][] = []
+    for (let l = lunesDe(desde); l <= hasta; l = sumarDias(l, 7)) {
+      out.push(DIAS_SEMANA.map((t, i) => {
+        const f = sumarDias(l, i)
+        const fuera = f < desde || f > hasta
+        return { key: f, titulo: t, sub: ddmm(f), fechas: fuera ? [] : [f], fecha: f, fuera }
+      }))
+    }
+    return out
+  }, [desde, hasta])
 
   // Empleados activos con legajo; puesto = LOCAL 1, 2… (por horas y nombre) o PPP si es plan
   useEffect(() => {
@@ -339,7 +359,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   useEffect(() => { void cargar() }, [cargar, recargar])
 
   // Mes que manda para saber en qué local está cada legajo (en Marcaciones, el del lunes de la semana)
-  const mesIni = esCarga ? iso(anio, mes, 1) : `${lunes.slice(0, 8)}01`
+  const mesIni = iso(anio, mes, 1)
   const asigPorLegajo = useMemo(() => {
     const m = new Map<string, Asig[]>()
     for (const a of asig) m.set(a.legajo, [...(m.get(a.legajo) ?? []), a])
@@ -435,9 +455,9 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     if (!supabase) return
     setAviso(null); setCopiando(true)
     const d0 = new Date(anio, mes - 1, 1)
-    const pa = d0.getFullYear(), pm = d0.getMonth()
-    const pdias = new Date(Date.UTC(pa, pm + 1, 0)).getUTCDate()
-    const previas = await leerTabla<Carga>('rrhh_carga_horaria', 'legajo,fecha,local,horario,horas,tipo', iso(pa, pm, 1), iso(pa, pm, pdias))
+    const pm = d0.getMonth()
+    const ant = periodoMes(d0.getFullYear(), pm)
+    const previas = await leerTabla<Carga>('rrhh_carga_horaria', 'legajo,fecha,local,horario,horas,tipo', ant.desde, ant.hasta)
     // horario más repetido por legajo y día de la semana (sin vacaciones ni licencias puntuales)
     const cuenta = new Map<string, Map<string, { n: number; c: Carga }>>()
     for (const c of previas) {
@@ -553,18 +573,17 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
 
   function mover(delta: number) {
     setAviso(null)
-    if (esCarga) {
-      const d = new Date(anio, mes + delta, 1)
-      setAnio(d.getFullYear()); setMes(d.getMonth())
-    } else setLunes(sumarDias(lunes, 7 * delta))
+    const d = new Date(anio, mes + delta, 1)
+    setAnio(d.getFullYear()); setMes(d.getMonth())
   }
-  const enActual = esCarga ? anio === hoy.getFullYear() && mes === hoy.getMonth() : lunes === lunesDe(hoyIso)
-  const irActual = () => { setAnio(hoy.getFullYear()); setMes(hoy.getMonth()); setLunes(lunesDe(hoyIso)) }
+  const actual = mesDe(hoy)
+  const enActual = anio === actual.anio && mes === actual.mes
+  const irActual = () => { setAnio(actual.anio); setMes(actual.mes) }
 
   // Horas: Carga = semana tipo del mes contra el contrato semanal. Marcaciones = la semana planificada contra lo marcado.
   const horasSemanaTipo = (e: Emp) => columnas.reduce((s, col) => s + (plantilla(e, col).carga?.horas ?? 0), 0)
-  const horasCarga = (leg: string) => columnas.reduce((s, col) => s + col.fechas.reduce((t, f) => t + (cargas.get(`${leg}|${f}`)?.horas ?? 0), 0), 0)
-  const horasMarcas = (leg: string) => columnas.reduce((s, col) => s + (marcas.get(`${leg}|${col.fecha}`)?.horas ?? 0), 0)
+  const horasCarga = (leg: string, cols: Columna[] = columnas) => cols.reduce((s, col) => s + col.fechas.reduce((t, f) => t + (cargas.get(`${leg}|${f}`)?.horas ?? 0), 0), 0)
+  const horasMarcas = (leg: string, cols: Columna[]) => cols.reduce((s, col) => s + (col.fuera ? 0 : marcas.get(`${leg}|${col.fecha}`)?.horas ?? 0), 0)
   // «Ausente» solo hasta el último día que trajo el reloj (antes de subir el Excel no hay nada que comparar)
   const hastaMarcado = useMemo(() => [...marcas.values()].reduce((m, x) => (x.fecha > m ? x.fecha : m), ''), [marcas])
   const enHora = (col: Columna, h: string) => personas.filter((e) => {
@@ -582,8 +601,138 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const contratoTotal = personas.reduce((s, e) => s + (e.horasSem ?? 0), 0)
   const totalSemanaTipo = personas.reduce((s, e) => s + horasSemanaTipo(e), 0)
   const totalPlan = personas.reduce((s, e) => s + horasCarga(e.legajo), 0)
-  const totalMarcado = personas.reduce((s, e) => s + horasMarcas(e.legajo), 0)
-  const periodo = esCarga ? `${MESES[mes]} ${anio}` : `Semana del ${ddmm(lunes)} al ${ddmm(sumarDias(lunes, 6))}`
+  const totalMarcado = personas.reduce((s, e) => s + semanas.reduce((t, cols) => t + horasMarcas(e.legajo, cols), 0), 0)
+  const periodo = `${MESES[mes]} ${anio}`
+
+  /** La grilla (en Marcaciones se repite por semana) */
+  const tabla = (cols: Columna[]) => (
+            <div className="overflow-x-auto pb-1">
+              <table className="w-full min-w-[60rem] border-separate border-spacing-1 text-xs">
+                <thead>
+                  <tr className="text-[11px]">
+                    <th className="sticky left-0 z-20 w-[15.5rem] bg-[var(--surface-solid)] px-2 py-1.5 text-left font-medium text-sub">
+                      <div className="flex items-end justify-between gap-2">
+                        <span className="uppercase tracking-wider">Legajo</span>
+                        <span className="w-[4.5rem] text-center text-[9px] font-normal normal-case leading-tight">horas semana<br />{esCarga ? 'contrato / cargadas' : 'planif. / marcadas'}</span>
+                      </div>
+                    </th>
+                    {cols.map((col) => {
+                      const fer = col.fecha ? feriados.get(col.fecha) : undefined
+                      const esHoy = col.fecha === hoyIso
+                      return (
+                        <th
+                          key={col.key} title={fer}
+                          className={`min-w-[6rem] rounded-lg px-1 py-1 font-semibold ${col.fuera ? 'opacity-30 ' : ''}${esHoy ? 'bg-sky-500/20 text-sky-500' : fer ? 'bg-orange-500/20 text-orange-500' : 'bg-rose-500/15 text-rose-400'}`}
+                        >
+                          {col.titulo} <span className="font-normal opacity-70">{col.sub}</span>
+                          <div className="grid grid-cols-2 text-[9px] font-normal opacity-70"><span>entrada</span><span>salida</span></div>
+                        </th>
+                      )
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {personas.map((e, r) => {
+                    const arriba = esCarga ? e.horasSem : horasCarga(e.legajo, cols)
+                    const abajo = esCarga ? horasSemanaTipo(e) : horasMarcas(e.legajo, cols)
+                    const ok = arriba != null && Math.abs(abajo - arriba) < 0.5
+                    return (
+                      <tr key={`${e.legajo}|${e.local}`}>
+                        <td className="sticky left-0 z-10 bg-[var(--surface-solid)] px-1 align-top">
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() => setFicha(e)}
+                              className={`min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left leading-tight hover:underline ${e.plan ? 'bg-emerald-500/10' : 'bg-orange-500/10'}`}
+                              title="Ver el mes completo y la foto"
+                            >
+                              <span className={`block text-[10px] font-bold ${e.plan ? 'text-emerald-500' : 'text-sky-500'}`}>{e.puesto}</span>
+                              <span className="block text-[12px] font-semibold text-ink">{e.nombre}</span>
+                              <span className="block text-[10px] tabular-nums text-sub">{e.legajo}</span>
+                            </button>
+                            {editable && vista === 'local' && (
+                              <div className="flex shrink-0 flex-col gap-0.5 self-start">
+                                <button onClick={() => setAccion({ legajo: e.legajo, tipo: 'mover' })} className="rounded p-1 text-sub hover:bg-sky-500/10 hover:text-sky-500" title="Mover a otro local" aria-label={`Mover ${e.nombre} a otro local`}><ArrowRightLeft size={13} /></button>
+                                <button onClick={() => setAccion({ legajo: e.legajo, tipo: 'quitar' })} className="rounded p-1 text-sub hover:bg-red-500/10 hover:text-red-400" title={`Quitar de ${e.local}`} aria-label={`Quitar ${e.nombre} de ${e.local}`}><Trash2 size={13} /></button>
+                              </div>
+                            )}
+                            <div className="w-[4.5rem] shrink-0 self-start overflow-hidden rounded-lg border border-line text-center tabular-nums">
+                              <div className="py-1 text-[12px] text-ink" title={esCarga ? 'Horas semanales del contrato' : 'Horas planificadas en la semana'}>
+                                {arriba == null ? '—' : esCarga ? String(arriba).replace('.', ',') : hhmm(arriba * 60)}
+                              </div>
+                              <div
+                                className={`border-t border-line py-0.5 text-[11px] font-bold ${arriba == null ? 'text-sub' : ok ? 'bg-emerald-500/20 text-emerald-500' : 'bg-red-500/20 text-red-400'}`}
+                                title={esCarga ? 'Horas cargadas en la semana' : 'Horas marcadas en la semana'}
+                              >
+                                {hhmm(abajo * 60)}
+                              </div>
+                            </div>
+                          </div>
+                          {accion?.legajo === e.legajo && (
+                            <div className="mt-1 rounded-lg border border-line bg-surface2 p-1.5 text-[11px] text-ink">
+                              {accion.tipo === 'quitar' ? (
+                                <>
+                                  <p>¿Quitar de {e.local} desde {MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}? Se borra su horario en este local.</p>
+                                  <div className="mt-1 flex gap-1.5">
+                                    <button disabled={trabajando} onClick={() => void quitarDe(e, e.local)} className="rounded bg-red-500 px-2 py-0.5 font-semibold text-white disabled:opacity-50">Quitar</button>
+                                    <button onClick={() => setAccion(null)} className="rounded px-2 py-0.5 text-sub hover:text-ink">Cancelar</button>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <select
+                                    value={accion.destino ?? ''} onChange={(ev) => setAccion({ ...accion, destino: ev.target.value })}
+                                    className="h-7 w-full rounded border border-line bg-surface px-1 text-[11px] text-ink" aria-label="Local de destino"
+                                  >
+                                    <option value="">Mover a…</option>
+                                    {locales.filter(([l]) => l !== e.local).map(([l]) => <option key={l} value={l}>{l}</option>)}
+                                  </select>
+                                  <div className="mt-1 flex gap-1.5">
+                                    <button disabled={trabajando || !accion.destino} onClick={() => void agregarA(e, accion.destino!, [e.local])} className="rounded bg-sky-500 px-2 py-0.5 font-semibold text-white disabled:opacity-50">Mover</button>
+                                    <button onClick={() => setAccion(null)} className="rounded px-2 py-0.5 text-sub hover:text-ink">Cancelar</button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        {cols.map((col, d) => {
+                          if (esCarga) {
+                            const { carga, varia, enOtro } = plantilla(e, col)
+                            return (
+                              <td key={col.key} className="align-top">
+                                <DiaCarga
+                                  emp={e} fecha={col.titulo} carga={carga} varia={varia} enOtro={enOtro} apertura={apertura} editable={editable} r={r} d={d}
+                                  onGuardar={(emp, _f, c) => guardarColumna(emp, col.fechas, c)}
+                                />
+                              </td>
+                            )
+                          }
+                          if (col.fuera) return <td key={col.key} />
+                          return (
+                            <td key={col.key} className="align-top">
+                              <DiaMarcas emp={e} marca={marcas.get(`${e.legajo}|${col.fecha}`)} carga={cargas.get(`${e.legajo}|${col.fecha}`)} pasado={!!col.fecha && col.fecha <= hastaMarcado} />
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+                {vista === 'local' && personas.length > 0 && (
+                  <tfoot>
+                    <tr className="text-[11px] text-sub">
+                      <td className="sticky left-0 z-10 bg-[var(--surface-solid)] px-2 py-1">Personas al abrir / al cerrar</td>
+                      {cols.map((col) => {
+                        if (col.fuera) return <td key={col.key} />
+                        const a = enHora(col, apertura.abre), c = enHora(col, apertura.cierra)
+                        return <td key={col.key} className={`rounded-lg bg-surface2 py-1 text-center tabular-nums ${!a || !c ? 'font-bold text-red-400' : ''}`}>{a} / {c}</td>
+                      })}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+  )
 
   return (
     <>
@@ -600,11 +749,14 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
           ))}
         </div>
         <div className="flex items-center gap-1 rounded-xl border border-line bg-surface p-1">
-          <button onClick={() => mover(-1)} className="btn-press rounded-lg p-1.5 text-sub hover:text-ink" aria-label={esCarga ? 'Mes anterior' : 'Semana anterior'}><ChevronLeft size={18} /></button>
-          <span className="min-w-[11.5rem] text-center text-sm font-semibold text-ink">{periodo}</span>
-          <button onClick={() => mover(1)} className="btn-press rounded-lg p-1.5 text-sub hover:text-ink" aria-label={esCarga ? 'Mes siguiente' : 'Semana siguiente'}><ChevronRight size={18} /></button>
+          <button onClick={() => mover(-1)} className="btn-press rounded-lg p-1.5 text-sub hover:text-ink" aria-label="Mes anterior"><ChevronLeft size={18} /></button>
+          <span className="min-w-[11.5rem] px-1 text-center leading-tight">
+            <span className="block text-sm font-semibold text-ink">{periodo}</span>
+            <span className="block text-[11px] tabular-nums text-sub">del {ddmm(desde)} al {ddmm(hasta)}</span>
+          </span>
+          <button onClick={() => mover(1)} className="btn-press rounded-lg p-1.5 text-sub hover:text-ink" aria-label="Mes siguiente"><ChevronRight size={18} /></button>
         </div>
-        {!enActual && <button onClick={irActual} className="text-xs text-sky-500 hover:underline">{esCarga ? 'Ir a este mes' : 'Ir a esta semana'}</button>}
+        {!enActual && <button onClick={irActual} className="text-xs text-sky-500 hover:underline">Ir a este mes</button>}
         {editable && personas.length > 0 && (
           <button
             onClick={() => void copiarMesAnterior()} disabled={copiando}
@@ -707,7 +859,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
       )}
       {!esCarga && !cargando && !marcas.size && (
         <p className="mb-3 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 px-3 py-2 text-sm text-ink">
-          Todavía no hay marcaciones de esta semana.
+          Todavía no se subieron marcaciones de {MESES[mes].toLowerCase()} (del {ddmm(desde)} al {ddmm(hasta)}).
         </p>
       )}
 
@@ -739,7 +891,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
             </div>
             <div className="flex min-w-[12rem] flex-1 flex-col items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-center">
               <p className="font-display text-lg font-semibold text-ink">{vista === 'local' ? localVista : `${empLegajo!.nombre} · ${localVista}`}</p>
-              <p className="text-xs text-sub">{esCarga ? `${periodo} · el mismo horario todas las semanas` : periodo}</p>
+              <p className="text-xs text-sub">{periodo} · del {ddmm(desde)} al {ddmm(hasta)}{esCarga ? ' · el mismo horario todas las semanas' : ''}</p>
             </div>
             <div className="rounded-xl border border-line bg-surface2 px-3 py-2 text-right">
               {esCarga ? (
@@ -749,7 +901,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                 </>
               ) : (
                 <>
-                  <p className="text-[11px] uppercase tracking-wider text-sub/70">Horas marcadas en la semana</p>
+                  <p className="text-[11px] uppercase tracking-wider text-sub/70">Horas marcadas en el mes</p>
                   <p className="text-lg font-semibold tabular-nums text-ink">{hhmm(totalMarcado * 60)} <span className="text-xs font-normal text-sub">de {hhmm(totalPlan * 60)} planificadas</span></p>
                 </>
               )}
@@ -759,130 +911,18 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
           {cargando && !cargas.size && !marcas.size ? (
             <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Cargando…</p>
           ) : (
-            <div className="overflow-x-auto pb-1">
-              <table className="w-full min-w-[60rem] border-separate border-spacing-1 text-xs">
-                <thead>
-                  <tr className="text-[11px]">
-                    <th className="sticky left-0 z-20 w-[15.5rem] bg-[var(--surface-solid)] px-2 py-1.5 text-left font-medium text-sub">
-                      <div className="flex items-end justify-between gap-2">
-                        <span className="uppercase tracking-wider">Legajo</span>
-                        <span className="w-[4.5rem] text-center text-[9px] font-normal normal-case leading-tight">horas semana<br />{esCarga ? 'contrato / cargadas' : 'planif. / marcadas'}</span>
-                      </div>
-                    </th>
-                    {columnas.map((col) => {
-                      const fer = col.fecha ? feriados.get(col.fecha) : undefined
-                      const esHoy = col.fecha === hoyIso
-                      return (
-                        <th
-                          key={col.key} title={fer}
-                          className={`min-w-[6rem] rounded-lg px-1 py-1 font-semibold ${esHoy ? 'bg-sky-500/20 text-sky-500' : fer ? 'bg-orange-500/20 text-orange-500' : 'bg-rose-500/15 text-rose-400'}`}
-                        >
-                          {col.titulo} <span className="font-normal opacity-70">{col.sub}</span>
-                          <div className="grid grid-cols-2 text-[9px] font-normal opacity-70"><span>entrada</span><span>salida</span></div>
-                        </th>
-                      )
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {personas.map((e, r) => {
-                    const arriba = esCarga ? e.horasSem : horasCarga(e.legajo)
-                    const abajo = esCarga ? horasSemanaTipo(e) : horasMarcas(e.legajo)
-                    const ok = arriba != null && Math.abs(abajo - arriba) < 0.5
-                    return (
-                      <tr key={`${e.legajo}|${e.local}`}>
-                        <td className="sticky left-0 z-10 bg-[var(--surface-solid)] px-1 align-top">
-                          <div className="flex gap-1">
-                            <button
-                              onClick={() => { setLegajo(e.legajo); setVista('legajo'); setAviso(null) }}
-                              className={`min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left leading-tight hover:underline ${e.plan ? 'bg-emerald-500/10' : 'bg-orange-500/10'}`}
-                              title="Ver solo a esta persona"
-                            >
-                              <span className={`block text-[10px] font-bold ${e.plan ? 'text-emerald-500' : 'text-sky-500'}`}>{e.puesto}</span>
-                              <span className="block text-[12px] font-semibold text-ink">{e.nombre}</span>
-                              <span className="block text-[10px] tabular-nums text-sub">{e.legajo}</span>
-                            </button>
-                            {editable && vista === 'local' && (
-                              <div className="flex shrink-0 flex-col gap-0.5 self-start">
-                                <button onClick={() => setAccion({ legajo: e.legajo, tipo: 'mover' })} className="rounded p-1 text-sub hover:bg-sky-500/10 hover:text-sky-500" title="Mover a otro local" aria-label={`Mover ${e.nombre} a otro local`}><ArrowRightLeft size={13} /></button>
-                                <button onClick={() => setAccion({ legajo: e.legajo, tipo: 'quitar' })} className="rounded p-1 text-sub hover:bg-red-500/10 hover:text-red-400" title={`Quitar de ${e.local}`} aria-label={`Quitar ${e.nombre} de ${e.local}`}><Trash2 size={13} /></button>
-                              </div>
-                            )}
-                            <div className="w-[4.5rem] shrink-0 self-start overflow-hidden rounded-lg border border-line text-center tabular-nums">
-                              <div className="py-1 text-[12px] text-ink" title={esCarga ? 'Horas semanales del contrato' : 'Horas planificadas en la semana'}>
-                                {arriba == null ? '—' : esCarga ? String(arriba).replace('.', ',') : hhmm(arriba * 60)}
-                              </div>
-                              <div
-                                className={`border-t border-line py-0.5 text-[11px] font-bold ${arriba == null ? 'text-sub' : ok ? 'bg-emerald-500/20 text-emerald-500' : 'bg-red-500/20 text-red-400'}`}
-                                title={esCarga ? 'Horas cargadas en la semana' : 'Horas marcadas en la semana'}
-                              >
-                                {hhmm(abajo * 60)}
-                              </div>
-                            </div>
-                          </div>
-                          {accion?.legajo === e.legajo && (
-                            <div className="mt-1 rounded-lg border border-line bg-surface2 p-1.5 text-[11px] text-ink">
-                              {accion.tipo === 'quitar' ? (
-                                <>
-                                  <p>¿Quitar de {e.local} desde {MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}? Se borra su horario en este local.</p>
-                                  <div className="mt-1 flex gap-1.5">
-                                    <button disabled={trabajando} onClick={() => void quitarDe(e, e.local)} className="rounded bg-red-500 px-2 py-0.5 font-semibold text-white disabled:opacity-50">Quitar</button>
-                                    <button onClick={() => setAccion(null)} className="rounded px-2 py-0.5 text-sub hover:text-ink">Cancelar</button>
-                                  </div>
-                                </>
-                              ) : (
-                                <>
-                                  <select
-                                    value={accion.destino ?? ''} onChange={(ev) => setAccion({ ...accion, destino: ev.target.value })}
-                                    className="h-7 w-full rounded border border-line bg-surface px-1 text-[11px] text-ink" aria-label="Local de destino"
-                                  >
-                                    <option value="">Mover a…</option>
-                                    {locales.filter(([l]) => l !== e.local).map(([l]) => <option key={l} value={l}>{l}</option>)}
-                                  </select>
-                                  <div className="mt-1 flex gap-1.5">
-                                    <button disabled={trabajando || !accion.destino} onClick={() => void agregarA(e, accion.destino!, [e.local])} className="rounded bg-sky-500 px-2 py-0.5 font-semibold text-white disabled:opacity-50">Mover</button>
-                                    <button onClick={() => setAccion(null)} className="rounded px-2 py-0.5 text-sub hover:text-ink">Cancelar</button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                        {columnas.map((col, d) => {
-                          if (esCarga) {
-                            const { carga, varia, enOtro } = plantilla(e, col)
-                            return (
-                              <td key={col.key} className="align-top">
-                                <DiaCarga
-                                  emp={e} fecha={col.titulo} carga={carga} varia={varia} enOtro={enOtro} apertura={apertura} editable={editable} r={r} d={d}
-                                  onGuardar={(emp, _f, c) => guardarColumna(emp, col.fechas, c)}
-                                />
-                              </td>
-                            )
-                          }
-                          return (
-                            <td key={col.key} className="align-top">
-                              <DiaMarcas emp={e} marca={marcas.get(`${e.legajo}|${col.fecha}`)} carga={cargas.get(`${e.legajo}|${col.fecha}`)} pasado={!!col.fecha && col.fecha <= hastaMarcado} />
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-                {vista === 'local' && personas.length > 0 && (
-                  <tfoot>
-                    <tr className="text-[11px] text-sub">
-                      <td className="sticky left-0 z-10 bg-[var(--surface-solid)] px-2 py-1">Personas al abrir / al cerrar</td>
-                      {columnas.map((col) => {
-                        const a = enHora(col, apertura.abre), c = enHora(col, apertura.cierra)
-                        return <td key={col.key} className={`rounded-lg bg-surface2 py-1 text-center tabular-nums ${!a || !c ? 'font-bold text-red-400' : ''}`}>{a} / {c}</td>
-                      })}
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
+            esCarga ? tabla(columnas) : (
+              <div className="space-y-4">
+                {semanas.map((cols) => (
+                  <section key={cols[0].key}>
+                    <p className="mb-1 px-1 text-sm font-semibold text-ink">
+                      Semana del {ddmm(cols.find((c) => !c.fuera)?.fecha ?? cols[0].key)} al {ddmm([...cols].reverse().find((c) => !c.fuera)?.fecha ?? cols[6].key)}
+                    </p>
+                    {tabla(cols)}
+                  </section>
+                ))}
+              </div>
+            )
           )}
         </div>
       )}
@@ -909,6 +949,12 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
           </>
         )}
       </div>
+      {ficha && (
+        <FichaLegajo
+          emp={ficha} desde={desde} hasta={hasta} titulo={periodo} puedeFoto={puedeEditar}
+          feriados={feriados} onClose={() => setFicha(null)}
+        />
+      )}
     </>
   )
 }

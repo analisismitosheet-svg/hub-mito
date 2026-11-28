@@ -125,7 +125,7 @@ export default function Marcaciones() {
 
       <PlanillaMensual
         modo="marcaciones"
-        puedeEditar={false}
+        puedeEditar={puedeSubir}
         recargar={recargar}
         onEmpleados={onEmpleados}
         acciones={puedeSubir && (
