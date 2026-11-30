@@ -1,5 +1,6 @@
 import {
   Ban,
+  Zap,
   Repeat,
   Fingerprint,
   CalendarClock,
@@ -946,6 +947,17 @@ export const APPS: AppDef[] = [
     kind: 'internal',
     target: '/compras/analisis-ventas',
     color: '#84cc16',
+    permiso: 'analisis_ventas.view',
+  },
+  {
+    id: 'ingresos-vuelan',
+    areaId: 'compras',
+    title: 'Ingresos que vuelan',
+    description: 'Artículos nuevos que los locales aceptaron hace pocos días y se venden rápido: recomprar a tiempo.',
+    icon: Zap,
+    kind: 'internal',
+    target: '/compras/ingresos-vuelan',
+    color: '#e11d48',
     permiso: 'analisis_ventas.view',
   },
   {

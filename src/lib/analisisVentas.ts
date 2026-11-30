@@ -99,7 +99,7 @@ export type StockFecha =
       costos: boolean
     }
 
-async function postAnalisis<T>(cuerpo: unknown, signal?: AbortSignal): Promise<T> {
+export async function postAnalisis<T>(cuerpo: unknown, signal?: AbortSignal): Promise<T> {
   if (!supabase) throw new Error('Supabase no está configurado.')
   const { data } = await supabase.auth.getSession()
   const t = data.session?.access_token

@@ -3,6 +3,8 @@
  *
  *   POST /api/sql/analisis-ventas  body: { desde, hasta, comparar, gran, dim, camino, filtros, corte, opciones?, arts? }
  *   POST /api/sql/analisis-ventas  body: { modo: 'stock', fecha, dim, camino, filtros, buscar?, top? }  (Stock a una fecha)
+ *   POST /api/sql/analisis-ventas  body: { modo: 'vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, vend_min?, forzar? }
+ *     (Compras > Ingresos que vuelan: ingresos aceptados por los locales que se venden rápido)
  *     -> lo que arma el Puente SQL (accion 'analisis_ventas', puente-sql/analisis-ventas.js): KPIs, serie,
  *        día de la semana, tabla «Abrir por», ticket promedio del año y Marcas vs Zimith/Captain Fin.
  *
@@ -66,7 +68,18 @@ export default async function handler(req: Req, res: Res) {
     return res.status(400).json({ error: 'Cuerpo inválido' })
   }
   // Solo los campos conocidos viajan al puente (el puente los vuelve a validar)
-  const pedido = body.modo === 'stock' ? {
+  const pedido = body.modo === 'vuelan' ? {
+    // Compras > Ingresos que vuelan (accion 'ingresos_vuelan', puente-sql/ingresos-vuelan.js)
+    accion: 'ingresos_vuelan',
+    ventana: body.ventana,
+    min: body.min,
+    pct14: body.pct14,
+    mult: body.mult,
+    lt: body.lt,
+    rev: body.rev,
+    vend_min: body.vend_min,
+    forzar: body.forzar === true,
+  } : body.modo === 'stock' ? {
     // Cuadro «Stock a una fecha»: stock de hoy menos los movimientos posteriores (accion 'analisis_stock')
     accion: 'analisis_stock',
     fecha: body.fecha,

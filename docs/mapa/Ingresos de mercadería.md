@@ -1,6 +1,12 @@
 # Ingresos de mercadería (fecha y cantidad del primer ingreso)
 
-Relevado el 30/11/2026 con consultas de solo lectura al principal (M1T0O1\ZOOLOGIC), para la solapa «Ingresos que vuelan» de `mockups/compras-planificacion.html`. Todavía no hay pantalla en el hub.
+Relevado el 30/11/2026 con consultas de solo lectura al principal (M1T0O1\ZOOLOGIC), para la solapa «Ingresos que vuelan» de `mockups/compras-planificacion.html`.
+
+## Pantalla `/compras/ingresos-vuelan` (30/11/2026)
+- Tarjeta **Ingresos que vuelan** en Compras (`src/pages/IngresosVuelan.tsx`, ícono Zap). Permiso **`analisis_ventas.view`** (el mismo de Análisis ventas: rol compras y admin).
+- Cadena: `src/lib/ingresosVuelan.ts` → `POST /api/sql/analisis-ventas` con `modo: 'vuelan'` (`src/lib/analisisVentasApi.ts`) → Puente `ingresos_vuelan`. Mientras el puente calcula, la pantalla repregunta cada 5 s. «Actualizar» manda `forzar`.
+- Parámetros editables (ventana, mínimo aceptado, % 14 días, × línea, vendidas mínimas, lead time), KPIs, una tarjeta por artículo que vuela (curva de venta acumulada y stock con los días sin stock, talles, locales, motivos, recompra, curva de talles agotados y sugerencia de transferencia de locales quietos a vacíos), tabla «En observación» con avisos, supuestos y Excel (dos hojas).
+- Dev: launch «mock-analisis-ventas» (:4181, apunta a la copia del puente en :3199) + «puente-copia» + «hub-mito-dev».
 
 ## Acción del Puente `ingresos_vuelan` (30/11/2026)
 - `puente-sql/ingresos-vuelan.js` + `sql/ingresos-locales.sql`, registrada en `server.js`. Solo lectura. Parámetros: `ventana` (30), `min` aceptado (20), `pct14` (40), `mult` × línea (2), `lt` (30, supuesto), `rev` (14), `vend_min` (5), `forzar`.

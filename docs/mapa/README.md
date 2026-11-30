@@ -49,6 +49,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/deposito/reposicion-escaneo` | ReposicionEscaneo.tsx | [[Reposición por escaneo]] |
 | `/compras/ordenes?n=` | OrdenesCompra.tsx | [[Órdenes de compras]] |
 | `/compras/analisis-ventas` | AnalisisVentas.tsx | [[Análisis ventas]] |
+| `/compras/ingresos-vuelan` | IngresosVuelan.tsx | [[Ingresos de mercadería]] |
 | `/compras/pedidos` | PedidosHub.tsx | [[Pedidos compra, venta y cancelaciones]] |
 | `/compras/pedidos-compra?numero=` | PedidosCompra.tsx | idem |
 | `/compras/cancelaciones` | Cancelaciones.tsx | idem |

@@ -41,8 +41,8 @@ http
       const r = await fetch(PUENTE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Puente-Token': token },
-        // modo 'stock' = cuadro «Stock a una fecha» (igual que src/lib/analisisVentasApi.ts)
-        body: JSON.stringify({ ...body, accion: body.modo === 'stock' ? 'analisis_stock' : 'analisis_ventas' }),
+        // modo 'stock' = «Stock a una fecha», modo 'vuelan' = «Ingresos que vuelan» (igual que src/lib/analisisVentasApi.ts)
+        body: JSON.stringify({ ...body, accion: body.modo === 'stock' ? 'analisis_stock' : body.modo === 'vuelan' ? 'ingresos_vuelan' : 'analisis_ventas' }),
       })
       res.statusCode = r.ok ? 200 : 502
       res.end(await r.text())
