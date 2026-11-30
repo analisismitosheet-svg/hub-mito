@@ -5,7 +5,12 @@
  *   { accion: 'estado', telefono }     -> la ficha de ese número (o null)
  *   { accion: 'listar' }               -> todas (pendientes primero)
  *   { accion: 'actualizar', id, estado?, marcas?, codigo_dragon?, por? } -> la ficha actualizada
- * Tabla public.tienda_clientes (sql/tienda_clientes.sql): cerrada, solo service_role.
+ *   Administradores de la tienda (tabla tienda_admins, sql/tienda_admins.sql; la tienda controla que solo un admin los toque):
+ *   { accion: 'admins_listar' }                      -> [{ id, telefono, nombre, activo, creado_at, creado_por, vinculado }]
+ *   { accion: 'admins_guardar', telefono, nombre, activo?, por? } -> alta o cambio (por número)
+ *   { accion: 'admins_quitar', id }                  -> baja
+ *   { accion: 'es_admin', telefono }                 -> { admin: boolean } (para el ingreso por Telegram)
+ * Tablas public.tienda_clientes y public.tienda_admins: cerradas, solo service_role.
  */
 import { mismoSecreto } from './apiAuth.js'
 import { claveTelefono } from './informes.js'
@@ -15,8 +20,9 @@ type Req = { method?: string; headers: Record<string, string | string[] | undefi
 type Res = { status(code: number): Res; setHeader(name: string, value: string): Res; json(body: unknown): void }
 
 const TIENDA = 'https://cf-zimith-mayorista.vercel.app/'
-/** A quién avisar cuando se registra alguien (Telegram). */
-const ADMINS = () => (process.env.TIENDA_ADMINS_TELEGRAM || '+543512400630').split(',').map((x) => x.trim()).filter(Boolean)
+/** Respaldo si la tabla de admins no responde o está vacía (el admin de siempre). */
+const ADMINS_RESPALDO = () => (process.env.TIENDA_ADMINS_TELEGRAM || '+543512400630').split(',').map((x) => claveTelefono(x.trim())).filter(Boolean)
+const COLUMNAS_ADMIN = 'id,telefono,nombre,activo,creado_at,creado_por'
 const MARCAS = new Set(['captainfin', 'zimith'])
 const LISTAS: Record<string, string[]> = { captainfin: ['PR MAYORISTA', 'IMPORTADO', 'URUGUAY', 'RELOJES'], zimith: ['PR MAYORISTA'] }
 const COLUMNAS = 'id,telefono,comercio,contacto,cuit,mail,localidad,estado,codigo_dragon,marcas,creado_at,revisado_at,revisado_por'
@@ -32,6 +38,18 @@ function rest(ruta: string, init: RequestInit = {}): Promise<Response> {
     ...init,
     headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
   })
+}
+
+/** Números (normalizados) de los admins activos de la tienda: a ellos les llega el aviso de cada registro. */
+async function adminsActivos(): Promise<string[]> {
+  try {
+    const r = await rest(`tienda_admins?select=telefono&activo=is.true`)
+    if (!r.ok) return ADMINS_RESPALDO()
+    const tels = ((await r.json()) as { telefono: string }[]).map((f) => f.telefono)
+    return tels.length ? tels : ADMINS_RESPALDO()
+  } catch {
+    return ADMINS_RESPALDO()
+  }
 }
 
 async function porTelefono(tel: string) {
@@ -77,8 +95,9 @@ export default async function tiendaClientes(req: Req, res: Res) {
     const [nuevo] = (await r.json()) as unknown[]
     // aviso a los admins (si falla, el registro igual queda)
     if (telegramActivo()) {
-      const aviso = `Nuevo cliente para la tienda mayorista: ${comercio} (${contacto})${localidad ? ' · ' + localidad : ''} · Telegram +${tel}${cuit ? ' · CUIT ' + cuit : ''}. Entrá a la tienda como admin → Permisos para aprobarlo y elegir las marcas.`
-      await Promise.all(ADMINS().map((a) => enviarTelegram(a, aviso, null, [[{ text: 'Abrir la tienda', url: TIENDA }]]).catch(() => null)))
+      const aviso = `Nuevo registro en la tienda mayorista: ${comercio} (${contacto})${localidad ? ' · ' + localidad : ''} · Telegram +${tel}${cuit ? ' · CUIT ' + cuit : ''}. Entrá al panel → Clientes para aprobarlo y elegir las marcas.`
+      const admins = await adminsActivos()
+      await Promise.all(admins.map((a) => enviarTelegram('+' + a, aviso, null, [[{ text: 'Abrir el panel', url: TIENDA + 'admin#clientes' }]]).catch(() => null)))
     }
     return res.status(200).json({ cliente: nuevo, existente: false, vinculado })
   }
@@ -115,6 +134,56 @@ export default async function tiendaClientes(req: Req, res: Res) {
     const filas = (await r.json().catch(() => [])) as unknown[]
     if (!r.ok || !filas[0]) return res.status(r.ok ? 404 : 502).json({ error: r.ok ? 'No existe' : 'No se pudo guardar' })
     return res.status(200).json({ cliente: filas[0] })
+  }
+
+  // ---- administradores de la tienda ----
+  if (b.accion === 'es_admin') {
+    const tel = claveTelefono(String(b.telefono ?? ''))
+    if (!/^\d{10,15}$/.test(tel)) return res.status(200).json({ admin: false })
+    const r = await rest(`tienda_admins?select=id&telefono=eq.${tel}&activo=is.true`)
+    const filas = r.ok ? ((await r.json().catch(() => [])) as unknown[]) : []
+    return res.status(200).json({ admin: filas.length > 0 || (!r.ok && ADMINS_RESPALDO().includes(tel)) })
+  }
+
+  if (b.accion === 'admins_listar') {
+    const r = await rest(`tienda_admins?select=${COLUMNAS_ADMIN}&order=creado_at.asc`)
+    if (!r.ok) return res.status(502).json({ error: 'No se pudo leer la lista de administradores' })
+    const filas = (await r.json()) as { telefono: string }[]
+    // ¿ya compartió su número con el bot? (si no, no le llegan los avisos ni el link de ingreso)
+    const conVinculo = await Promise.all(
+      filas.map(async (f) => ({ ...f, vinculado: telegramActivo() ? (await chatDe(f.telefono).catch(() => null)) !== null : false })),
+    )
+    return res.status(200).json({ admins: conVinculo })
+  }
+
+  if (b.accion === 'admins_guardar') {
+    const tel = claveTelefono(String(b.telefono ?? ''))
+    const nombre = texto(b.nombre, 60)
+    if (!/^\d{10,15}$/.test(tel)) return res.status(400).json({ error: 'Número de Telegram inválido (con característica, ej. 351 240 0630)' })
+    if (nombre.length < 2) return res.status(400).json({ error: 'Falta el nombre' })
+    const fila: Record<string, unknown> = { telefono: tel, nombre, creado_por: texto(b.por, 60) || null }
+    if (typeof b.activo === 'boolean') fila.activo = b.activo
+    const r = await rest('tienda_admins?on_conflict=telefono', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation,resolution=merge-duplicates' },
+      body: JSON.stringify(fila),
+    })
+    const filas = (await r.json().catch(() => [])) as unknown[]
+    if (!r.ok || !filas[0]) return res.status(502).json({ error: 'No se pudo guardar el administrador' })
+    return res.status(200).json({ admin: filas[0] })
+  }
+
+  if (b.accion === 'admins_quitar') {
+    const id = String(b.id ?? '')
+    if (!/^[0-9a-f-]{36}$/.test(id)) return res.status(400).json({ error: 'id inválido' })
+    // que nunca quede la tienda sin ningún admin activo
+    const act = await rest(`tienda_admins?select=id&activo=is.true`)
+    const activos = act.ok ? ((await act.json()) as { id: string }[]) : []
+    if (activos.length <= 1 && activos.some((a) => a.id === id)) return res.status(400).json({ error: 'Tiene que quedar al menos un administrador' })
+    const r = await rest(`tienda_admins?id=eq.${id}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } })
+    const filas = (await r.json().catch(() => [])) as unknown[]
+    if (!r.ok || !filas[0]) return res.status(r.ok ? 404 : 502).json({ error: r.ok ? 'No existe' : 'No se pudo quitar' })
+    return res.status(200).json({ ok: true })
   }
 
   return res.status(400).json({ error: 'Acción no permitida' })
