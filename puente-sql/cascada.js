@@ -37,6 +37,8 @@
  *     stock de un talle de al lado (completa la curva). No a los que ya recibieron ese SKU por
  *     venta, ni en tránsito, ni a los de `huecos.no_reciben` (GRALPAZ, como el script).
  *     Los donantes con las mismas reglas (se quedan con `donante_queda`, tope por SKU).
+ * Pendientes (opts.pendientesLotes, Map 'BASE|SKU' → u.): lo que cada donante ya tiene pedido en
+ *   lotes de Transferencias sin marcar se le resta del stock antes de repartir (30/11/2026).
  * Feriados (opts.feriados, RR. HH. → Feriados): el local con feriado el día que corre NO dona
  * ni recibe; lo que se le iba a pedir lo dona otro. '*' = todos los locales.
  *   - materiales (incluir), excluir_temporadas / grupos / articulos / proveedores / lineas
@@ -332,6 +334,22 @@
       stockArt.set(`${s.base}|${s.art}`, (stockArt.get(`${s.base}|${s.art}`) ?? 0) + s.cant)
     }
     const stockInicial = new Map(stock)
+    // Lo que el donante ya tiene pedido en lotes anteriores (pendiente) no se vuelve a repartir:
+    // Dragon lo sigue contando hasta que sale el remito (lunes 30/11: tres cascadas sobre el
+    // mismo stock de Indo). Solo baja lo que puede donar; para saber si un local «ya tiene» el
+    // talle (receptor, huecos) se sigue mirando su stock de Dragon.
+    let pedidoEnLotes = 0
+    for (const [k, u] of opts?.pendientesLotes ?? []) {
+      const tiene = stock.get(k) ?? 0
+      if (tiene <= 0 || !(u > 0)) continue
+      const resta = Math.min(tiene, u)
+      stock.set(k, tiene - resta)
+      const [b, s] = k.split('|')
+      const art = s.split(' ')[0]
+      stockArt.set(`${b}|${art}`, (stockArt.get(`${b}|${art}`) ?? 0) - resta)
+      pedidoEnLotes += resta
+    }
+    const disponible = new Map(stock)
     const transito = new Set(foto.transito.map((t) => `${t.base}|${t.sku}`))
     const get = (b, s) => stock.get(`${b}|${s}`) ?? 0
     const mover = (b, s, d) => stock.set(`${b}|${s}`, get(b, s) + d)
@@ -562,7 +580,7 @@
     for (const e of envios) totDon.set(`${e.donante}|${e.sku}`, (totDon.get(`${e.donante}|${e.sku}`) ?? 0) + e.cantidad)
     for (const [k, u] of totDon) {
       if (u > TOPE && !principal.has(k.split('|')[0])) throw new Error(`Cascada: ${k} dona ${u} (> ${TOPE})`)
-      if (u > (stockInicial.get(k) ?? 0)) throw new Error(`Cascada: ${k} dona más que su stock`)
+      if (u > (disponible.get(k) ?? 0)) throw new Error(`Cascada: ${k} dona más que su stock (descontado lo pedido en lotes)`)
     }
 
     const filas = finales
@@ -586,6 +604,7 @@
           venta: p?.venta ?? 0,
           mito: p?.mito ?? 0,
           stock_donante: stockInicial.get(`${e.donante}|${e.sku}`) ?? 0,
+          pedido_en_lotes: (stockInicial.get(`${e.donante}|${e.sku}`) ?? 0) - (disponible.get(`${e.donante}|${e.sku}`) ?? 0),
           stock_receptor: stockInicial.get(`${e.receptor}|${e.sku}`) ?? 0,
           ...(PV.activo
             ? {
@@ -621,6 +640,8 @@
       faltante_despues_mito: faltanteTotal,
       // Unidades que cubrieron los donantes principales (INDOD) antes que los locales
       de_principal: dePrincipal,
+      // Unidades de stock de los donantes que ya estaban pedidas en lotes pendientes (no se repartieron)
+      pedido_en_lotes: pedidoEnLotes,
       // Unidades del pase de huecos (antes de sacar los envíos chicos)
       huecos,
       // Locales que hoy no abren: no donan ni reciben (cerrados_dia)

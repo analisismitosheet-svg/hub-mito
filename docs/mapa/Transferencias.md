@@ -80,3 +80,8 @@
 
 ## Depósito Indo arranca de cero (30/11/2026)
 - Lo pendiente de Indo antes del viernes 27/11 eran pruebas: `private.deposito_desde('INDO')` = 28/11 00:00 (`sql/deposito_indo_desde.sql`, aplicado). Mi repo (`transferencias_deposito_items`), Repos Depósito (`deposito_transferencias`) y la campana (`transferencias_de_mi_ubicacion`) ignoran los lotes cargados antes. No se borró ni marcó nada: los locales siguen viendo esos lotes. La primera repo real es la del lunes 30/11 (CASCADA 27-11, 28-11 y 29-11, corte de `TransferenciasIndo.tsx`).
+
+## Cascada descuenta lo pedido en lotes pendientes (30/11/2026)
+- El lunes 30/11 Indo tenía que repartir más de lo que tenía: las cascadas 27-11, 28-11 y 29-11 se calcularon con el mismo stock de Dragon (Indo carga los remitos FACTTIPO 11 recién el día de la repo). Ej. VS263501 21 S: stock 6, pedido 9.
+- `sql/cascada_descontar_pendientes.sql` (aplicado): `cascada_pendientes_puente(p_token)` → jsonb con las unidades **pendientes** por origen + SKU en lotes de 7 días (Indo desde `private.deposito_desde`). Hecho/faltante ya no cuenta (hecho va pegado al remito).
+- Puente: `programador.pendientesLotes()` (caché 2 min, pantalla) / `pendientesLotesFrescos()` (automático: si falla, la cascada no corre y reintenta) → `calcularCascada(..., { pendientesLotes })` resta eso del stock que el donante puede dar (no del «ya tiene» del receptor). La respuesta trae `pedido_en_lotes` (total y por fila). El Reparto manual (`src/lib/reparto.ts`) todavía no lo descuenta.

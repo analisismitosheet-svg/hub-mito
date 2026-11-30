@@ -169,6 +169,42 @@ async function feriadosHoyFrescos() {
   return feriados.lista
 }
 
+// ---- Pendientes en lotes (la cascada no vuelve a pedir lo que el donante ya tiene pedido) ----
+// Indo carga los remitos en Dragon recién el día de la repo: hasta entonces su stock no baja y
+// cada cascada volvía a repartir las mismas unidades (lunes 30/11: tres lotes sobre el mismo stock).
+let pendLotes = { en: 0, mapa: new Map(), enCurso: null }
+/** Map 'BASE|ART COLOR TALLE' → unidades pendientes (lotes de 7 días). Tira error si no puede saberlo. */
+function refrescarPendientesLotes() {
+  const token = cfg('PUENTE_TOKEN')
+  if (pendLotes.enCurso) return pendLotes.enCurso
+  if (!token || !SUPABASE_URL()) return Promise.reject(new Error('Sin PUENTE_TOKEN: no se pueden leer los lotes pendientes.'))
+  pendLotes.enCurso = rpc('cascada_pendientes_puente', { p_token: token })
+    .then((r) => {
+      const mapa = new Map()
+      for (const f of Array.isArray(r) ? r : []) {
+        const k = `${f.origen}|${f.articulo} ${f.color} ${f.talle}`
+        mapa.set(k, (mapa.get(k) ?? 0) + (Number(f.unidades) || 0))
+      }
+      pendLotes = { en: Date.now(), mapa, enCurso: null }
+      return mapa
+    })
+    .catch((e) => {
+      anotar(`pendientes en lotes: ${e.message}`)
+      pendLotes = { ...pendLotes, enCurso: null }
+      throw e
+    })
+  return pendLotes.enCurso
+}
+/** Para la pantalla: lo último que se sabe (y lo vuelve a pedir si tiene más de 2 minutos). */
+function pendientesLotes() {
+  if (Date.now() - pendLotes.en > 2 * 60_000) refrescarPendientesLotes().catch(() => {})
+  return pendLotes.mapa
+}
+/** Para el automático: siempre al día; si falla, la cascada no corre (se reintenta). */
+async function pendientesLotesFrescos() {
+  return refrescarPendientesLotes()
+}
+
 // ---- Tareas ----
 async function correrRepo(ctx, pend, token) {
   if (ctx.cargaEnCurso()) throw new Error('Hay una carga a Dragon en curso desde el hub: se reintenta más tarde.')
@@ -254,7 +290,10 @@ async function correrCascada(ctx, pend, token, diasRepo) {
     return { ok: true, hasta: u ?? null, texto: `Nada nuevo: la venta ${repetidos.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(', ')} ya tiene su cascada en Transferencias.` }
   }
   const repo = ctx.calcularRepo(foto, { fechas: dias, hoy })
-  const c = ctx.calcularCascada(foto, repo, pend.params, { feriados: await feriadosHoyFrescos() })
+  const c = ctx.calcularCascada(foto, repo, pend.params, {
+    feriados: await feriadosHoyFrescos(),
+    pendientesLotes: await pendientesLotesFrescos(),
+  })
   const hasta = repo.dias[repo.dias.length - 1]
   if (!c.filas.length) return { ok: true, hasta, texto: `Venta ${repo.fecha_str}: la cascada no dio ningún envío.` }
   const nombre = nombreLote(hoy, repo.dias)
@@ -340,4 +379,4 @@ function iniciar(contexto) {
   }, CADA_MS).unref?.()
 }
 
-module.exports = { iniciar, estado: () => ({ ...estado }), diasDeObs, diasDeLote, diasParaCascada, nombreLote,feriadosHoy, feriadosHoyFrescos }
+module.exports = { iniciar, estado: () => ({ ...estado }), diasDeObs, diasDeLote, diasParaCascada, nombreLote,feriadosHoy, feriadosHoyFrescos, pendientesLotes }

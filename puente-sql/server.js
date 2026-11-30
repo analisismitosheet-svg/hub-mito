@@ -1327,7 +1327,7 @@ function accionRepoDiaria(body) {
   // Cascada entre locales con lo que MITO no cubrió (misma foto, mismos días, parámetros guardados)
   let cascada = null
   try {
-    cascada = cascadaLocales.calcularCascada(fotoRepo.foto, repo, body?.params, { feriados: programador.feriadosHoy() })
+    cascada = cascadaLocales.calcularCascada(fotoRepo.foto, repo, body?.params, { feriados: programador.feriadosHoy(), pendientesLotes: programador.pendientesLotes() })
   } catch (e) {
     cascada = { error: e.message }
   }
@@ -1695,7 +1695,7 @@ function accionRepoCascada(body) {
   }
   const fechas = Array.isArray(body?.fechas) ? body.fechas.filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(String(f))) : []
   const repo = repoDiaria.calcularRepo(fotoRepo.foto, { fechas, hoy: diaLocal() })
-  return { foto: new Date(fotoRepo.en).toISOString(), cascada: cascadaLocales.calcularCascada(fotoRepo.foto, repo, body?.params, { feriados: programador.feriadosHoy() }) }
+  return { foto: new Date(fotoRepo.en).toISOString(), cascada: cascadaLocales.calcularCascada(fotoRepo.foto, repo, body?.params, { feriados: programador.feriadosHoy(), pendientesLotes: programador.pendientesLotes() }) }
 }
 
 /** Foto nueva del DWH y esperar a que esté (la usa el programador). */
