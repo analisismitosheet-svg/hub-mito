@@ -677,7 +677,10 @@ function crear(deps) {
           valor: Math.round(f.valor), sin_costo: f.sinCosto }
       }),
       // bases que no se pudieron leer y bases cuya auditoría empieza después de la fecha (ahí el stock reconstruido no es confiable)
-      fallidas: d.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
+      // solo las de locales que entran en el filtro (una base que no existe y está fuera del filtro no avisa)
+      fallidas: d.bases
+        .filter((b) => { const l = localDe(b.base); return !b.ok && (!q.locales || q.locales.has(l)) && !q.excluir.has(l) })
+        .map((b) => ({ base: localDe(b.base), error: b.error })),
       sin_historial: ok.filter((b) => b.desde).map((b) => ({ base: localDe(b.base), desde: b.desde })),
       costos: maestro.costos.size > 0,
     }
