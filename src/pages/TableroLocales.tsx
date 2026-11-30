@@ -6,7 +6,7 @@
 /*  Maqueta aprobada: mockups/tablero-locales.html. Solo lectura.      */
 /* ------------------------------------------------------------------ */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Banknote, CalendarRange, Loader2, RefreshCw, TriangleAlert, Wallet, Receipt, Target, Scale, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, FileSpreadsheet, ArrowUp, ArrowUpDown, Banknote, CalendarRange, Loader2, RefreshCw, TriangleAlert, Wallet, Receipt, Target, Scale, X } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import MultiselectFiltro from '@/components/MultiselectFiltro'
@@ -55,6 +55,27 @@ interface Col<T> {
   n?: boolean
   suma?: (fs: T[]) => ReactNode
   cls?: (f: T) => string
+  /** valor para el Excel, si no sirve el de ordenar */
+  x?: (f: T) => number | string
+}
+
+type FilasXls = (string | number)[][]
+
+/** Filas para una hoja de Excel con los mismos encabezados que la tabla. */
+function aoa<T>(cols: Col<T>[], filas: T[]): FilasXls {
+  const celda = (v: number | string) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? fechaAr(v) : v)
+  return [cols.map((c) => c.t), ...filas.map((f) => cols.map((c) => celda(c.x ? c.x(f) : c.v(f))))]
+}
+
+async function bajarExcel(archivo: string, hojas: Array<[string, FilasXls]>) {
+  const XLSX = await import('xlsx')
+  const wb = XLSX.utils.book_new()
+  for (const [nombre, filas] of hojas) {
+    const ws = XLSX.utils.aoa_to_sheet(filas)
+    ws['!cols'] = (filas[0] ?? []).map((_, j) => ({ wch: Math.min(40, Math.max(10, ...filas.map((f) => String(f[j] ?? '').length + 2))) }))
+    XLSX.utils.book_append_sheet(wb, ws, nombre.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31))
+  }
+  XLSX.writeFile(wb, archivo.replace(/[\\/:*?"<>|]/g, '-'))
 }
 
 /** Tocar un encabezado ordena: ascendente → descendente → orden original. */
@@ -284,12 +305,17 @@ export default function TableroLocales() {
   )
 }
 
-function Estado({ cargando, error, onRecargar }: { cargando: boolean; error: string | null; onRecargar: () => void }) {
+function Estado({ cargando, error, onRecargar, onExcel }: { cargando: boolean; error: string | null; onRecargar: () => void; onExcel?: () => void }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <button type="button" className={btnChico} onClick={onRecargar} disabled={cargando}>
         {cargando ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Actualizar
       </button>
+      {onExcel && (
+        <button type="button" className={btnChico} onClick={onExcel} disabled={cargando} title="Bajar a Excel lo que está filtrado">
+          <FileSpreadsheet size={13} className="text-emerald-500" aria-hidden /> Excel
+        </button>
+      )}
       {cargando && <span className="text-xs text-sub">Leyendo las bases de los locales…</span>}
       {error && (
         <span className="inline-flex items-center gap-1 text-xs text-rose-500">
@@ -379,10 +405,67 @@ function HojaCaja({ desde, hasta, locales, nombre }: { desde: string; hasta: str
     return [...m.entries()].sort()
   }, [filas])
 
+  const colsLocal: Col<FilaLocal>[] = [
+    { t: 'Local', v: (f) => nombre(f.cod), r: (f) => <span className="font-medium text-ink">{nombre(f.cod)}</span> },
+    { t: 'Venta', n: true, v: (f) => f.venta, r: (f) => pesos(f.venta), suma: sumaPesos((f) => f.venta) },
+    { t: 'Objetivo', n: true, v: (f) => f.objetivo ?? 0, x: (f) => f.objetivo ?? '', r: (f) => pesos(f.objetivo), suma: sumaPesos((f) => f.objetivo ?? 0) },
+    { t: 'Diferencia', n: true, v: (f) => (f.objetivo ? f.venta - f.objetivo : 0), x: (f) => (f.objetivo ? f.venta - f.objetivo : ''), r: (f) => (f.objetivo ? pesos(f.venta - f.objetivo) : '—'), cls: (f) => (f.objetivo ? colorDif(f.venta - f.objetivo) : '') },
+    { t: '%', n: true, v: (f) => (f.objetivo ? f.venta / f.objetivo - 1 : 0), x: (f) => (f.objetivo ? Math.round((f.venta / f.objetivo - 1) * 1000) / 10 : ''), r: (f) => (f.objetivo ? `${((f.venta / f.objetivo - 1) * 100).toFixed(1)}%` : '') },
+    {
+      t: 'Estado',
+      v: (f) => (f.objetivo == null ? '' : f.venta >= f.objetivo ? 'SOBRÓ' : 'FALTÓ'),
+      r: (f) =>
+        f.objetivo == null ? '' : (
+          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${f.venta >= f.objetivo ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'}`}>
+            {f.venta >= f.objetivo ? 'SOBRÓ' : 'FALTÓ'}
+          </span>
+        ),
+    },
+    { t: 'Tickets', n: true, v: (f) => f.tickets, r: (f) => numero(f.tickets), suma: sumaNum((f) => f.tickets) },
+    { t: 'Efectivo', n: true, v: (f) => f.efectivo, r: (f) => pesos(f.efectivo), suma: sumaPesos((f) => f.efectivo) },
+    { t: 'Arqueos', n: true, v: (f) => f.arqueos, r: (f) => numero(f.arqueos), suma: sumaNum((f) => f.arqueos) },
+    { t: 'Dif. arqueos', n: true, v: (f) => f.difArqueos, r: (f) => pesos(f.difArqueos), cls: (f) => colorDif(f.difArqueos), suma: sumaPesos((f) => f.difArqueos) },
+    { t: 'Cierre', v: (f) => f.cierre, r: (f) => f.cierre || '—' },
+  ]
+  const colsValores: Col<(typeof valores)[number]>[] = [
+    { t: 'Valor', v: (v) => `${v.id} - ${v.nombre}` },
+    { t: 'Recargo', n: true, v: (v) => v.recargo, r: (v) => pesos(v.recargo), suma: sumaPesos((v) => v.recargo) },
+    { t: 'Monto', n: true, v: (v) => v.monto, r: (v) => pesos(v.monto), suma: sumaPesos((v) => v.monto) },
+  ]
+  const colsGrupos: Col<(typeof grupos)[number]>[] = [
+    { t: 'Grupo', v: (g) => g.grupo },
+    { t: 'Recargo', n: true, v: (g) => g.recargo, r: (g) => pesos(g.recargo), suma: sumaPesos((g) => g.recargo) },
+    { t: 'Total', n: true, v: (g) => g.monto, r: (g) => pesos(g.monto), suma: sumaPesos((g) => g.monto) },
+  ]
+
+  const excel = () => {
+    const hojas: Array<[string, FilasXls]> = [
+      ['Por local', aoa(colsLocal, filas)],
+      ['Venta por valores', aoa(colsValores, valores)],
+      ['Venta por grupo', aoa(colsGrupos, grupos)],
+    ]
+    if (det) {
+      const d = det.datos
+      const objPorDia = new Map((datos?.objetivos ?? []).filter((o) => o.local === d.local).map((o) => [o.fecha, o.objetivo]))
+      const n = nombre(d.local)
+      hojas.push([
+        `Día ${n}`,
+        [['Fecha', 'Venta', 'Objetivo', 'Dif.'], ...d.dias.map((x) => {
+          const o = objPorDia.get(x.fecha) ?? null
+          return [fechaAr(x.fecha), x.monto, o ?? '', o ? x.monto - o : '']
+        })],
+      ])
+      hojas.push([`Comprob. ${n}`, aoa(colsComprobantes, concepto ? d.comprobantes.filter((c) => c.concepto === concepto) : d.comprobantes)])
+      hojas.push([`Vendedores ${n}`, aoa(colsVendedores, d.vendedores)])
+    }
+    const sufijo = filas.length === 1 ? ` ${nombre(filas[0].cod)}` : ''
+    void bajarExcel(`Tablero caja ${fechaAr(desde)} a ${fechaAr(hasta)}${sufijo}.xlsx`, hojas)
+  }
+
   const varios = filas.length > 1
   return (
     <>
-      <Estado cargando={cargando} error={error} onRecargar={() => void cargar()} />
+      <Estado cargando={cargando} error={error} onRecargar={() => void cargar()} onExcel={datos ? excel : undefined} />
       {fallidos.length > 0 && (
         <p className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
           No se pudo leer: {fallidos.map((f) => `${nombre(f.local)} (${f.error})`).join(' · ')}
@@ -414,28 +497,7 @@ function HojaCaja({ desde, hasta, locales, nombre }: { desde: string; hasta: str
                   total
                   onFila={(f) => setDetalle((d) => (d === f.cod ? null : f.cod))}
                   sel={(f) => f.cod === detalle}
-                  cols={[
-                    { t: 'Local', v: (f) => nombre(f.cod), r: (f) => <span className="font-medium text-ink">{nombre(f.cod)}</span> },
-                    { t: 'Venta', n: true, v: (f) => f.venta, r: (f) => pesos(f.venta), suma: sumaPesos((f) => f.venta) },
-                    { t: 'Objetivo', n: true, v: (f) => f.objetivo ?? 0, r: (f) => pesos(f.objetivo), suma: sumaPesos((f) => f.objetivo ?? 0) },
-                    { t: 'Diferencia', n: true, v: (f) => (f.objetivo ? f.venta - f.objetivo : 0), r: (f) => (f.objetivo ? pesos(f.venta - f.objetivo) : '—'), cls: (f) => (f.objetivo ? colorDif(f.venta - f.objetivo) : '') },
-                    { t: '%', n: true, v: (f) => (f.objetivo ? f.venta / f.objetivo - 1 : 0), r: (f) => (f.objetivo ? `${((f.venta / f.objetivo - 1) * 100).toFixed(1)}%` : '') },
-                    {
-                      t: 'Estado',
-                      v: (f) => (f.objetivo == null ? '' : f.venta >= f.objetivo ? 'SOBRÓ' : 'FALTÓ'),
-                      r: (f) =>
-                        f.objetivo == null ? '' : (
-                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${f.venta >= f.objetivo ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'}`}>
-                            {f.venta >= f.objetivo ? 'SOBRÓ' : 'FALTÓ'}
-                          </span>
-                        ),
-                    },
-                    { t: 'Tickets', n: true, v: (f) => f.tickets, r: (f) => numero(f.tickets), suma: sumaNum((f) => f.tickets) },
-                    { t: 'Efectivo', n: true, v: (f) => f.efectivo, r: (f) => pesos(f.efectivo), suma: sumaPesos((f) => f.efectivo) },
-                    { t: 'Arqueos', n: true, v: (f) => f.arqueos, r: (f) => numero(f.arqueos), suma: sumaNum((f) => f.arqueos) },
-                    { t: 'Dif. arqueos', n: true, v: (f) => f.difArqueos, r: (f) => pesos(f.difArqueos), cls: (f) => colorDif(f.difArqueos), suma: sumaPesos((f) => f.difArqueos) },
-                    { t: 'Cierre', v: (f) => f.cierre, r: (f) => f.cierre || '—' },
-                  ]}
+                  cols={colsLocal}
                 />
               </div>
             )}
@@ -460,11 +522,7 @@ function HojaCaja({ desde, hasta, locales, nombre }: { desde: string; hasta: str
               <Tabla
                 filas={valores}
                 total
-                cols={[
-                  { t: 'Valor', v: (v) => `${v.id} - ${v.nombre}` },
-                  { t: 'Recargo', n: true, v: (v) => v.recargo, r: (v) => pesos(v.recargo), suma: sumaPesos((v) => v.recargo) },
-                  { t: 'Monto', n: true, v: (v) => v.monto, r: (v) => pesos(v.monto), suma: sumaPesos((v) => v.monto) },
-                ]}
+                cols={colsValores}
               />
             </div>
             <div className={tarjeta}>
@@ -472,11 +530,7 @@ function HojaCaja({ desde, hasta, locales, nombre }: { desde: string; hasta: str
               <Tabla
                 filas={grupos}
                 total
-                cols={[
-                  { t: 'Grupo', v: (g) => g.grupo },
-                  { t: 'Recargo', n: true, v: (g) => g.recargo, r: (g) => pesos(g.recargo), suma: sumaPesos((g) => g.recargo) },
-                  { t: 'Total', n: true, v: (g) => g.monto, r: (g) => pesos(g.monto), suma: sumaPesos((g) => g.monto) },
-                ]}
+                cols={colsGrupos}
               />
             </div>
           </div>
@@ -485,6 +539,25 @@ function HojaCaja({ desde, hasta, locales, nombre }: { desde: string; hasta: str
     </>
   )
 }
+
+const colsComprobantes: Col<CajaLocal['comprobantes'][number]>[] = [
+  { t: 'Fecha', v: (c) => c.fecha, r: (c) => fechaAr(c.fecha) },
+  { t: 'Hora', v: (c) => c.hora, r: (c) => hhmm(c.hora) },
+  { t: 'Nro', n: true, v: (c) => c.numero },
+  { t: 'Orig/Dest', v: (c) => c.origdest },
+  { t: 'Vendedor', v: (c) => c.vendedor },
+  { t: 'Concepto', v: (c) => c.concepto },
+  { t: 'Descripción', v: (c) => c.conceptoDesc ?? '' },
+  { t: 'Tipo', v: (c) => c.tipo, cls: (c) => (c.tipo === 'SALIDA' ? 'text-rose-500' : 'text-emerald-500') },
+  { t: 'Observaciones', v: (c) => c.observaciones ?? '', r: (c) => <span className="inline-block max-w-[16rem] truncate align-bottom" title={c.observaciones ?? ''}>{c.observaciones}</span> },
+  { t: 'Total', n: true, v: (c) => c.total, r: (c) => pesos(c.total), suma: sumaPesos((c) => c.total) },
+]
+const colsVendedores: Col<CajaLocal['vendedores'][number]>[] = [
+  { t: 'Vendedor', v: (v) => `${v.id} - ${v.nombre ?? ''}` },
+  { t: 'Tickets', n: true, v: (v) => v.tickets, r: (v) => numero(v.tickets), suma: sumaNum((v) => v.tickets) },
+  { t: 'Artículos', n: true, v: (v) => v.unidades, r: (v) => numero(v.unidades), suma: sumaNum((v) => v.unidades) },
+  { t: 'Monto', n: true, v: (v) => v.monto, r: (v) => pesos(v.monto), suma: sumaPesos((v) => v.monto) },
+]
 
 function DetalleLocal({ fila, nombre, objetivos, concepto, setConcepto, conceptos, onCerrar }: {
   fila: FilaLocal
@@ -611,18 +684,7 @@ function DetalleLocal({ fila, nombre, objetivos, concepto, setConcepto, concepto
             filas={comps}
             total
             alto="max-h-72"
-            cols={[
-              { t: 'Fecha', v: (c) => c.fecha, r: (c) => fechaAr(c.fecha) },
-              { t: 'Hora', v: (c) => c.hora, r: (c) => hhmm(c.hora) },
-              { t: 'Nro', n: true, v: (c) => c.numero },
-              { t: 'Orig/Dest', v: (c) => c.origdest },
-              { t: 'Vendedor', v: (c) => c.vendedor },
-              { t: 'Concepto', v: (c) => c.concepto },
-              { t: 'Descripción', v: (c) => c.conceptoDesc ?? '' },
-              { t: 'Tipo', v: (c) => c.tipo, cls: (c) => (c.tipo === 'SALIDA' ? 'text-rose-500' : 'text-emerald-500') },
-              { t: 'Observaciones', v: (c) => c.observaciones ?? '', r: (c) => <span className="inline-block max-w-[16rem] truncate align-bottom" title={c.observaciones ?? ''}>{c.observaciones}</span> },
-              { t: 'Total', n: true, v: (c) => c.total, r: (c) => pesos(c.total), suma: sumaPesos((c) => c.total) },
-            ]}
+            cols={colsComprobantes}
           />
         </div>
         <div className={`${tarjeta} lg:col-span-3`}>
@@ -631,12 +693,7 @@ function DetalleLocal({ fila, nombre, objetivos, concepto, setConcepto, concepto
             filas={d.vendedores}
             total
             alto="max-h-72"
-            cols={[
-              { t: 'Vendedor', v: (v) => `${v.id} - ${v.nombre ?? ''}` },
-              { t: 'Tickets', n: true, v: (v) => v.tickets, r: (v) => numero(v.tickets), suma: sumaNum((v) => v.tickets) },
-              { t: 'Artículos', n: true, v: (v) => v.unidades, r: (v) => numero(v.unidades), suma: sumaNum((v) => v.unidades) },
-              { t: 'Monto', n: true, v: (v) => v.monto, r: (v) => pesos(v.monto), suma: sumaPesos((v) => v.monto) },
-            ]}
+            cols={colsVendedores}
           />
         </div>
       </div>
@@ -690,7 +747,19 @@ function HojaErrores({ desde, hasta, locales, nombre }: { desde: string; hasta: 
 
   return (
     <>
-      <Estado cargando={cargando} error={error} onRecargar={() => void cargar()} />
+      <Estado
+        cargando={cargando}
+        error={error}
+        onRecargar={() => void cargar()}
+        onExcel={
+          datos
+            ? () => {
+                const colsX: Col<Cobro>[] = varios ? cols : [{ t: 'Local', v: (f) => nombre(f.local) }, ...cols]
+                void bajarExcel(`Errores de caja ${fechaAr(desde)} a ${fechaAr(hasta)}.xlsx`, [['Cobros', aoa(colsX, filas)]])
+              }
+            : undefined
+        }
+      />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <select value={valor} onChange={(e) => setValor(e.target.value)} className="h-9 rounded-lg border border-line bg-surface px-2 text-sm text-ink" aria-label="Valor">
           <option value="">Todos los valores</option>
