@@ -1715,7 +1715,8 @@ async function fotoRepoNueva() {
 
 /* ---- Repo diaria → Dragon: un pedido de venta (motivo VTD) por local ----------------
  * Lo mismo que se hacía importando la hoja IMPORTAR DRAGON: cliente = CLIENTE REPO,
- * motivo VTD, observación "REPO DIARIA (<días>)", lista la del último pedido VTD del
+ * motivo VTD, observación "REPO DIARIA (<días>)", lista la elegida en Automático
+ * (repo_auto_config.repo_lista / repo_listas); sin elegir, la del último pedido VTD del
  * local (LISTA1; LISTA2 en CFR4 / R9D / VCPD). El precio lo pone Dragon.
  * Cuidados:
  *  - Se carga EXACTAMENTE la repo que el usuario vio (body.foto = hora de la foto);
@@ -1760,11 +1761,26 @@ async function pedidosVtdEnDragon(obs) {
   }
 }
 
+/**
+ * Lista elegida en Reposición diaria > Automático (repo_auto_config): `listas` por local
+ * manda sobre `lista` (todos); sin elegir, la del último pedido VTD del local (como antes).
+ */
+const LISTA_OK = /^[A-Z0-9]{1,10}$/
+function listasElegidas(cfg) {
+  const general = LISTA_OK.test(String(cfg?.lista ?? '')) ? String(cfg.lista) : null
+  const porLocal = new Map()
+  if (cfg?.listas && typeof cfg.listas === 'object' && !Array.isArray(cfg.listas)) {
+    for (const [k, v] of Object.entries(cfg.listas)) if (LISTA_OK.test(String(v))) porLocal.set(k.toUpperCase(), String(v))
+  }
+  return { general, porLocal }
+}
+
 /** Qué locales ya tienen el pedido con esa observación (no se repiten) y con qué lista cargar. */
-async function marcarExistentes(plan) {
+async function marcarExistentes(plan, cfgListas) {
   const { existentes, listas } = await pedidosVtdEnDragon(plan.obs)
+  const elegidas = listasElegidas(cfgListas)
   for (const l of plan.locales) {
-    l.lista = listas.get(l.cliente) || LISTA_REPO[l.cliente] || 'LISTA1'
+    l.lista = elegidas.porLocal.get(l.cliente) || elegidas.general || listas.get(l.cliente) || LISTA_REPO[l.cliente] || 'LISTA1'
     l.numero = existentes.get(l.cliente) ?? null
     l.estado = l.numero ? 'ya_estaba' : 'pendiente'
     l.error = null
@@ -1834,7 +1850,7 @@ async function accionRepoDragon(body) {
 
   const plan = planCargaDragon(body)
   if (!plan.locales.length) throw new Error('No hay nada para cargar.')
-  await marcarExistentes(plan)
+  await marcarExistentes(plan, { lista: body?.lista, listas: body?.listas })
   if (modo === 'revisar') return { carga: vistaCarga({ ...plan, enSeco: enSecoDragon() }) }
 
   // El hub repite la observación que mostró en la confirmación: si no coincide, no se carga nada

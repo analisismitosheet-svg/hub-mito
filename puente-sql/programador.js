@@ -220,7 +220,7 @@ async function correrRepo(ctx, pend, token) {
 
   const plan = ctx.armarPlanDragon({ fechas: dias })
   if (!plan.locales.length) return { ok: true, hasta, dias, texto: `Venta ${plan.fecha_str}: sin nada para reponer desde MITO.` }
-  await ctx.marcarExistentes(plan)
+  await ctx.marcarExistentes(plan, { lista: pend.repo.lista, listas: pend.repo.listas })
   const carga = await ctx.cargarDragon(plan)
   const cargados = carga.locales.filter((l) => l.estado === 'cargado' || l.estado === 'en_seco')
   const ya = carga.locales.filter((l) => l.estado === 'ya_estaba')
