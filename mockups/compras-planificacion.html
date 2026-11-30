@@ -203,7 +203,7 @@
   <section data-panel="vuelan" class="panel mt-3 space-y-3">
     <div class="glass rounded-2xl p-3">
       <div class="flex flex-wrap items-end gap-4 text-xs">
-        <label class="flex flex-col gap-1"><span class="text-slate-400">Ingresados hace ≤ (días)</span>
+        <label class="flex flex-col gap-1"><span class="text-slate-400">Aceptados por el local hace ≤ (días)</span>
           <input id="vVentana" type="number" value="30" min="7" class="glass w-24 rounded-lg px-2 py-1.5"></label>
         <label class="flex flex-col gap-1"><span class="text-slate-400">Mínimo ingresado (u.)</span>
           <input id="vMin" type="number" value="20" min="1" class="glass w-24 rounded-lg px-2 py-1.5"></label>
@@ -220,7 +220,7 @@
       <h2 class="text-sm font-bold text-slate-300">En observación (no disparan alerta todavía)</h2>
       <div id="vObs" class="mt-2 grid gap-2 text-xs md:grid-cols-3"></div>
     </div>
-    <p class="text-[11px] text-slate-500"><span class="chip falt">supuesto</span> La recompra sugerida usa la velocidad de los últimos 7 días con stock y supone que se sostiene; la venta de un ingreso nuevo suele bajar después del pico inicial, por eso conviene recomprar en tandas cortas. Fecha e ingreso salen de la recepción de la OC en Dragon; si el artículo entró en varias partidas, se toma la primera.</p>
+    <p class="text-[11px] text-slate-500"><span class="chip falt">supuesto</span> La recompra sugerida usa la velocidad de los últimos 7 días con stock y supone que se sostiene; la venta de un ingreso nuevo suele bajar después del pico inicial, por eso conviene recomprar en tandas cortas. La fecha de ingreso es cuando <b>cada local acepta</b> la mercadería (el movimiento de stock de entrada que genera en su base), no cuando sale el remito: los días se cuentan desde esa aceptación y lo que todavía no se aceptó no cuenta. Si el artículo entró en varias partidas, se toma la de esta temporada.</p>
   </section>
 </main>
 
@@ -607,7 +607,7 @@ function renderVuelan(){
     const [en,ec] = V_EST[f.estado];
     const maxLoc = Math.max(...Object.values(f.locales).map(x=>x[0]));
     return `<div class="glass rounded-2xl p-4">
-      <div class="flex flex-wrap items-center gap-2"><span class="chip ${ec}">${en}</span><b>${f.prod}</b><span class="font-mono text-[11px] text-slate-500">${f.sku}</span><span class="ml-auto text-[11px] text-slate-400">${f.prov} · entró hace ${f.edad} días</span></div>
+      <div class="flex flex-wrap items-center gap-2"><span class="chip ${ec}">${en}</span><b>${f.prod}</b><span class="font-mono text-[11px] text-slate-500">${f.sku}</span><span class="ml-auto text-[11px] text-slate-400">${f.prov} · aceptado hace ${f.edad} días</span></div>
       <div class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-[1fr_1.2fr]">
         <div class="grid grid-cols-2 gap-2 text-xs">
           ${[['Vendido',`${fmt(f.vendido)} de ${fmt(f.ing)} · <b class="text-lime-300">${fmt(f.pct*100)} %</b>`],['Velocidad',`${dec(f.vel)} u./día<br><span class="text-slate-500">últ. 7: ${dec(f.vel7)}</span>`],['Días para agotar', f.stock<=0?'<b class="text-rose-300">agotado</b>':`<b class="${f.agota<f.ltU?'text-rose-300':''}">${fmt(f.agota)}</b> <span class="text-slate-500">vs LT ${f.ltU}${f.lt==null?' <span class="chip falt">supuesto</span>':''}</span>`],['Vs. su familia',`<b>${dec(f.xFam)}×</b> <span class="text-slate-500">${f.fam}</span>`]].map(([a,b])=>`<div class="rounded-lg bg-white/5 p-2"><p class="text-[10px] text-slate-400">${a}</p><p>${b}</p></div>`).join('')}
@@ -625,7 +625,7 @@ function renderVuelan(){
     </div>`;}).join('') || '<p class="text-sm text-slate-500">Ningún ingreso reciente cumple los criterios.</p>';
 
   $('#vObs').innerHTML = obs.map(f=>{ const [en,ec]=V_EST[f.estado]; return `<div class="rounded-xl bg-white/5 p-3"><div class="flex items-center gap-2"><span class="chip ${ec}">${en}</span><b>${f.prod}</b></div>
-    <p class="mt-1 text-slate-400">Entró hace ${f.edad} días · ${fmt(f.vendido)}/${fmt(f.ing)} vendido (${fmt(f.pct*100)} %) · ${dec(f.xFam)}× su familia</p>
+    <p class="mt-1 text-slate-400">Aceptado hace ${f.edad} días · ${fmt(f.vendido)}/${fmt(f.ing)} vendido (${fmt(f.pct*100)} %) · ${dec(f.xFam)}× su familia</p>
     <p class="mt-1 font-semibold">${f.accion}</p></div>`; }).join('');
 }
 
