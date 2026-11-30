@@ -113,9 +113,9 @@ const estiloFijo = (clave: string): React.CSSProperties | undefined =>
     : clave === 'nombre' ? { left: ANCHO_LEGAJO } : undefined
 
 /** Fondo de la marca de renuncia, opaco para que funcione en la columna fija. */
-const FONDO_RENUNCIA = 'color-mix(in srgb, #f59e0b 28%, var(--surface))'
+const FONDO_RENUNCIA = 'color-mix(in srgb, #f59e0b 28%, var(--surface-solid))'
 /** Fila marcada al tocar el legajo (solo en pantalla, para seguir un renglón al desplazarse). */
-const FONDO_MARCADA = 'color-mix(in srgb, #0ea5e9 30%, var(--surface))'
+const FONDO_MARCADA = 'color-mix(in srgb, #0ea5e9 30%, var(--surface-solid))'
 
 /** Estado de baja que corresponde a cada estado activo. */
 const BAJA_DE: Record<string, string> = { 'NOMINA ACTIVA': 'BAJAS MITO', 'PLANES ACTIVOS': 'BAJAS PLANES' }
