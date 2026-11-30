@@ -1,6 +1,5 @@
 import {
   Ban,
-  Zap,
   Repeat,
   Fingerprint,
   CalendarClock,
@@ -950,14 +949,14 @@ export const APPS: AppDef[] = [
     permiso: 'analisis_ventas.view',
   },
   {
-    id: 'ingresos-vuelan',
+    id: 'planificacion-compras',
     areaId: 'compras',
-    title: 'Ingresos que vuelan',
-    description: 'Artículos nuevos que los locales aceptaron hace pocos días y se venden rápido: recomprar a tiempo.',
-    icon: Zap,
+    title: 'Planificación de compras',
+    description: 'Cobertura, punto de pedido y cantidad a comprar; quiebres, sobrestock, obsoletos e ingresos que vuelan.',
+    icon: ClipboardList,
     kind: 'internal',
-    target: '/compras/ingresos-vuelan',
-    color: '#e11d48',
+    target: '/compras/planificacion',
+    color: '#7c3aed',
     permiso: 'analisis_ventas.view',
   },
   {

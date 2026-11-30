@@ -1,0 +1,24 @@
+# Planificación de compras (`/compras/planificacion`)
+
+Tarjeta **Planificación de compras** en Compras (`src/pages/PlanificacionCompras.tsx`, ícono ClipboardList). Permiso **`analisis_ventas.view`** (rol compras y admin). Maqueta aprobada: `mockups/compras-planificacion.html`. Armada el 30/11/2026.
+
+## Cadena
+- `src/lib/planificacion.ts` → `POST /api/sql/analisis-ventas` con `modo: 'plan'` (`src/lib/analisisVentasApi.ts`) → Puente `planificacion_compras` → `puente-sql/planificacion.js`.
+- El puente **solo junta datos por artículo** (~13.000 filas, 1,5 MB, en columnas): stock con tránsito, costo y proveedor del último **Stock valorizado** (lo renueva si tiene más de 1 h; si no hay, contesta `calculando`), y de la memoria de **Análisis ventas** (`analisisVentas.resumenVentas`) la venta de 12 semanas por semana, el monto y el último día con venta desde 2024. Demanda = locales + MITO mayorista, sin depósitos ni bases internas (`FUERA`: POLO52, INDO, INDOD, TX-POLO, FABRICA, CENTRALD, NOMED, OUTLETD). Saca `REDO*` y bolsas.
+- **Todos los cálculos** están en `src/lib/planificacion.ts → calcular()`, en el navegador: así cambiar un parámetro o un lead time recalcula al instante.
+- Lead time, MOQ, múltiplo y ofertas por proveedor: tabla **`compras_proveedor_param`** (`sql/compras_proveedor_param.sql`, aplicado; RLS con `private.tengo_permiso('analisis_ventas.view')`, trigger que pone `updated_at`/`actualizado_por`). Se cargan en la solapa **Proveedores**; guardar una fila vacía la borra.
+
+## Cálculos
+- Venta diaria = 12 semanas ÷ 84; si las últimas 3 semanas están en 0 con stock 0 («venta cortada»), se usa la de las semanas con venta. Desvío diario = desvío semanal ÷ √7.
+- Cobertura = stock (con tránsito) ÷ venta diaria · rotación = venta × 365 ÷ stock · stock de seguridad = Z × desvío × √LT · punto de pedido = venta × LT + SS · cantidad = venta × (LT + revisión) + SS − stock, al múltiplo y al MOQ.
+- Estados: obsoleto (con stock, sin venta hace > `obs` días o nunca desde 2024), quiebre (stock 0), crítico (cobertura < LT), reponer (≤ punto de pedido), sobrestock (cobertura > `sobre`), OK.
+- **Agotado viejo** (30/11): stock 0 y sin venta hace más de `agotado` días (28): fin de temporada o discontinuado; **no se sugiere comprar** (la cantidad calculada queda a la vista y se puede cargar a mano). Sin esto, 1.300 «quiebres» inflaban la compra a $ 343 M.
+- Prioridad: puntaje = riesgo 40 + margen aportado 30 + LT 15 + venta 15 − 30 si sobrestock. P1 = quiebre/crítico que vende ≥ 3 u./mes o puntaje ≥ 60; P2 ≥ 40; P3 el resto con compra; Liquidar = obsoleto o cobertura > 2 × `sobre`.
+- Precio = **precio real cobrado** (monto ÷ unidades de las 12 semanas, ÷ 1,21), no una lista.
+- **Ojo con el costo (hallazgo del 30/11/2026)**: en ~1.900 artículos de marcas (Rusty, Billabong, Rip Curl, Volcom, Complot, Vans, Lacoste…) la **lista Compra (LISTA0 de INDO) tiene el precio de venta sin IVA**, no el costo (cociente precio cobrado ÷ lista entre 0,8 y 1,05; ej. Lacoste L001 cobrado $ 149.000, LISTA0 $ 123.967 = 149.000 ÷ 1,2). Ahí el margen queda sin medir (alerta «Costo ≈ precio de venta») y la inversión está sobreestimada (~$ 107 M de lo sugerido ese día). Solo debajo de 0,8 se marca «Costo mayor al precio» y no se sugiere comprar. Afecta también a Stock valorizado. Pendiente: que Compras confirme de dónde sale el costo real de las marcas.
+- Fotos del 30/11/2026: stock $ 9.225 M, cobertura 276 días, 692 en riesgo de quiebre activo, $ 8.268 M (90 %) en sobrestock + obsoleto, inversión sugerida $ 359 M con LT supuesto 30 días en todos.
+
+## Pantalla
+- Parámetros (nivel de servicio, revisión, sobrestock, obsoleto, LT por defecto, quiebre activo), KPIs y solapas: **1 Supuestos y datos** (orígenes, fórmulas, supuestos, inconsistencias), **2 Análisis** (tabla con filtros por estado/prioridad/proveedor, de a 100 filas, cantidad editable, detalle por semana al tocar), **3 Priorización** (orden con barra del puntaje y acumulado, por proveedor, oportunidades), **4 Riesgos**, **5 Resumen ejecutivo** (acciones e inversión por prioridad), **⚡ Ingresos que vuelan** (`IngresosVuelanContenido` embebido, ver [[Ingresos de mercadería]]) y **Proveedores**. `?tab=` abre una solapa. Excel de lo filtrado.
+- `/compras/ingresos-vuelan` sigue andando sola; la tarjeta del menú ahora es Planificación.
+- Dev: launch «puente-copia» + «mock-analisis-ventas» + «hub-mito-dev».

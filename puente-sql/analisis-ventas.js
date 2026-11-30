@@ -867,7 +867,44 @@ function crear(deps) {
     return { nombre: m[POS.nombre], prov: m[POS.prov], linea: m[POS.linea], grupo: m[POS.grupo], costo: costo > 0 ? costo : null }
   }
 
-  return { accion, accionStock, iniciar, completar, ventasDe, articuloInfo }
+  /**
+   * Para Planificación de compras (planificacion.js): por artículo, unidades vendidas en cada una de las
+   * `semanas` semanas que terminan en `hasta`, monto (con IVA) y unidades de ese período, y el último día con
+   * venta en toda la memoria (desde 2024). Cuentan los locales y MITO (mayorista); los depósitos y bases
+   * internas (fuera) no, igual que «Solo locales» de Análisis ventas pero sumando el mayorista.
+   * -> { semanas, desde, hasta, arts: Map(art -> { sem: number[], unid, monto, ult }), faltan: [días sin leer en el período] }
+   */
+  async function resumenVentas(hasta, semanas, fuera) {
+    await cargarDisco()
+    const desde = sumarDia(hasta, -(semanas * 7 - 1))
+    const afuera = new Set(locales.map((l, i) => (fuera.has(l) ? i : -1)).filter((i) => i >= 0))
+    const out = new Map()
+    const faltan = []
+    const fila = (a) => {
+      let x = out.get(a)
+      if (!x) { x = { sem: new Array(semanas).fill(0), unid: 0, monto: 0, ult: null }; out.set(a, x) }
+      return x
+    }
+    for (const d of rango(desde, hasta)) if (!dias.has(d)) faltan.push(d)
+    for (const [d, r] of dias) {
+      if (d > hasta) continue
+      const enPeriodo = d >= desde
+      const k = enPeriodo ? Math.floor(diasEntre(desde, d) / 7) : -1
+      for (let i = 0; i < r.n; i++) {
+        if (afuera.has(r.l[i])) continue
+        const c = r.c[i]
+        if (!enPeriodo && c <= 0) continue
+        const x = fila(arts[r.a[i]])
+        if (c > 0 && (!x.ult || d > x.ult)) x.ult = d
+        if (enPeriodo) { x.sem[k] += c; x.unid += c; x.monto += r.m[i] }
+      }
+    }
+    return { semanas, desde, hasta, arts: out, faltan }
+  }
+  const nombreArticulo = (art) => maestro.mapa?.get(art) ?? null
+  const nombreProveedor = async () => { await asegurarMaestro(); return maestro }
+
+  return { accion, accionStock, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
 }
 
 module.exports = { crear, localDe }

@@ -162,7 +162,8 @@ function Tarjeta({ f, lt }: { f: Ingreso; lt: number }) {
   )
 }
 
-export default function IngresosVuelan() {
+/** El contenido de la pantalla: también va como solapa de Planificación de compras (embebido). */
+export function IngresosVuelanContenido({ embebido = false }: { embebido?: boolean }) {
   const [params, setParams] = useState<ParamsVuelan>(PARAMS_INICIALES)
   const [borrador, setBorrador] = useState<ParamsVuelan>(PARAMS_INICIALES)
   const [datos, setDatos] = useState<Vuelan | null>(null)
@@ -225,12 +226,18 @@ export default function IngresosVuelan() {
   )
 
   return (
-    <Layout>
-      <BackButton />
+    <>
+      {!embebido && <BackButton />}
       <header className="mb-4 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
-          <Zap size={22} style={{ color: cTitulo }} aria-hidden /> Ingresos que vuelan
-        </h1>
+        {embebido ? (
+          <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-sub">
+            <Zap size={16} style={{ color: cTitulo }} aria-hidden /> Ingresos que vuelan
+          </h2>
+        ) : (
+          <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
+            <Zap size={22} style={{ color: cTitulo }} aria-hidden /> Ingresos que vuelan
+          </h1>
+        )}
         <span className="text-xs text-sub/80">
           Artículos nuevos desde que cada local los aceptó
           {listo && <> · datos de las {hora(listo.en)} · venta hasta el {fechaCorta(listo.venta_hasta)}</>}
@@ -337,6 +344,14 @@ export default function IngresosVuelan() {
           </section>
         </>
       )}
+    </>
+  )
+}
+
+export default function IngresosVuelan() {
+  return (
+    <Layout>
+      <IngresosVuelanContenido />
     </Layout>
   )
 }

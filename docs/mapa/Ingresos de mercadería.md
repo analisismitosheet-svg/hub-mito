@@ -3,7 +3,7 @@
 Relevado el 30/11/2026 con consultas de solo lectura al principal (M1T0O1\ZOOLOGIC), para la solapa «Ingresos que vuelan» de `mockups/compras-planificacion.html`.
 
 ## Pantalla `/compras/ingresos-vuelan` (30/11/2026)
-- Tarjeta **Ingresos que vuelan** en Compras (`src/pages/IngresosVuelan.tsx`, ícono Zap). Permiso **`analisis_ventas.view`** (el mismo de Análisis ventas: rol compras y admin).
+- Solapa **⚡ Ingresos que vuelan** de [[Planificación de compras]] (`IngresosVuelanContenido` de `src/pages/IngresosVuelan.tsx`; la ruta sola sigue andando). Permiso **`analisis_ventas.view`** (el mismo de Análisis ventas: rol compras y admin).
 - Cadena: `src/lib/ingresosVuelan.ts` → `POST /api/sql/analisis-ventas` con `modo: 'vuelan'` (`src/lib/analisisVentasApi.ts`) → Puente `ingresos_vuelan`. Mientras el puente calcula, la pantalla repregunta cada 5 s. «Actualizar» manda `forzar`.
 - Parámetros editables (ventana, mínimo aceptado, % 14 días, × línea, vendidas mínimas, lead time), KPIs, una tarjeta por artículo que vuela (curva de venta acumulada y stock con los días sin stock, talles, locales, motivos, recompra, curva de talles agotados y sugerencia de transferencia de locales quietos a vacíos), tabla «En observación» con avisos, supuestos y Excel (dos hojas).
 - Dev: launch «mock-analisis-ventas» (:4181, apunta a la copia del puente en :3199) + «puente-copia» + «hub-mito-dev».

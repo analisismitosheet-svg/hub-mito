@@ -61,6 +61,8 @@
  *   POST /          body: { accion: 'polo_bulto', origen, numeros: [{pv, num}] } (Polo 52 > Mapeo de bultos, ver poloBulto.js)
  *   POST /          body: { accion: 'ingresos_vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, forzar? }
  *                   (Compras > Planificación: ingresos aceptados por los locales que se venden rápido, ver ingresos-vuelan.js)
+ *   POST /          body: { accion: 'planificacion_compras', forzar? }
+ *                   (Compras > Planificación de compras: stock, tránsito, costo y venta de 12 semanas por artículo, ver planificacion.js)
  *   POST /          body: { accion: 'flexxus', consulta: 'ventas'|'saldos'|'asientos'|'balance', desde?, hasta?, forzar? }
  *                   (Administración > Flexxus: Firebird por el servidor vinculado FLEXXUS del SQL local, ver flexxus.js; cache 2 min)
  *   POST /          body: { accion: 'stock_valorizado', forzar? } -> { bases, articulos, costo, calculado }
@@ -1581,6 +1583,17 @@ const ingresosVuelan = require('./ingresos-vuelan').crear({
   ventas: (arts, desde, hasta) => analisisVentas.ventasDe(arts, desde, hasta),
   articulo: (art) => analisisVentas.articuloInfo(art),
 })
+/* ---- Planificación de compras (hub: Compras > Planificación de compras). Ver planificacion.js ---- */
+const planificacion = require('./planificacion').crear({
+  diaLocal: (n) => diaLocal(n),
+  stock: () => cacheStockValorizado,
+  stockEnCurso: () => stockValorizadoEnCurso,
+  refrescarStock: (forzar) => stockValorizado(forzar).catch((e) => console.error('[puente] planificación, stock valorizado:', e.message)),
+  resumenVentas: (hasta, semanas, fuera) => analisisVentas.resumenVentas(hasta, semanas, fuera),
+  asegurarMaestro: () => analisisVentas.asegurarMaestro(),
+  nombreArticulo: (art) => analisisVentas.nombreArticulo(art),
+  costoArticulo: (art) => analisisVentas.costoArticulo(art),
+})
 
 function iniciarMemoriaVentas() {
   if (!VENTAS_MEMORIA_DIAS) return
@@ -2127,6 +2140,14 @@ const server = http.createServer(async (req, res) => {
     if (body?.accion === 'ingresos_vuelan') {
       try {
         return enviar(res, 200, await ingresosVuelan.accion(body))
+      } catch (e) {
+        return enviar(res, 500, { error: e.message })
+      }
+    }
+    // Compras > Planificación de compras: stock, tránsito, costo y venta de 12 semanas por artículo. Solo lectura.
+    if (body?.accion === 'planificacion_compras') {
+      try {
+        return enviar(res, 200, await planificacion.accion(body))
       } catch (e) {
         return enviar(res, 500, { error: e.message })
       }

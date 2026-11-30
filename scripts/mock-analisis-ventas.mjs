@@ -42,7 +42,7 @@ http
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Puente-Token': token },
         // modo 'stock' = «Stock a una fecha», modo 'vuelan' = «Ingresos que vuelan» (igual que src/lib/analisisVentasApi.ts)
-        body: JSON.stringify({ ...body, accion: body.modo === 'stock' ? 'analisis_stock' : body.modo === 'vuelan' ? 'ingresos_vuelan' : 'analisis_ventas' }),
+        body: JSON.stringify({ ...body, accion: body.modo === 'stock' ? 'analisis_stock' : body.modo === 'vuelan' ? 'ingresos_vuelan' : body.modo === 'plan' ? 'planificacion_compras' : 'analisis_ventas' }),
       })
       res.statusCode = r.ok ? 200 : 502
       res.end(await r.text())

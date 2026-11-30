@@ -28,6 +28,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Informes por WhatsApp]]: Envío informes y reportes (Sistemas)
 - [[Tracking de transporte]]: área Administradores, GPS de los choferes (Traccar), puntos de control
 - [[Stock valorizado]]: área Administradores, unidades y plata a costo por sucursal
+- [[Planificación de compras]]: cobertura, punto de pedido, cantidad sugerida, quiebres, sobrestock, obsoletos, lead time y MOQ por proveedor
 - [[Ingresos de mercadería]]: de dónde sale la fecha y la cantidad de cada ingreso (compras en INDOD, marcas propias desde FABRICA)
 - [[Stock mayorista]]: Mayorista → Stock, solapas Depósito y Tapera (remitido a clientes sin facturar)
 - [[Flexxus]]: área Administración, ventas, saldos de clientes, asientos, sumas y saldos y centros de costo en vivo desde Flexxus (Firebird)
@@ -49,6 +50,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/deposito/reposicion-escaneo` | ReposicionEscaneo.tsx | [[Reposición por escaneo]] |
 | `/compras/ordenes?n=` | OrdenesCompra.tsx | [[Órdenes de compras]] |
 | `/compras/analisis-ventas` | AnalisisVentas.tsx | [[Análisis ventas]] |
+| `/compras/planificacion` | PlanificacionCompras.tsx | [[Planificación de compras]] |
 | `/compras/ingresos-vuelan` | IngresosVuelan.tsx | [[Ingresos de mercadería]] |
 | `/compras/pedidos` | PedidosHub.tsx | [[Pedidos compra, venta y cancelaciones]] |
 | `/compras/pedidos-compra?numero=` | PedidosCompra.tsx | idem |
