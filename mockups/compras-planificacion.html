@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compras · Planificación de reposición</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+  body { background: #0b1020; font-family: system-ui, sans-serif; }
+  .glow { position: fixed; border-radius: 9999px; filter: blur(90px); opacity: .35; pointer-events: none; }
+  .glass { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(14px); }
+  .tab-on { background: rgba(255,255,255,.16); color: #fff; }
+  .chip { display:inline-flex; align-items:center; gap:.25rem; border-radius:9999px; padding:.1rem .5rem; font-size:10px; font-weight:700; white-space:nowrap; }
+  .falt { background: rgba(148,163,184,.15); color:#94a3b8; border:1px dashed rgba(148,163,184,.5); }
+  th, td { white-space: nowrap; }
+  td.motivo { white-space: normal; min-width: 260px; max-width: 360px; }
+  .bar { height:6px; border-radius:9999px; background: rgba(255,255,255,.08); overflow:hidden; }
+  .bar > i { display:block; height:100%; border-radius:9999px; }
+  input.qty { width:5.5rem; background: rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15); border-radius:.6rem; padding:.2rem .4rem; text-align:right; }
+  .sticky-col { position: sticky; left: 0; background: #121933; z-index: 1; }
+</style>
+</head>
+<body class="min-h-screen text-slate-100">
+<div class="glow" style="width:420px;height:420px;background:#0ea5e9;top:-120px;left:-120px"></div>
+<div class="glow" style="width:380px;height:380px;background:#c026d3;bottom:-140px;right:-100px"></div>
+
+<main class="relative mx-auto w-full max-w-7xl p-4">
+  <p class="text-[11px] font-semibold uppercase tracking-wide text-amber-300">Maqueta · datos de ejemplo (no son números reales)</p>
+  <div class="mt-1 flex items-center gap-2 text-xs text-slate-400">
+    <span>Compras</span><span>›</span><span class="text-slate-200">Planificación de reposición</span>
+  </div>
+
+  <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="grid h-11 w-11 place-items-center rounded-2xl bg-violet-500/20 text-violet-300">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold">Planificación de compras</h1>
+        <p class="text-xs text-slate-400">Stock al 30/11/2026 08:00 · ventas de las últimas 12 semanas · depósito central + locales</p>
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button class="glass rounded-xl px-3 py-2 text-xs font-semibold hover:bg-white/10">↻ Recalcular</button>
+      <button class="rounded-xl bg-emerald-500/90 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500">⬇ Excel</button>
+      <button id="btnOc" class="rounded-xl bg-violet-500/90 px-3 py-2 text-xs font-bold text-white hover:bg-violet-500">Generar borradores de OC</button>
+    </div>
+  </div>
+
+  <!-- Parámetros -->
+  <section class="glass mt-4 rounded-2xl p-3">
+    <div class="flex flex-wrap items-end gap-4 text-xs">
+      <label class="flex flex-col gap-1"><span class="text-slate-400">Nivel de servicio</span>
+        <select id="pServ" class="glass rounded-lg px-2 py-1.5">
+          <option value="1.28">90 % (Z 1,28)</option>
+          <option value="1.65" selected>95 % (Z 1,65)</option>
+          <option value="2.05">98 % (Z 2,05)</option>
+        </select></label>
+      <label class="flex flex-col gap-1"><span class="text-slate-400">Ciclo de revisión (días)</span>
+        <input id="pRev" type="number" value="14" min="1" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+      <label class="flex flex-col gap-1"><span class="text-slate-400">Sobrestock si cobertura &gt; (días)</span>
+        <input id="pSobre" type="number" value="120" min="30" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+      <label class="flex flex-col gap-1"><span class="text-slate-400">Obsoleto si sin venta &gt; (días)</span>
+        <input id="pObs" type="number" value="90" min="30" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+      <label class="flex flex-col gap-1"><span class="text-slate-400">Lead time si falta (días)</span>
+        <input id="pLtDef" type="number" value="30" min="1" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+      <p class="ml-auto max-w-md text-[11px] text-slate-500">Todo se recalcula al cambiar un parámetro. El lead time por defecto se usa solo donde el proveedor no lo tiene cargado, y la fila queda marcada como <span class="chip falt">supuesto</span>.</p>
+    </div>
+  </section>
+
+  <!-- KPIs -->
+  <section id="kpis" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"></section>
+
+  <!-- Solapas -->
+  <div class="glass mt-4 inline-flex flex-wrap rounded-2xl p-1 text-sm font-semibold">
+    <button data-tab="datos" class="tab rounded-xl px-4 py-2 text-slate-300">1 · Supuestos y datos</button>
+    <button data-tab="tabla" class="tab rounded-xl px-4 py-2 text-slate-300">2 · Análisis</button>
+    <button data-tab="prio" class="tab rounded-xl px-4 py-2 text-slate-300">3 · Priorización</button>
+    <button data-tab="riesgos" class="tab rounded-xl px-4 py-2 text-slate-300">4 · Riesgos y alertas</button>
+    <button data-tab="resumen" class="tab rounded-xl px-4 py-2 text-slate-300">5 · Resumen ejecutivo</button>
+  </div>
+
+  <!-- 1 Supuestos y calidad de datos -->
+  <section data-panel="datos" class="panel mt-3 grid gap-3 lg:grid-cols-2">
+    <div class="glass rounded-2xl p-4">
+      <h2 class="text-sm font-bold">De dónde sale cada dato</h2>
+      <table class="mt-2 w-full text-xs">
+        <thead class="text-left text-[10px] uppercase tracking-wide text-slate-400"><tr><th class="py-1">Dato</th><th>Origen</th><th>Estado</th></tr></thead>
+        <tbody id="origenes" class="divide-y divide-white/5"></tbody>
+      </table>
+    </div>
+    <div class="glass rounded-2xl p-4">
+      <h2 class="text-sm font-bold">Cómo se calcula <span class="chip bg-sky-500/20 text-sky-300">hecho calculado</span></h2>
+      <ul class="mt-2 space-y-1.5 text-xs text-slate-300">
+        <li><b>Demanda diaria (d)</b> = unidades vendidas en 12 semanas ÷ 84.</li>
+        <li><b>Desvío diario (σd)</b> = desvío de las ventas semanales ÷ √7.</li>
+        <li><b>Cobertura</b> = (stock + en tránsito) ÷ d, en días y semanas.</li>
+        <li><b>Rotación anual</b> = (d × 365) ÷ stock actual.</li>
+        <li><b>Stock de seguridad</b> = Z × σd × √lead time.</li>
+        <li><b>Punto de pedido</b> = d × lead time + stock de seguridad.</li>
+        <li><b>Cantidad sugerida</b> = d × (lead time + ciclo de revisión) + stock de seguridad − (stock + tránsito), redondeada al MOQ y al múltiplo de caja.</li>
+        <li><b>Prioridad</b>: puntaje 0–100 = riesgo de faltante 40 % + margen aportado 30 % + lead time 15 % + venta 15 %, menos castigo por capital inmovilizado.</li>
+      </ul>
+      <h2 class="mt-4 text-sm font-bold">Supuestos <span class="chip bg-amber-500/20 text-amber-300">supuesto</span></h2>
+      <ul class="mt-2 space-y-1.5 text-xs text-slate-300">
+        <li>La venta de las últimas 12 semanas representa la de las próximas (sin estacionalidad ni promociones). En verano/invierno conviene usar la misma temporada del año pasado.</li>
+        <li>Las ventas perdidas por quiebre no se ven: un artículo que estuvo en 0 parece vender menos de lo que vende.</li>
+        <li>Se analiza por artículo (sin color/talle). La curva de talles se reparte después con la venta por talle.</li>
+        <li>Costo = lista de costo de Dragon; precio = lista de venta minorista vigente.</li>
+      </ul>
+    </div>
+    <div class="glass rounded-2xl p-4 lg:col-span-2">
+      <h2 class="text-sm font-bold">Inconsistencias encontradas en los datos</h2>
+      <ul id="inconsist" class="mt-2 space-y-1.5 text-xs"></ul>
+    </div>
+  </section>
+
+  <!-- 2 Tabla -->
+  <section data-panel="tabla" class="panel mt-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <input id="q" placeholder="Buscar SKU, artículo o proveedor…" class="glass w-full rounded-xl px-3 py-2 text-sm placeholder:text-slate-500 focus:outline-none md:w-80">
+      <div id="filtroEstado" class="glass inline-flex flex-wrap rounded-xl p-0.5 text-xs font-semibold"></div>
+    </div>
+    <div class="glass mt-3 overflow-hidden rounded-2xl">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-left text-[10px] uppercase tracking-wide text-slate-400">
+            <tr class="border-b border-white/10">
+              <th class="sticky-col px-3 py-2">SKU · producto</th>
+              <th class="px-2 text-right">Stock</th>
+              <th class="px-2 text-right">Tránsito</th>
+              <th class="px-2 text-right">Venta/día</th>
+              <th class="px-2">Cobertura</th>
+              <th class="px-2 text-right">Rotación</th>
+              <th class="px-2 text-right">LT</th>
+              <th class="px-2 text-right">Stock seg.</th>
+              <th class="px-2 text-right">Punto pedido</th>
+              <th class="px-2 text-right">Cant. sugerida</th>
+              <th class="px-2 text-right">Inversión</th>
+              <th class="px-2">Prioridad</th>
+              <th class="px-2">Motivo</th>
+              <th class="px-2 pr-3">Acción recomendada</th>
+            </tr>
+          </thead>
+          <tbody id="tbody" class="divide-y divide-white/5"></tbody>
+          <tfoot id="tfoot" class="border-t border-white/10 text-xs"></tfoot>
+        </table>
+      </div>
+    </div>
+    <p class="mt-2 text-[11px] text-slate-500">La cantidad sugerida se puede corregir a mano: la inversión y el resumen se actualizan solos. Tocá una fila para ver el detalle de semanas.</p>
+  </section>
+
+  <!-- 3 Priorización -->
+  <section data-panel="prio" class="panel mt-3 grid gap-3 lg:grid-cols-3">
+    <div class="glass rounded-2xl p-4 lg:col-span-2">
+      <h2 class="text-sm font-bold">Orden de compra sugerido</h2>
+      <p class="text-[11px] text-slate-400">Ordenado por prioridad y después por puntaje. La barra muestra de qué está hecho.</p>
+      <div id="prioLista" class="mt-3 space-y-2"></div>
+    </div>
+    <div class="space-y-3">
+      <div class="glass rounded-2xl p-4">
+        <h2 class="text-sm font-bold">Por proveedor</h2>
+        <div id="porProv" class="mt-2 space-y-2 text-xs"></div>
+      </div>
+      <div class="glass rounded-2xl p-4">
+        <h2 class="text-sm font-bold">Oportunidades de compra</h2>
+        <div id="oport" class="mt-2 space-y-2 text-xs"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 Riesgos -->
+  <section data-panel="riesgos" class="panel mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <div class="glass rounded-2xl p-4"><h2 class="text-sm font-bold text-rose-300">Riesgo de quiebre</h2><div id="rQuiebre" class="mt-2 space-y-2 text-xs"></div></div>
+    <div class="glass rounded-2xl p-4"><h2 class="text-sm font-bold text-amber-300">Sobrestock / baja rotación</h2><div id="rSobre" class="mt-2 space-y-2 text-xs"></div></div>
+    <div class="glass rounded-2xl p-4"><h2 class="text-sm font-bold text-fuchsia-300">Obsoletos · liquidar</h2><div id="rObs" class="mt-2 space-y-2 text-xs"></div></div>
+    <div class="glass rounded-2xl p-4"><h2 class="text-sm font-bold text-slate-300">Riesgos del análisis</h2>
+      <ul class="mt-2 space-y-2 text-xs text-slate-300">
+        <li>• <b>Lead time faltante</b> en algunos proveedores: si el real es más largo, el punto de pedido queda corto y el quiebre llega antes.</li>
+        <li>• <b>MOQ faltante</b>: la cantidad no se redondea; el proveedor puede exigir más y subir la inversión.</li>
+        <li>• <b>Estacionalidad</b>: diciembre vende más que el promedio de 12 semanas; las cantidades pueden quedar cortas en verano y largas en abrigo.</li>
+        <li>• <b>Tránsito sin fecha</b>: se cuenta como disponible hoy; si llega tarde, la cobertura real es menor.</li>
+        <li>• <b>Capital</b>: la inversión total compite con la caja de diciembre (aguinaldos).</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 5 Resumen -->
+  <section data-panel="resumen" class="panel mt-3 grid gap-3 lg:grid-cols-3">
+    <div class="glass rounded-2xl p-4 lg:col-span-2">
+      <h2 class="text-sm font-bold">Acciones más importantes</h2>
+      <ol id="acciones" class="mt-3 space-y-2 text-sm"></ol>
+    </div>
+    <div class="glass rounded-2xl p-4">
+      <h2 class="text-sm font-bold">Inversión estimada</h2>
+      <div id="inversion" class="mt-2 space-y-2 text-xs"></div>
+      <h2 class="mt-4 text-sm font-bold">Antes de comprar, falta confirmar</h2>
+      <ul id="preguntas" class="mt-2 space-y-1.5 text-xs text-slate-300"></ul>
+    </div>
+  </section>
+</main>
+
+<!-- Detalle -->
+<div id="detalle" class="fixed inset-0 z-20 hidden items-end justify-center bg-black/60 p-4 md:items-center">
+  <div class="glass w-full max-w-lg rounded-2xl bg-slate-900/90 p-4">
+    <div class="flex items-start justify-between gap-2"><div id="detTit"></div><button id="detCerrar" class="glass rounded-lg px-2 py-1 text-xs">✕</button></div>
+    <div id="detCuerpo" class="mt-3 text-xs"></div>
+  </div>
+</div>
+
+<script>
+// ---- Datos de ejemplo ----
+// [sku, producto, proveedor, familia, stock, tránsito, ventas 12 semanas, costo, precio, lead time días|null, MOQ|null, días desde última venta, oferta|null]
+const RAW = [
+  ['REM0110','Remera básica algodón','Textil Norte','Remeras',  140,   0,[38,41,45,40,47,52,49,55,58,61,66,70], 6800, 17900, 21, 120, 0, 'Descuento 8 % desde 600 u.'],
+  ['BER0520','Bermuda de baño estampada','Playa SA','Trajes de baño', 60, 200,[4,6,9,14,18,25,31,36,42,49,55,61], 9500, 26900, 45, 300, 0, 'Precio sube 12 % desde el 15/12'],
+  ['OJO0901','Ojotas goma','Calzados Sur','Calzado',  22,   0,[10,12,15,18,21,24,27,30,34,37,40,44], 3200, 9900, null, null, 0, null],
+  ['MOC1234','Mochila urbana 20 L','Importadora Delta','Accesorios',  374,  0,[18,20,17,22,19,21,23,18,20,22,19,21], 15500, 42000, 90, 500, 0, 'Contenedor de febrero: cierre de pedido 10/12'],
+  ['ZAP0456','Zapatilla runner','Calzados Sur','Calzado',  69,  36,[14,12,15,13,16,14,15,17,14,16,15,18], 28000, 74900, null, 24, 0, null],
+  ['GOR0443','Gorra trucker','Textil Norte','Accesorios',  96,   0,[9,11,10,12,13,15,14,16,18,17,19,21], 4100, 12900, 21, 60, 0, null],
+  ['TOP0610','Top deportivo','Textil Norte','Deportivo',  0,   0,[12,13,11,14,12,0,0,0,0,0,0,0], 5900, 16900, 21, 60, 42, null],
+  ['PAN0332','Pantalón cargo','Confecciones Oeste','Pantalones',  166,   0,[11,9,10,8,9,7,8,6,7,5,6,5], 14200, 38900, 30, 100, 0, null],
+  ['BUZ0789','Buzo canguro frisa','Confecciones Oeste','Abrigo',  184,   0,[22,18,15,12,9,8,6,5,4,3,3,2], 13800, 39900, 30, 100, 2, null],
+  ['CAM0221','Campera rompeviento','Importadora Delta','Abrigo',  412,   0,[6,5,5,4,3,3,2,2,1,1,1,0], 24500, 69900, 90, 300, 9, null],
+  ['CAM0900','Campera puffer','Importadora Delta','Abrigo',  238,   0,[3,2,1,1,0,0,0,0,0,0,0,0], 31000, 89900, 90, 200, 61, null],
+  ['GUA0301','Guantes polar','Textil Norte','Abrigo',  320,  0,[0,0,0,0,0,0,0,0,0,0,0,0], 2100, 6900, 21, 120, 143, null],
+  ['SHO0777','Short running','Playa SA','Deportivo',  -8,  150,[7,9,8,11,12,13,15,16,18,19,21,22], 7400, 21900, 45, 150, 0, null],
+  ['MED0050','Medias pack x3','Calzados Sur','Accesorios',  510,   0,[40,38,42,41,39,44,40,43,41,42,45,43], 2600, 5900, null, null, 0, null],
+  ['VES0120','Vestido lino','Confecciones Oeste','Vestidos',  35,   0,[2,3,4,6,7,9,10,12,14,15,17,19], 21000, 19900, 30, 50, 0, null],
+  ['RIN0880','Riñonera nylon','Importadora Delta','Accesorios',  0,  0,[0,0,0,0,0,0,0,0,0,0,0,0], 6300, 17900, 90, 300, null, null],
+];
+
+const fmt = n => Math.round(n).toLocaleString('es-AR');
+const pesos = n => '$ ' + (Math.abs(n) >= 1e6 ? (n/1e6).toLocaleString('es-AR',{maximumFractionDigits:1}) + ' M' : fmt(n));
+const dec = (n,d=1) => n.toLocaleString('es-AR',{minimumFractionDigits:d, maximumFractionDigits:d});
+const $ = s => document.querySelector(s);
+const manual = {};   // cantidades corregidas a mano
+let filtro = 'todos', tab = 'tabla';
+
+const ESTADOS = {
+  quiebre:  ['Quiebre', 'bg-rose-500/25 text-rose-200'],
+  critico:  ['Crítico', 'bg-rose-500/20 text-rose-300'],
+  reponer:  ['Reponer', 'bg-amber-500/20 text-amber-300'],
+  ok:       ['OK', 'bg-emerald-500/15 text-emerald-300'],
+  sobre:    ['Sobrestock', 'bg-sky-500/20 text-sky-300'],
+  obsoleto: ['Obsoleto', 'bg-fuchsia-500/20 text-fuchsia-300'],
+  sindato:  ['Sin datos', 'bg-slate-500/20 text-slate-300'],
+};
+const PRIOS = { P1:['P1 · hoy','bg-rose-500 text-white'], P2:['P2 · esta semana','bg-amber-500 text-slate-900'], P3:['P3 · planificar','bg-sky-500/80 text-white'], NO:['No comprar','bg-white/10 text-slate-300'], LIQ:['Liquidar','bg-fuchsia-500/80 text-white'] };
+
+function params(){ return { z:+$('#pServ').value, rev:+$('#pRev').value||14, sobre:+$('#pSobre').value||120, obs:+$('#pObs').value||90, ltDef:+$('#pLtDef').value||30 }; }
+
+function calcular(){
+  const p = params();
+  const filas = RAW.map(([sku,prod,prov,fam,stock,trans,sem,costo,precio,lt,moq,ultVenta,oferta]) => {
+    const total = sem.reduce((a,b)=>a+b,0);
+    const d = total/84;
+    const media = total/12;
+    const sdSem = Math.sqrt(sem.reduce((a,b)=>a+(b-media)**2,0)/11);
+    const sdD = sdSem/Math.sqrt(7);
+    const ltUsado = lt ?? p.ltDef;
+    const disp = Math.max(stock,0) + trans;
+    const cob = d>0 ? disp/d : Infinity;
+    const rot = stock>0 ? d*365/stock : null;
+    const ss = p.z*sdD*Math.sqrt(ltUsado);
+    const rop = d*ltUsado + ss;
+    // tendencia: últimas 4 vs primeras 4 semanas
+    const ini = sem.slice(0,4).reduce((a,b)=>a+b,0), fin = sem.slice(-4).reduce((a,b)=>a+b,0);
+    const tend = ini>0 ? (fin-ini)/ini : (fin>0?1:0);
+    let q = Math.max(0, d*(ltUsado+p.rev) + ss - disp);
+    let redondeo = '';
+    if (q>0 && moq){ const r = Math.max(moq, Math.ceil(q/12)*12); if (r!==Math.ceil(q)) redondeo = moq>q ? `subió al MOQ (${moq})` : 'redondeado a caja de 12'; q = r; }
+    else q = Math.ceil(q);
+    const margen = precio>0 ? (precio/1.21 - costo)/(precio/1.21) : null; // precio con IVA
+    const flags = [];
+    if (stock<0) flags.push(['Stock negativo ('+stock+')','Se tomó como 0. Revisar ajustes o ventas sin stock en Dragon.']);
+    if (margen!==null && margen<0) flags.push(['Costo mayor al precio','El costo ('+pesos(costo)+') supera al precio neto ('+pesos(precio/1.21)+'). Lista de costo o de precio desactualizada.']);
+    if (lt==null) flags.push(['Lead time faltante','Se usó '+p.ltDef+' días por defecto (supuesto).']);
+    if (moq==null) flags.push(['MOQ faltante','La cantidad no se redondea a mínimo de compra.']);
+    if (ultVenta==null) flags.push(['Sin ventas registradas','Artículo sin ninguna venta: ¿alta nueva o código mal cargado?']);
+    if (stock===0 && trans===0 && d>0 && sem.slice(-1)[0]===0) flags.push(['Venta cortada por quiebre','La venta cayó a 0 cuando se quedó sin stock: la demanda real es mayor a la calculada.']);
+
+    let estado;
+    if (ultVenta==null || (total===0 && stock<=0)) estado='sindato';
+    else if (ultVenta>p.obs || (total===0 && stock>0)) estado='obsoleto';
+    else if (Math.max(stock,0)===0 && trans===0) estado='quiebre';
+    else if (cob < ltUsado) estado='critico';
+    else if (disp <= rop) estado='reponer';
+    else if (cob > p.sobre) estado='sobre';
+    else estado='ok';
+    // venta cortada: estimar demanda con las semanas con stock
+    let dEst = d;
+    if (estado==='quiebre' && sem.some(x=>x===0)){ const conV = sem.filter(x=>x>0); dEst = conV.reduce((a,b)=>a+b,0)/conV.length/7; q = Math.ceil(Math.max(moq||0, dEst*(ltUsado+p.rev) + ss)); if(moq) q = Math.max(moq, Math.ceil(q/12)*12); }
+
+    const datoRoto = margen!==null && margen<0;
+    const qFinal = manual[sku] ?? ((estado==='sobre'||estado==='obsoleto'||estado==='sindato'||datoRoto) ? 0 : q);
+    const inv = qFinal*costo;
+    const capInmov = Math.max(stock,0)*costo;
+    // puntaje
+    const riesgo = estado==='quiebre'?1 : estado==='critico'?0.85 : estado==='reponer'?0.55 : 0;
+    return { sku,prod,prov,fam,stock,trans,sem,costo,precio,lt,ltUsado,moq,ultVenta,oferta,total,d,dEst,sdD,cob,rot,ss,rop,q,qFinal,inv,margen,flags,estado,tend,capInmov,riesgo,redondeo,disp,datoRoto };
+  });
+  // ABC por margen aportado
+  const aport = filas.map(f => Math.max(0,(f.precio/1.21-f.costo))*f.d*30);
+  const maxA = Math.max(...aport), maxD = Math.max(...filas.map(f=>f.d)), maxLt = Math.max(...filas.map(f=>f.ltUsado));
+  const ordenA = [...aport].sort((a,b)=>b-a); const totA = ordenA.reduce((a,b)=>a+b,0);
+  filas.forEach((f,i)=>{
+    f.margenMes = aport[i];
+    let acum=0; for(const a of ordenA){ acum+=a; if(a<=aport[i]) break; }
+    f.abc = acum/totA<=0.7?'A':acum/totA<=0.9?'B':'C';
+    const cMarg = aport[i]/maxA, cLt = f.ltUsado/maxLt, cVta = f.d/maxD;
+    const castigo = f.estado==='sobre'||f.estado==='obsoleto' ? 30 : 0;
+    f.partes = { riesgo: 40*f.riesgo, margen: 30*cMarg, lt: 15*cLt*(f.riesgo>0?1:0.3), venta: 15*cVta };
+    f.score = Math.max(0, Math.round(f.partes.riesgo+f.partes.margen+f.partes.lt+f.partes.venta - castigo));
+    if (f.estado==='obsoleto') f.prio='LIQ';
+    else if (f.estado==='sobre' || f.estado==='sindato' || f.qFinal===0) f.prio = f.estado==='sobre' && f.cob>2*params().sobre ? 'LIQ' : 'NO';
+    else if (f.score>=60 || f.estado==='quiebre' || f.estado==='critico') f.prio='P1';
+    else if (f.score>=40) f.prio='P2';
+    else f.prio='P3';
+    f.motivo = motivo(f); f.accion = accion(f);
+  });
+  return filas;
+}
+
+const RANGO = { P1:0, P2:1, P3:2, NO:3, LIQ:4 };
+const porPrio = (a,b) => RANGO[a.prio]-RANGO[b.prio] || b.score-a.score;
+function cobTxt(f){ return f.cob===Infinity ? '∞' : `${fmt(f.cob)} d · ${dec(f.cob/7)} sem`; }
+function motivo(f){
+  if (f.datoRoto) return `Necesitaría ${fmt(f.q)} u. (${f.estado==='critico'?'crítico':'en punto de pedido'}), pero el costo figura mayor al precio: no se puede medir el margen.`;
+  const t = f.estado==='quiebre' ? '' : f.tend>0.25?` Venta en subida (+${fmt(f.tend*100)} % últimas 4 sem).`: f.tend<-0.25?` Venta en baja (${fmt(f.tend*100)} %).`:'';
+  switch(f.estado){
+    case 'quiebre': return `Sin stock ni tránsito. Vendía ${dec(f.dEst)} u./día antes del quiebre: hoy se pierden ventas.`+t;
+    case 'critico': return `Cubre ${fmt(f.cob)} días y el proveedor tarda ${f.ltUsado}: el faltante llega antes que la mercadería.`+t;
+    case 'reponer': return `Stock + tránsito (${fmt(f.disp)}) por debajo del punto de pedido (${fmt(f.rop)}).`+t;
+    case 'ok': return `Cobertura de ${fmt(f.cob)} días, arriba del punto de pedido.`+t;
+    case 'sobre': return `${fmt(f.cob)} días de cobertura con rotación ${f.rot?dec(f.rot):'—'}x/año. ${pesos(f.capInmov)} inmovilizados.`+t;
+    case 'obsoleto': return f.total===0 ? `Sin ventas en 12 semanas y ${f.ultVenta} días desde la última. ${pesos(f.capInmov)} inmovilizados.` : `Última venta hace ${f.ultVenta} días. ${pesos(f.capInmov)} inmovilizados.`;
+    case 'sindato': return 'No hay ventas ni stock para calcular: revisar el alta del artículo.';
+  }
+}
+function accion(f){
+  if (f.datoRoto && !manual[f.sku]) return `Corregir costo/precio en Dragon antes de comprar (${fmt(f.q)} u. pendientes).`;
+  if (f.estado==='quiebre') return `Comprar ${fmt(f.qFinal)} u. hoy; pedir entrega parcial urgente.`;
+  if (f.estado==='critico') return `Comprar ${fmt(f.qFinal)} u.` + (f.trans? ' y apurar el tránsito.' : '; evaluar transferir de locales con sobrante.');
+  if (f.estado==='reponer') return `Emitir OC por ${fmt(f.qFinal)} u. esta semana.`;
+  if (f.estado==='ok') return f.oferta ? 'No hace falta, pero ver oportunidad del proveedor.' : 'No comprar. Revisar en el próximo ciclo.';
+  if (f.estado==='sobre') return f.cob>2*params().sobre ? 'Frenar compras y armar promo / transferir a locales que venden.' : 'Frenar compras hasta bajar a 120 días.';
+  if (f.estado==='obsoleto') return 'Liquidar (outlet / 2x1) o devolver al proveedor.';
+  return 'Revisar el artículo en Dragon antes de decidir.';
+}
+
+// ---- Render ----
+function render(){
+  const filas = calcular();
+  renderKpis(filas); renderTabla(filas); renderDatos(filas); renderPrio(filas); renderRiesgos(filas); renderResumen(filas);
+  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('tab-on', b.dataset.tab===tab));
+  document.querySelectorAll('.panel').forEach(s=>s.classList.toggle('hidden', s.dataset.panel!==tab));
+}
+
+function renderKpis(filas){
+  const inv = filas.reduce((a,f)=>a+f.inv,0);
+  const stockVal = filas.reduce((a,f)=>a+f.capInmov,0);
+  const sobreVal = filas.filter(f=>f.estado==='sobre'||f.estado==='obsoleto').reduce((a,f)=>a+f.capInmov,0);
+  const riesgo = filas.filter(f=>f.estado==='quiebre'||f.estado==='critico');
+  const ventaRiesgo = riesgo.reduce((a,f)=>a+f.dEst*30*f.precio,0);
+  const dTot = filas.reduce((a,f)=>a+f.d*f.costo,0);
+  const k = [
+    ['Stock valorizado (costo)', pesos(stockVal), `${filas.length} artículos`, 'text-slate-100'],
+    ['Cobertura promedio', `${fmt(stockVal/dTot)} días`, 'ponderada por costo', 'text-sky-300'],
+    ['En riesgo de quiebre', riesgo.length, `${pesos(ventaRiesgo)} de venta/mes en juego`, 'text-rose-300'],
+    ['Sobrestock + obsoleto', pesos(sobreVal), `${fmt(sobreVal/stockVal*100)} % del stock`, 'text-amber-300'],
+    ['Inversión sugerida', pesos(inv), `${filas.filter(f=>f.qFinal>0).length} artículos a comprar`, 'text-violet-300'],
+    ['Datos faltantes', filas.reduce((a,f)=>a+f.flags.length,0), 'alertas de calidad', 'text-slate-300'],
+  ];
+  $('#kpis').innerHTML = k.map(([t,v,s,c])=>`<div class="glass rounded-2xl p-3"><p class="text-[11px] text-slate-400">${t}</p><p class="mt-1 text-xl font-bold ${c}">${v}</p><p class="text-[11px] text-slate-500">${s}</p></div>`).join('');
+}
+
+function renderTabla(filas){
+  const cuenta = {}; filas.forEach(f=>cuenta[f.estado]=(cuenta[f.estado]||0)+1);
+  $('#filtroEstado').innerHTML = [['todos','Todos',filas.length], ...Object.entries(ESTADOS).filter(([k])=>cuenta[k]).map(([k,[n]])=>[k,n,cuenta[k]])]
+    .map(([k,n,c])=>`<button data-f="${k}" class="rounded-lg px-3 py-1.5 ${filtro===k?'tab-on':'text-slate-300'}">${n} <span class="text-slate-500">${c}</span></button>`).join('');
+  const q = $('#q').value.toLowerCase();
+  const vis = filas.filter(f => (filtro==='todos'||f.estado===filtro) && (!q || (f.sku+f.prod+f.prov).toLowerCase().includes(q)))
+    .sort(porPrio);
+  $('#tbody').innerHTML = vis.map(f=>{
+    const [en,ec] = ESTADOS[f.estado]; const [pn,pc] = PRIOS[f.prio];
+    const ancho = f.cob===Infinity?100:Math.min(100, f.cob/params().sobre*100);
+    const col = {quiebre:'#f43f5e',critico:'#f43f5e',reponer:'#f59e0b',ok:'#10b981',sobre:'#0ea5e9',obsoleto:'#d946ef',sindato:'#64748b'}[f.estado];
+    const lt = f.lt==null ? `<span class="chip falt" title="Faltante: se usó el valor por defecto">${f.ltUsado} d supuesto</span>` : `${f.lt} d`;
+    const moq = f.moq==null ? '<span class="chip falt">MOQ faltante</span>' : `<span class="text-[10px] text-slate-500">MOQ ${f.moq}</span>`;
+    return `<tr class="cursor-pointer hover:bg-white/5" data-sku="${f.sku}">
+      <td class="sticky-col px-3 py-2"><div class="flex items-center gap-2"><span class="chip ${ec}">${en}</span><span class="font-mono text-xs text-slate-400">${f.sku}</span>${f.flags.length?`<span class="chip bg-amber-500/20 text-amber-300" title="${f.flags.map(x=>x[0]).join(' · ')}">⚠ ${f.flags.length}</span>`:''}</div><div class="font-semibold">${f.prod}</div><div class="text-[11px] text-slate-500">${f.prov} · ${f.fam} · ABC ${f.abc}</div></td>
+      <td class="px-2 text-right ${f.stock<0?'text-rose-400 font-bold':''}">${fmt(f.stock)}</td>
+      <td class="px-2 text-right text-slate-400">${f.trans?fmt(f.trans):'—'}</td>
+      <td class="px-2 text-right">${dec(f.d)}</td>
+      <td class="px-2"><div class="text-xs">${cobTxt(f)}</div><div class="bar mt-1 w-28"><i style="width:${ancho}%;background:${col}"></i></div></td>
+      <td class="px-2 text-right">${f.rot==null?'—':dec(f.rot)+'x'}</td>
+      <td class="px-2 text-right text-xs">${lt}</td>
+      <td class="px-2 text-right">${fmt(f.ss)}</td>
+      <td class="px-2 text-right">${fmt(f.rop)}</td>
+      <td class="px-2 text-right"><input class="qty" type="number" min="0" data-q="${f.sku}" value="${f.qFinal}"><div>${moq}</div>${f.redondeo?`<div class="text-[10px] text-slate-500">${f.redondeo}</div>`:''}</td>
+      <td class="px-2 text-right">${f.inv?pesos(f.inv):'—'}</td>
+      <td class="px-2"><span class="chip ${pc}">${pn}</span><div class="mt-1 text-[10px] text-slate-500">puntaje ${f.score}</div></td>
+      <td class="motivo px-2 py-2 text-xs text-slate-300">${f.motivo}</td>
+      <td class="motivo px-2 pr-3 text-xs font-semibold">${f.accion}</td>
+    </tr>`;}).join('');
+  const inv = vis.reduce((a,f)=>a+f.inv,0), u = vis.reduce((a,f)=>a+f.qFinal,0);
+  $('#tfoot').innerHTML = `<tr><td class="sticky-col px-3 py-2 font-bold">Total (${vis.length})</td><td class="px-2 text-right">${fmt(vis.reduce((a,f)=>a+Math.max(f.stock,0),0))}</td><td class="px-2 text-right">${fmt(vis.reduce((a,f)=>a+f.trans,0))}</td><td colspan="6"></td><td class="px-2 text-right font-bold">${fmt(u)} u.</td><td class="px-2 text-right font-bold text-violet-300">${pesos(inv)}</td><td colspan="3"></td></tr>`;
+}
+
+function renderDatos(filas){
+  const nLt = filas.filter(f=>f.lt==null).length, nMoq = filas.filter(f=>f.moq==null).length;
+  const og = [
+    ['Stock por artículo', 'Dragon · COMB (todas las bases)', 'ok'],
+    ['Mercadería en tránsito', 'Dragon · COMB.ENTRANSITO', 'ok'],
+    ['Ventas semanales', 'Puente SQL · venta por día cerrado', 'ok'],
+    ['Costo', 'Lista de costo (Stock valorizado)', 'ok'],
+    ['Precio de venta', 'Lista minorista vigente', 'ok'],
+    ['Lead time por proveedor', 'No existe en Dragon: cargar en el hub', `faltante en ${nLt}`],
+    ['MOQ / múltiplo de caja', 'No existe en Dragon: cargar en el hub', `faltante en ${nMoq}`],
+    ['Fecha esperada del tránsito', 'OC de Dragon (no siempre cargada)', 'faltante'],
+    ['Ofertas / listas de proveedores', 'Carga manual del comprador', 'parcial'],
+    ['Estacionalidad (año anterior)', 'Memoria IA · venta histórica', 'no usada aún'],
+  ];
+  $('#origenes').innerHTML = og.map(([d,o,e])=>`<tr><td class="py-1.5 font-semibold">${d}</td><td class="text-slate-400">${o}</td><td>${e==='ok'?'<span class="chip bg-emerald-500/15 text-emerald-300">ok</span>':`<span class="chip falt">${e}</span>`}</td></tr>`).join('');
+  const inc = filas.flatMap(f=>f.flags.filter(x=>!/faltante/i.test(x[0])).map(x=>({f,x})));
+  $('#inconsist').innerHTML = inc.map(({f,x})=>`<li class="flex gap-2"><span class="chip bg-amber-500/20 text-amber-300">⚠ ${x[0]}</span><span><b class="font-mono">${f.sku}</b> ${f.prod}: ${x[1]}</span></li>`).join('')
+    + `<li class="flex gap-2"><span class="chip falt">faltante</span><span>Lead time en ${nLt} artículos y MOQ en ${nMoq}: el punto de pedido y la cantidad de esos artículos son <b>supuestos</b>, no cálculos firmes.</span></li>`;
+}
+
+function barraPartes(f){
+  const c = {riesgo:'#f43f5e', margen:'#10b981', lt:'#8b5cf6', venta:'#0ea5e9'};
+  return `<div class="flex h-2 w-full overflow-hidden rounded-full bg-white/5">${Object.entries(f.partes).map(([k,v])=>`<i title="${k} ${fmt(v)}" style="width:${v}%;background:${c[k]}"></i>`).join('')}</div>`;
+}
+function renderPrio(filas){
+  const comprar = filas.filter(f=>f.qFinal>0).sort(porPrio);
+  let acum = 0;
+  $('#prioLista').innerHTML = `<div class="flex flex-wrap gap-3 text-[10px] text-slate-400"><span><i class="inline-block h-2 w-2 rounded-full bg-rose-500"></i> riesgo de faltante</span><span><i class="inline-block h-2 w-2 rounded-full bg-emerald-500"></i> margen aportado</span><span><i class="inline-block h-2 w-2 rounded-full bg-violet-500"></i> lead time</span><span><i class="inline-block h-2 w-2 rounded-full bg-sky-500"></i> venta</span></div>` +
+    comprar.map((f,i)=>{ acum+=f.inv; const [pn,pc]=PRIOS[f.prio]; return `<div class="rounded-xl bg-white/5 p-3">
+      <div class="flex flex-wrap items-center gap-2"><span class="text-lg font-bold text-slate-500">${i+1}</span><span class="chip ${pc}">${pn}</span><b>${f.prod}</b><span class="font-mono text-[11px] text-slate-500">${f.sku}</span><span class="ml-auto text-xs">${fmt(f.qFinal)} u. · <b>${pesos(f.inv)}</b> <span class="text-slate-500">(acum. ${pesos(acum)})</span></span></div>
+      <div class="mt-2 flex items-center gap-2">${barraPartes(f)}<span class="w-10 text-right text-xs font-bold">${f.score}</span></div>
+      <p class="mt-1 text-[11px] text-slate-400">${f.motivo}</p></div>`;}).join('');
+  const prov = {}; comprar.forEach(f=>{ (prov[f.prov] ??= {u:0,inv:0,n:0,lt:f.ltUsado,falt:f.lt==null}); prov[f.prov].u+=f.qFinal; prov[f.prov].inv+=f.inv; prov[f.prov].n++; });
+  $('#porProv').innerHTML = Object.entries(prov).sort((a,b)=>b[1].inv-a[1].inv).map(([p,v])=>`<div class="flex items-center justify-between rounded-lg bg-white/5 px-3 py-2"><div><b>${p}</b><div class="text-[11px] text-slate-500">${v.n} art. · ${fmt(v.u)} u. · LT ${v.lt} d${v.falt?' <span class="chip falt">supuesto</span>':''}</div></div><b>${pesos(v.inv)}</b></div>`).join('');
+  const op = filas.filter(f=>f.oferta).map(f=>{
+    let extra='';
+    if (/Descuento 8 %.*600/.test(f.oferta)){ const ahorro = 600*f.costo*0.08, invExtra = (600-f.qFinal)*f.costo*0.92 - 0; extra = `Comprar 600 en vez de ${f.qFinal} ahorra ${pesos(ahorro)} pero suma ${fmt(600-f.qFinal)} u. (≈ ${fmt((600-f.qFinal)/f.d)} días más de cobertura). Conviene solo si la venta sigue subiendo.`; }
+    else if (/sube 12 %/.test(f.oferta)) extra = `Adelantar la OC antes del 15/12 evita ${pesos(f.qFinal*f.costo*0.12)} de aumento sobre la cantidad sugerida.`;
+    else if (/Contenedor/.test(f.oferta)) extra = `Lead time de ${f.ltUsado} días: si no entra en este contenedor el próximo llega en mayo. Hoy cubre ${fmt(f.cob)} días → ${f.cob>f.ltUsado+60?'se puede saltear':'conviene sumarse'}.`;
+    return `<div class="rounded-lg bg-white/5 p-3"><b>${f.prod}</b> <span class="text-slate-500">${f.prov}</span><p class="mt-1 text-emerald-300">${f.oferta}</p><p class="mt-1 text-slate-400">${extra}</p></div>`;
+  });
+  $('#oport').innerHTML = op.join('') || '<p class="text-slate-500">Sin ofertas cargadas.</p>';
+}
+
+function item(f, txt){ return `<div class="rounded-lg bg-white/5 p-2"><b>${f.prod}</b> <span class="font-mono text-[10px] text-slate-500">${f.sku}</span><p class="text-slate-400">${txt}</p></div>`; }
+function renderRiesgos(filas){
+  $('#rQuiebre').innerHTML = filas.filter(f=>['quiebre','critico'].includes(f.estado)).sort((a,b)=>a.cob-b.cob).map(f=>item(f, f.estado==='quiebre'?'Ya está en 0.':`Se queda sin stock en ~${fmt(f.cob)} días; reposición en ${f.ltUsado}. Faltan ~${fmt((f.ltUsado-f.cob)*f.d)} u. en el medio.`)).join('') || '<p class="text-slate-500">Nada.</p>';
+  $('#rSobre').innerHTML = filas.filter(f=>f.estado==='sobre').map(f=>item(f, `${cobTxt(f)} · ${pesos(f.capInmov)} parados.`)).join('') || '<p class="text-slate-500">Nada.</p>';
+  $('#rObs').innerHTML = filas.filter(f=>f.estado==='obsoleto').map(f=>item(f, `${f.ultVenta} días sin vender · ${fmt(f.stock)} u. · ${pesos(f.capInmov)}.`)).join('') || '<p class="text-slate-500">Nada.</p>';
+}
+
+function renderResumen(filas){
+  const comprar = filas.filter(f=>f.qFinal>0).sort(porPrio);
+  const p1 = comprar.filter(f=>f.prio==='P1'), p2 = comprar.filter(f=>f.prio==='P2'), p3 = comprar.filter(f=>f.prio==='P3');
+  const sum = a => a.reduce((x,f)=>x+f.inv,0);
+  const liq = filas.filter(f=>f.prio==='LIQ'), sobre = filas.filter(f=>f.estado==='sobre' && f.prio!=='LIQ');
+  const inc = filas.filter(f=>f.flags.some(x=>/negativo|Costo mayor/.test(x[0])));
+  const acc = [];
+  p1.forEach(f=>acc.push(['rose', `Comprar ${fmt(f.qFinal)} u. de ${f.prod} (${pesos(f.inv)})`, f.motivo]));
+  if (p2.length) acc.push(['amber', `Emitir esta semana las OC de ${p2.map(f=>f.prod).join(', ')} (${pesos(sum(p2))})`, 'Están en el punto de pedido o cerca.']);
+  const bermuda = filas.find(f=>f.sku==='BER0520'); if (bermuda?.qFinal>0) acc.push(['violet', 'Adelantar la OC de Playa SA antes del 15/12', `Evita el aumento del 12 % (≈ ${pesos(bermuda.qFinal*bermuda.costo*.12)}).`]);
+  if (liq.length) acc.push(['fuchsia', `Liquidar ${liq.map(f=>f.prod).join(', ')}`, `Libera hasta ${pesos(sum(liq.map(f=>({inv:f.capInmov}))))} a costo.`]);
+  if (sobre.length) acc.push(['sky', `Frenar compras de ${sobre.map(f=>f.prod).join(', ')}`, 'Más de 120 días de cobertura: transferir a locales que venden antes de comprar.']);
+  if (inc.length) acc.push(['slate', `Corregir datos de ${inc.map(f=>f.sku).join(', ')}`, 'Stock negativo / costo mayor al precio: el cálculo de esos artículos no es confiable.']);
+  acc.push(['slate', 'Cargar lead time y MOQ de Calzados Sur', 'Es el proveedor con más artículos calculados con supuestos.']);
+  $('#acciones').innerHTML = acc.slice(0,10).map(([c,t,s],i)=>`<li class="flex gap-3 rounded-xl bg-white/5 p-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-${c}-500/25 text-xs font-bold text-${c}-200">${i+1}</span><div><b>${t}</b><p class="text-xs text-slate-400">${s}</p></div></li>`).join('');
+  const tot = sum(comprar);
+  const sup = sum(comprar.filter(f=>f.lt==null||f.moq==null));
+  $('#inversion').innerHTML = [['P1 · hoy',sum(p1),'rose'],['P2 · esta semana',sum(p2),'amber'],['P3 · planificar',sum(p3),'sky']].map(([t,v,c])=>`<div class="flex items-center justify-between rounded-lg bg-white/5 px-3 py-2"><span class="text-${c}-300">${t}</span><b>${pesos(v)}</b></div>`).join('')
+    + `<div class="flex items-center justify-between rounded-lg bg-violet-500/20 px-3 py-2 text-sm"><b>Total</b><b>${pesos(tot)}</b></div>`
+    + `<p class="text-[11px] text-slate-500">A costo, sin IVA. ${pesos(sup)} (${fmt(sup/tot*100)} %) depende de lead time o MOQ supuestos.</p>`;
+  $('#preguntas').innerHTML = [
+    '¿Lead time y MOQ reales de Calzados Sur (ojotas, zapatillas, medias)?',
+    '¿Qué costo vale para el Vestido lino? Hoy figura más caro que el precio.',
+    '¿Por qué el Short running tiene stock negativo (−8)?',
+    '¿Fecha de llegada de los tránsitos (Bermuda 200 u., Short 150 u., Zapatilla 36 u.)?',
+    '¿Hay presupuesto de compra para diciembre? Define si se compra P3 ahora.',
+  ].map(t=>`<li>• ${t}</li>`).join('');
+}
+
+function abrirDetalle(sku){
+  const f = calcular().find(x=>x.sku===sku); if(!f) return;
+  const max = Math.max(...f.sem,1);
+  $('#detTit').innerHTML = `<p class="font-mono text-[11px] text-slate-400">${f.sku} · ${f.prov}</p><p class="text-base font-bold">${f.prod}</p>`;
+  $('#detCuerpo').innerHTML = `<p class="text-slate-400">Ventas por semana (12 semanas)</p>
+    <div class="mt-2 flex h-28 items-end gap-1">${f.sem.map((v,i)=>`<div class="flex flex-1 flex-col items-center gap-1"><span class="text-[9px] text-slate-400">${v}</span><i class="block w-full rounded-t bg-sky-400/70" style="height:${v/max*80}px"></i><span class="text-[9px] text-slate-500">S${i+1}</span></div>`).join('')}</div>
+    <div class="mt-3 grid grid-cols-2 gap-2">
+      ${[['Demanda diaria',dec(f.d)+' u.'],['Desvío diario',dec(f.sdD)+' u.'],['Lead time',f.ltUsado+' d'+(f.lt==null?' (supuesto)':'')],['Stock de seguridad',fmt(f.ss)+' u.'],['Punto de pedido',fmt(f.rop)+' u.'],['Margen bruto',f.margen==null?'—':fmt(f.margen*100)+' %'],['Margen aportado/mes',pesos(f.margenMes)],['Capital inmovilizado',pesos(f.capInmov)]].map(([a,b])=>`<div class="rounded-lg bg-white/5 p-2"><p class="text-[10px] text-slate-400">${a}</p><p class="font-bold">${b}</p></div>`).join('')}
+    </div>
+    ${f.flags.length?`<div class="mt-3 space-y-1">${f.flags.map(x=>`<p><span class="chip bg-amber-500/20 text-amber-300">⚠ ${x[0]}</span> <span class="text-slate-400">${x[1]}</span></p>`).join('')}</div>`:''}`;
+  $('#detalle').classList.replace('hidden','flex');
+}
+
+// ---- Eventos ----
+document.addEventListener('click', e=>{
+  const t = e.target.closest('.tab'); if (t){ tab=t.dataset.tab; render(); return; }
+  const fb = e.target.closest('[data-f]'); if (fb){ filtro=fb.dataset.f; render(); return; }
+  if (e.target.closest('#detCerrar') || e.target.id==='detalle'){ $('#detalle').classList.replace('flex','hidden'); return; }
+  if (e.target.closest('#btnOc')){ const n = new Set(calcular().filter(f=>f.qFinal>0).map(f=>f.prov)).size; alert(`Maqueta: se armarían ${n} borradores de OC (uno por proveedor) en Órdenes de compra, para revisar y autorizar.`); return; }
+  const tr = e.target.closest('tr[data-sku]'); if (tr && !e.target.closest('input')) abrirDetalle(tr.dataset.sku);
+});
+document.addEventListener('change', e=>{
+  if (e.target.dataset.q){ manual[e.target.dataset.q] = Math.max(0, +e.target.value||0); render(); }
+  else if (e.target.closest('section') && e.target.matches('select,input[type=number]')) render();
+});
+$('#q').addEventListener('input', render);
+render();
+</script>
+</body>
+</html>
