@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maqueta · Flexxus: saldo de proveedores + IVA</title>
+<style>
+  :root { --bg:#08080c; --panel:#0c0c11; --s2:#16161e; --line:#26262f; --ink:#ececf1; --sub:#9a9aa8; --lime:#a3e635; --red:#f87171; --amber:#fbbf24; --sky:#38bdf8; --violet:#a78bfa; --teal:#2dd4bf; --orange:#fb923c; --rose:#fb7185; --indigo:#818cf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; padding:24px 16px; }
+  .wrap { max-width:1180px; margin:0 auto; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .nota { color:var(--sub); font-size:12.5px; margin:0 0 16px; }
+  .solapas { display:flex; flex-wrap:wrap; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:4px; margin-bottom:16px; }
+  .solapa { padding:7px 12px; border-radius:12px; font-size:13px; color:var(--sub); cursor:pointer; border:0; background:none; }
+  .solapa.on { background:var(--s2); color:var(--ink); }
+  .solapa.nueva::after { content:'nuevo'; margin-left:6px; font-size:10px; padding:1px 6px; border-radius:99px; background:rgba(163,230,53,.15); color:var(--lime); }
+  .vista { display:none; } .vista.on { display:block; }
+  .tarjetas { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+  @media (max-width:820px){ .tarjetas{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .tj { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:12px 14px; }
+  .tj .t { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--sub); font-weight:700; }
+  .tj .v { font-size:22px; font-weight:700; margin:2px 0; }
+  .tj .p { font-size:12px; color:var(--sub); }
+  .tj .p b { color:var(--ink); font-weight:600; }
+  .barra { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; font-size:12.5px; color:var(--sub); }
+  .barra input[type=text] { height:34px; border-radius:12px; border:1px solid var(--line); background:var(--s2); color:var(--ink); padding:0 12px; width:240px; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .seg button { background:none; border:0; color:var(--sub); padding:6px 10px; font-size:12px; cursor:pointer; }
+  .seg button.on { background:var(--s2); color:var(--ink); }
+  .btn { height:34px; padding:0 12px; border-radius:12px; border:1px solid var(--line); background:var(--s2); color:var(--ink); font-size:12.5px; }
+  .caja { background:var(--panel); border:1px solid var(--line); border-radius:18px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; min-width:980px; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:var(--sub); font-weight:600; padding:9px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th.r, td.r { text-align:right; }
+  td { padding:8px 10px; border-bottom:1px solid #1a1a22; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  td small { display:block; color:var(--sub); font-size:11px; }
+  .iva { color:var(--sub); }
+  th.civa, td.civa { background:rgba(167,139,250,.06); }
+  th.siva, td.siva { background:rgba(45,212,191,.05); }
+  .neg { color:var(--lime); }
+  .venc { color:var(--orange); }
+  tr.tot td { font-weight:700; border-top:1px solid var(--line); background:var(--s2); }
+  .det td { background:#0a0a0f; font-size:12px; }
+  .pregunta { margin-top:16px; border:1px solid rgba(251,191,36,.4); background:rgba(251,191,36,.06); border-radius:16px; padding:12px 16px; font-size:13px; }
+  .pregunta b { color:var(--amber); }
+  .pregunta li { margin:4px 0; }
+  .leyenda { display:flex; gap:14px; font-size:12px; color:var(--sub); margin:8px 2px 0; flex-wrap:wrap; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Administración › Flexxus</h1>
+  <p class="nota">Maqueta con números reales de Flexxus al 28/11/2026 (los primeros proveedores). Nueva solapa <b>Saldos de proveedores</b> y en Ventas / Saldos de clientes / Saldos de proveedores las columnas <b>Sin IVA · IVA · Con IVA</b>.</p>
+
+  <div class="solapas">
+    <button class="solapa" data-v="ventas">Ventas</button>
+    <button class="solapa" data-v="clientes">Saldos de clientes</button>
+    <button class="solapa nueva on" data-v="prov">Saldos de proveedores</button>
+    <button class="solapa" disabled>Asientos</button>
+    <button class="solapa" disabled>Sumas y saldos</button>
+    <button class="solapa" disabled>Centros de costo</button>
+  </div>
+
+  <!-- ============ PROVEEDORES ============ -->
+  <section class="vista on" id="prov">
+    <div class="tarjetas">
+      <div class="tj"><div class="t" style="color:var(--violet)">Deuda a pagar</div><div class="v">$ 327,3 M</div><div class="p">sin IVA <b>$ 88,6 M</b> · 53 proveedores</div></div>
+      <div class="tj"><div class="t" style="color:var(--lime)">Saldo a favor (anticipos / NC)</div><div class="v">$ 961,9 M</div><div class="p">sin IVA <b>$ 1.025,7 M</b> · 55 proveedores</div></div>
+      <div class="tj"><div class="t" style="color:var(--orange)">Vencido a pagar</div><div class="v">$ 77,5 M</div><div class="p">con IVA · neto de NC y pagos a cuenta</div></div>
+      <div class="tj"><div class="t" style="color:var(--rose)">Devoluciones sin NC</div><div class="v">$ 958,9 M</div><div class="p">remitos RDC de 219 proveedores · <b>no suman</b></div></div>
+    </div>
+
+    <div class="barra">
+      <input type="text" placeholder="Buscar proveedor o CUIT…">
+      <span>Mostrar</span>
+      <div class="seg"><button class="on">Les debemos</button><button>A favor</button><button>Todos</button></div>
+      <span>Tramos</span>
+      <div class="seg" id="tramosIva"><button class="on" data-m="c">con IVA</button><button data-m="s">sin IVA</button></div>
+      <label><input type="checkbox"> Solo vencido</label>
+      <span style="flex:1"></span>
+      <button class="btn">Excel</button><button class="btn">Actualizar</button>
+    </div>
+
+    <div class="caja">
+      <table>
+        <thead><tr>
+          <th>Proveedor</th>
+          <th class="r siva">Saldo sin IVA</th><th class="r">IVA</th><th class="r civa">Saldo con IVA</th>
+          <th>Vencimiento</th>
+          <th class="r tr">A vencer</th><th class="r tr">1–30 d</th><th class="r tr">31–60 d</th><th class="r tr">61–90 d</th><th class="r tr">+90 d</th>
+          <th class="r">Devol. sin NC</th>
+        </tr></thead>
+        <tbody id="tbProv"></tbody>
+      </table>
+    </div>
+    <div class="leyenda">
+      <span><span class="sw" style="background:rgba(45,212,191,.5)"></span>Sin IVA = saldo × neto / total de cada comprobante</span>
+      <span><span class="sw" style="background:rgba(167,139,250,.5)"></span>Con IVA = lo que hay que pagar</span>
+      <span>Al tocar un proveedor se despliegan sus comprobantes, cada uno con sin IVA / IVA / con IVA.</span>
+    </div>
+
+    <div class="pregunta">
+      <b>Para confirmar antes de programarlo</b>
+      <ul>
+        <li><b>CI</b> (90 comprobantes, −$ 2.456 M, ej. Adidas −$ 138,8 M): los tomé como <b>pagos a cuenta / anticipos</b> que descuentan la deuda. ¿Está bien?</li>
+        <li><b>RDC</b> (remitos de devolución, 2.075 desde 2016, −$ 958,9 M): como en clientes se excluyen los remitos, los dejé <b>fuera del saldo</b> en una columna aparte. ¿O querés que resten?</li>
+        <li>Saqué las <b>EGA</b> «Anulación RT» (proveedor −1): no son de ningún proveedor.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ VENTAS ============ -->
+  <section class="vista" id="ventas">
+    <div class="tarjetas">
+      <div class="tj"><div class="t" style="color:var(--sky)">Vendido sin IVA</div><div class="v">$ 412,8 M</div><div class="p">neto de NC</div></div>
+      <div class="tj"><div class="t" style="color:var(--indigo)">IVA</div><div class="v">$ 86,7 M</div><div class="p">débito fiscal</div></div>
+      <div class="tj"><div class="t" style="color:var(--violet)">Vendido con IVA</div><div class="v">$ 499,5 M</div><div class="p">lo facturado</div></div>
+      <div class="tj"><div class="t" style="color:var(--teal)">Comprobantes</div><div class="v">1.284</div><div class="p">FA/FB/NC/ND</div></div>
+    </div>
+    <div class="caja">
+      <table>
+        <thead><tr>
+          <th>Cliente</th><th class="r">Comp.</th>
+          <th class="r siva">Facturado s/IVA</th><th class="r siva">NC s/IVA</th><th class="r siva">Total sin IVA</th>
+          <th class="r">IVA</th>
+          <th class="r civa">Total con IVA</th><th>% del total</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>Cliente ejemplo 1<small>00123</small></td><td class="r">84</td><td class="r siva">48.210.000</td><td class="r siva neg">−1.320.000</td><td class="r siva">46.890.000</td><td class="r iva">9.846.900</td><td class="r civa">56.736.900</td><td>11,4 %</td></tr>
+          <tr><td>Cliente ejemplo 2<small>00456</small></td><td class="r">61</td><td class="r siva">31.400.000</td><td class="r siva neg">−540.000</td><td class="r siva">30.860.000</td><td class="r iva">6.480.600</td><td class="r civa">37.340.600</td><td>7,5 %</td></tr>
+          <tr class="tot"><td>Total</td><td class="r">1.284</td><td class="r">421.900.000</td><td class="r">−9.100.000</td><td class="r">412.800.000</td><td class="r">86.700.000</td><td class="r">499.500.000</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="nota" style="margin-top:8px">Igual en «Por mes» y en «Comprobantes» (Fecha · Comprobante · Cliente · Sin IVA · IVA · Con IVA). <b>Ojo:</b> hoy la columna «Total» muestra el neto de Flexxus (sin IVA); con esto queda bien rotulado. Números de esta solapa ilustrativos.</p>
+  </section>
+
+  <!-- ============ CLIENTES ============ -->
+  <section class="vista" id="clientes">
+    <div class="tarjetas">
+      <div class="tj"><div class="t" style="color:var(--violet)">Saldo a cobrar</div><div class="v">$ 210,4 M</div><div class="p">sin IVA <b>$ 173,9 M</b></div></div>
+      <div class="tj"><div class="t" style="color:var(--orange)">Vencido</div><div class="v">$ 64,2 M</div><div class="p">30,5 % del saldo</div></div>
+      <div class="tj"><div class="t" style="color:var(--rose)">Más de 90 días</div><div class="v">$ 12,1 M</div><div class="p">con IVA</div></div>
+      <div class="tj"><div class="t" style="color:var(--indigo)">Clientes con saldo</div><div class="v">142</div><div class="p">al 28/11</div></div>
+    </div>
+    <div class="caja">
+      <table>
+        <thead><tr>
+          <th>Cliente</th><th class="r siva">Saldo sin IVA</th><th class="r">IVA</th><th class="r civa">Saldo con IVA</th><th>Vencimiento</th>
+          <th class="r">A vencer</th><th class="r">1–30 d</th><th class="r">31–60 d</th><th class="r">61–90 d</th><th class="r">+90 d</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>Cliente ejemplo 1<small>00123 · 30-12345678-9</small></td><td class="r siva">15.702.479</td><td class="r iva">3.297.521</td><td class="r civa">19.000.000</td><td class="venc">12/10 · 47 d</td><td class="r">8.000.000</td><td class="r">6.000.000</td><td class="r">5.000.000</td><td class="r">0</td><td class="r">0</td></tr>
+          <tr><td>Cliente ejemplo 2<small>00456 · 20-23456789-1</small></td><td class="r siva">9.090.909</td><td class="r iva">1.909.091</td><td class="r civa">11.000.000</td><td>05/12</td><td class="r">11.000.000</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="nota" style="margin-top:8px">Mismo selector «Tramos con IVA / sin IVA» que en proveedores. Números de esta solapa ilustrativos.</p>
+  </section>
+</div>
+
+<script>
+// Datos reales Flexxus 28/11/2026 (top 12 por deuda con IVA). RDC fuera del saldo.
+const P = [
+ ['MIDING S.R.L.','03229','30-70856559-4',85396219,103329425,'29/11',[103329425,0,0,0,0],-100721248],
+ ['GRIMOLDI SOCIEDAD ANONIMA','01643','30-50078129-3',-28398612,60880439,'04/09 · 85 d',[509757115,0,33475994,2500000,-484852671],-336740040],
+ ['ELORDI S.A.','00542','30-70916799-1',-23194937,57552764,'12/09 · 77 d',[462842628,-30129,-179996370,3795712,-229059077],-31126074],
+ ['VESUVIO S.A.C.I.F.I.','02371','30-50417098-1',34988264,42335800,'25/10 · 34 d',[-283697,-1,42619498,0,0],-82569344],
+ ['ECOFACTORY S.R.L','03452','30-71133610-5',6007395,7268948,'18/12',[7268948,0,0,0,0],-852077],
+ ['TAIPEI S.R.L.','03631','30-70745174-9',5946750,7195568,'29/10 · 30 d',[0,7195568,0,0,0],0],
+ ['DEBITOS INTERNOS','04791','30-70905588-3',6854610,6854610,'04/12',[6854610,0,0,0,0],0],
+ ['EMPRESA PROVINCIAL DE ENERGIA DE CORDOBA','00172','30-99902748-9',5316291,6469159,'20/10 · 39 d',[3943016,1963836,562307,0,0],0],
+ ['TOWN CONNECTION S.A.','00449','30-70821346-9',5239125,6339341,'09/10 · 50 d',[0,0,6339341,0,0],-1972738],
+ ['TARCO S.A.','00631','30-68628503-7',-32070652,3209212,'27/09 · 62 d',[176820533,0,-39448644,-33344020,-100818658],-29702084],
+ ['FASHION MARKET','04621','33-70942885-9',2576000,3116960,'17/11 · 11 d',[0,3116960,0,0,0],-41858],
+ ['RIO URUGUAY SEGUROS COOP.LDA.','00541','30-50006171-1',2604196,2907139,'28/08 · 92 d',[2366152,155846,0,0,385141],0],
+];
+const f = n => Math.round(n).toLocaleString('es-AR').replace('-', '−');
+const cls = n => n < 0 ? ' neg' : '';
+let modo = 'c';
+function pintar(){
+  document.querySelectorAll('th.tr').forEach(th => th.className = 'r tr ' + (modo==='c'?'civa':'siva'));
+  document.getElementById('tbProv').innerHTML = P.map(([rs,cod,cuit,si,ci,v,tr,rdc]) => {
+    const k = ci ? si/ci : 1;
+    const t = tr.map(x => modo==='c' ? x : x*k);
+    return `<tr><td>${rs}<small>${cod} · ${cuit}</small></td>
+      <td class="r siva${cls(si)}">${f(si)}</td><td class="r iva">${f(ci-si)}</td><td class="r civa${cls(ci)}"><b>${f(ci)}</b></td>
+      <td class="${v.includes(' d')?'venc':''}">${v}</td>
+      ${t.map(x=>`<td class="r ${modo==='c'?'civa':'siva'}${cls(x)}">${x?f(x):'—'}</td>`).join('')}
+      <td class="r iva">${rdc?f(rdc):'—'}</td></tr>`;
+  }).join('') + `<tr class="tot"><td>Total (53 proveedores a pagar)</td><td class="r">88.616.028</td><td class="r">238.700.754</td><td class="r">327.316.783</td><td></td><td colspan="5"></td><td></td></tr>`;
+}
+document.querySelectorAll('#tramosIva button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tramosIva button').forEach(x => x.classList.toggle('on', x===b)); modo = b.dataset.m; pintar();
+});
+document.querySelectorAll('.solapa[data-v]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.solapa').forEach(x => x.classList.toggle('on', x===b));
+  document.querySelectorAll('.vista').forEach(x => x.classList.toggle('on', x.id===b.dataset.v));
+});
+pintar();
+</script>
+</body>
+</html>
