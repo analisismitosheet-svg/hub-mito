@@ -7,7 +7,8 @@ export interface OpcionDesplegable { id: string; label: string }
 /**
  * Filtro como los del tablero de Power BI: lista desplegable con buscador, «Seleccionar todo» y
  * casillas. Vacío = «Todas» (todo tildado); «Seleccionar todo» tilda o destilda todo de una y
- * después se tildan las que se quieren (sin nada tildado sigue siendo «Todas»: nunca vacía la grilla). Muestra «Todas»,
+ * después se tildan las que se quieren (sin nada tildado sigue siendo «Todas»: nunca vacía la grilla).
+ * Con algo escrito en el buscador, «Seleccionar todo» tilda solo lo encontrado (o lo suma a lo ya elegido). Muestra «Todas»,
  * el elegido, «Todos menos X, Y» o «Selección múltiple (n)». Activo = naranja.
  * Con algo elegido aparece la goma junto al título: borra solo ese filtro.
  */
@@ -63,8 +64,28 @@ export default function FiltroDesplegable({
     else onChange(base) // vacío = «Todas»
   }
 
-  /** «Seleccionar todo» tilda todo o, si ya estaba todo, destilda todo. */
+  // Con algo escrito en el buscador, «Seleccionar todo» es solo lo encontrado (como en Power BI)
+  const buscando = busq.trim() !== '' && filtradas.length < opciones.length
+  const encontradosTildados = buscando && !nada && !ninguno && valor.size > 0 && filtradas.length > 0 && filtradas.every((o) => valor.has(o.id))
+
+  /** «Seleccionar todo» tilda todo o, si ya estaba todo, destilda todo. Buscando: lo mismo pero solo con lo encontrado. */
   function tocarTodo() {
+    if (buscando) {
+      if (encontradosTildados) {
+        // saca lo encontrado de la selección
+        const base = new Set(valor)
+        for (const o of filtradas) base.delete(o.id)
+        setNada(base.size === 0)
+        onChange(base)
+      } else {
+        // «Todas» o nada tildado: queda solo lo encontrado. Con una selección armada: se le suma lo encontrado.
+        const base = nada || ninguno || valor.size === 0 ? new Set<string>() : new Set(valor)
+        for (const o of filtradas) base.add(o.id)
+        setNada(false)
+        onChange(base.size === opciones.length ? new Set() : base)
+      }
+      return
+    }
     if (todoTildado) setNada(true)
     else { setNada(false); onChange(new Set()) }
   }
@@ -114,8 +135,8 @@ export default function FiltroDesplegable({
                 <input autoFocus value={busq} onChange={(e) => setBusq(e.target.value)} placeholder="Buscar" className="h-8 w-full bg-transparent text-xs text-ink outline-none placeholder:text-sub/60" />
               </div>
               <label className="flex cursor-pointer items-center gap-2 border-b border-line px-1.5 py-1.5 text-xs font-semibold text-ink">
-                <input type="checkbox" className="h-3.5 w-3.5 accent-orange-500" checked={todoTildado} onChange={tocarTodo} />
-                Seleccionar todo
+                <input type="checkbox" className="h-3.5 w-3.5 accent-orange-500" checked={buscando ? encontradosTildados : todoTildado} onChange={tocarTodo} />
+                {buscando ? `Seleccionar los ${filtradas.length} encontrados` : 'Seleccionar todo'}
               </label>
               <div className="max-h-64 overflow-y-auto">
                 {filtradas.map((o) => (
