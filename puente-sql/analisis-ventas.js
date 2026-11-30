@@ -322,7 +322,8 @@ function crear(deps) {
   try {
     const g = memoria.leer('analisis-articulos')
     if (g?.arts) {
-      maestro = { en: Number(g.en) || 0, mapa: new Map(Object.entries(g.arts)), colores: new Map(Object.entries(g.colores ?? {})),
+      // guardado antes del 30/11 con el género viejo (categoría de Dragon): sirve, pero se renueva ya
+      maestro = { en: g.genero === 'grupo' ? Number(g.en) || 0 : 0, mapa: new Map(Object.entries(g.arts)), colores: new Map(Object.entries(g.colores ?? {})),
         costos: new Map(Object.entries(g.costos ?? {})), enCurso: null }
     }
   } catch { /* se lee del SQL */ }
@@ -351,7 +352,7 @@ function crear(deps) {
         .then(({ mapa, colores, costos }) => {
           maestro = { en: Date.now(), mapa, colores, costos, enCurso: null }
           infoArt.length = 0
-          memoria.guardar('analisis-articulos', { en: maestro.en, arts: Object.fromEntries(mapa), colores: Object.fromEntries(colores), costos: Object.fromEntries(costos) })
+          memoria.guardar('analisis-articulos', { en: maestro.en, genero: 'grupo', arts: Object.fromEntries(mapa), colores: Object.fromEntries(colores), costos: Object.fromEntries(costos) })
         })
         .catch((e) => { maestro.enCurso = null; throw e })
     }
@@ -379,7 +380,7 @@ function crear(deps) {
     if (desde > hasta) desde = hasta
     if (desde < DESDE_MIN) desde = DESDE_MIN
     const f = body?.filtros ?? {}
-    const lista = (x) => (Array.isArray(x) ? x.map((v) => txt(v).toUpperCase()).filter((v) => /^[A-Z0-9 ._/-]{1,40}$/.test(v)) : [])
+    const lista = (x) => (Array.isArray(x) ? x.map((v) => txt(v).toUpperCase()).filter((v) => /^[A-Z0-9Ñ ._/-]{1,40}$/.test(v)) : [])
     const filtros = {}
     for (const k of DIMS) { const l = lista(f[k]); if (l.length) filtros[k] = new Set(l) }
     const loc = lista(f.locales)

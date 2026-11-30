@@ -195,7 +195,7 @@ export default function AnalisisVentas() {
     // La fila tocada en "Abrir por" (ej. un proveedor) filtra TODA la pantalla, no solo la tabla:
     // KPIs, evolución, día de la semana, ticket del año y marcas por año quedan de ese proveedor.
     for (const c of camino) {
-      if (!/^[A-Z0-9 ._/-]{1,40}$/i.test(c.cod)) continue // "(sin dato)" u otro raro: queda solo en la apertura
+      if (!/^[A-Z0-9Ñ ._/-]{1,40}$/i.test(c.cod)) continue // "(sin dato)" u otro raro: queda solo en la apertura
       if (c.dim === 'local') filtros.locales = [c.cod]
       else if (c.dim !== 'art') filtros[c.dim] = [c.cod]
     }

@@ -68,7 +68,7 @@ function limpiarFiltros(f) {
   const lista = (v) =>
     (Array.isArray(v) ? v : [])
       .map((x) => txt(x).toUpperCase())
-      .filter((x) => /^[A-Z0-9 ._\-/]{1,30}$/.test(x))
+      .filter((x) => /^[A-Z0-9Ñ ._\-/]{1,30}$/.test(x))
       .slice(0, 200)
       .sort()
   const art = (Array.isArray(f?.art) ? f.art : txt(f?.art).split('|'))
@@ -150,7 +150,8 @@ function crear(deps) {
   // más de un minuto y Vercel cortaba con 504 (20/11).
   try {
     const guardadas = memoria.leer('reparto-opciones')
-    if (guardadas?.datos) opciones = { en: Number(guardadas.en) || 0, datos: guardadas.datos, enCurso: null }
+    // las guardadas con el género viejo (categoría de Dragon, antes del 30/11) no sirven
+    if (guardadas?.datos && guardadas.genero === 'grupo') opciones = { en: Number(guardadas.en) || 0, datos: guardadas.datos, enCurso: null }
   } catch { /* sin memoria: se leen del SQL */ }
 
   function refrescarOpciones() {
@@ -158,7 +159,7 @@ function crear(deps) {
       opciones.enCurso = leerOpciones()
         .then((datos) => {
           opciones = { en: Date.now(), datos, enCurso: null }
-          memoria.guardar('reparto-opciones', { en: opciones.en, datos })
+          memoria.guardar('reparto-opciones', { en: opciones.en, genero: 'grupo', datos })
         })
         .catch((e) => { opciones = { ...opciones, enCurso: null }; throw e })
     }

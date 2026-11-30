@@ -43,9 +43,22 @@ SELECT DISTINCT LTRIM(RTRIM(a.ID_ART))
    AND (@art   = '' OR EXISTS (SELECT 1 FROM STRING_SPLIT(@art, '|') x WHERE LTRIM(RTRIM(a.ID_ART)) LIKE x.value + '%'))
    -- línea con X o sin X (@x = 'CON' | 'SIN' | '')
    AND (@x = '' OR (@x = 'CON' AND UPPER(ISNULL(a.ID_LINEA, '')) LIKE '%X%') OR (@x = 'SIN' AND UPPER(ISNULL(a.ID_LINEA, '')) NOT LIKE '%X%'))
-   AND (@gen   = '' OR EXISTS (SELECT 1 FROM DRAGONFISH_MITO.ZooLogic.ART z
-                                WHERE RTRIM(z.ARTCOD) = RTRIM(a.ID_ART)
-                                  AND LTRIM(RTRIM(z.CATEARTI)) IN (SELECT value FROM STRING_SPLIT(@gen, '|'))));
+   -- género por código de grupo (regla del tablero de locales, ver sql/analisis-articulos.sql)
+   AND (@gen   = '' OR (CASE
+         WHEN UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'X[0-9]%' OR UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'H[0-9]%X' THEN 'BIG'
+         WHEN UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'U[0-9]%' THEN CASE
+           WHEN CHARINDEX('NA', UPPER(LTRIM(RTRIM(a.ID_GRUPO)))) > 0 THEN 'NENA'
+           WHEN CHARINDEX('M', UPPER(LTRIM(RTRIM(a.ID_GRUPO)))) > 0 THEN 'MUJER'
+           WHEN CHARINDEX('H', UPPER(LTRIM(RTRIM(a.ID_GRUPO)))) > 0 THEN 'HOMBRE'
+           WHEN CHARINDEX('N', UPPER(LTRIM(RTRIM(a.ID_GRUPO)))) > 0 THEN N'NIÑO'
+           WHEN CHARINDEX('B', UPPER(LTRIM(RTRIM(a.ID_GRUPO)))) > 0 THEN 'BEBE'
+           ELSE 'UNISEX' END
+         WHEN UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'NA[0-9]%' OR UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE '[09]NA[0-9]%' THEN 'NENA'
+         WHEN UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'M[0-9]%' OR UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE '[09]M[0-9]%' THEN 'MUJER'
+         WHEN UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'H[0-9]%' OR UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE '[09]H[0-9]%' THEN 'HOMBRE'
+         WHEN UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'N[0-9]%' OR UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE '[09]N[0-9]%' THEN N'NIÑO'
+         WHEN UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE 'B[0-9]%' OR UPPER(LTRIM(RTRIM(a.ID_GRUPO))) LIKE '[09]B[0-9]%' THEN 'BEBE'
+         ELSE 'UNISEX' END) IN (SELECT value FROM STRING_SPLIT(@gen, '|')));
 
 -- 1) cuántos artículos entran
 SELECT COUNT(*) AS articulos FROM #a;

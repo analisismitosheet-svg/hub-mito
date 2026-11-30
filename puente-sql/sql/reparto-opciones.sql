@@ -2,7 +2,7 @@
  * REPARTO MANUAL (Reposiciones / Transferencias > Reparto manual) — opciones de los filtros del paso 1.
  * Solo lectura. Una fila por opción: k = filtro, cod = valor, nom = nombre para mostrar.
  * Las mismas dimensiones que el tablero de Power BI (proveedor, material, temporada, año, línea,
- * familia, género = categoría del artículo en Dragon, grupo). Tarda ~2 s; el puente la guarda 1 hora.
+ * familia, género por código de grupo (regla del tablero de locales), grupo). Tarda ~2 s; el puente la guarda 1 hora.
  */
 SET NOCOUNT ON;
 
@@ -43,9 +43,25 @@ SELECT 'grupo', x.ID_GRUPO, MAX(LTRIM(RTRIM(t.DESCRIP)))
   FROM #a x LEFT JOIN DRAGONFISH_MITO.ZooLogic.GRUPO t ON UPPER(RTRIM(t.COD)) = x.ID_GRUPO
  WHERE x.ID_GRUPO <> '' GROUP BY x.ID_GRUPO
 UNION ALL
--- Género = categoría del artículo en Dragon (ART.CATEARTI → CATEGART)
-SELECT 'gen', LTRIM(RTRIM(c.COD)), LTRIM(RTRIM(c.DESCRIP))
-  FROM DRAGONFISH_MITO.ZooLogic.CATEGART c
- WHERE LTRIM(RTRIM(ISNULL(c.COD, ''))) <> '';
+-- Género = regla del tablero de locales (D:\pbi a html\pwa-locales\src\filtros.js, generoSql) sobre el código
+-- de grupo: mira el COMIENZO del código (0/9 adelante = neoprene/nieve se saltean): NA, M, H, N, B;
+-- BIG = X + número o H...X; accesorios U... con la letra en cualquier lado; el resto UNISEX.
+-- Desde el 30/11/2026 (antes era ART.CATEARTI de Dragon). Si cambia allá, cambiarla acá en los 4 .sql.
+SELECT DISTINCT 'gen', CASE
+         WHEN x.ID_GRUPO LIKE 'X[0-9]%' OR x.ID_GRUPO LIKE 'H[0-9]%X' THEN 'BIG'
+         WHEN x.ID_GRUPO LIKE 'U[0-9]%' THEN CASE
+           WHEN CHARINDEX('NA', x.ID_GRUPO) > 0 THEN 'NENA'
+           WHEN CHARINDEX('M', x.ID_GRUPO) > 0 THEN 'MUJER'
+           WHEN CHARINDEX('H', x.ID_GRUPO) > 0 THEN 'HOMBRE'
+           WHEN CHARINDEX('N', x.ID_GRUPO) > 0 THEN N'NIÑO'
+           WHEN CHARINDEX('B', x.ID_GRUPO) > 0 THEN 'BEBE'
+           ELSE 'UNISEX' END
+         WHEN x.ID_GRUPO LIKE 'NA[0-9]%' OR x.ID_GRUPO LIKE '[09]NA[0-9]%' THEN 'NENA'
+         WHEN x.ID_GRUPO LIKE 'M[0-9]%' OR x.ID_GRUPO LIKE '[09]M[0-9]%' THEN 'MUJER'
+         WHEN x.ID_GRUPO LIKE 'H[0-9]%' OR x.ID_GRUPO LIKE '[09]H[0-9]%' THEN 'HOMBRE'
+         WHEN x.ID_GRUPO LIKE 'N[0-9]%' OR x.ID_GRUPO LIKE '[09]N[0-9]%' THEN N'NIÑO'
+         WHEN x.ID_GRUPO LIKE 'B[0-9]%' OR x.ID_GRUPO LIKE '[09]B[0-9]%' THEN 'BEBE'
+         ELSE 'UNISEX' END, NULL
+  FROM #a x WHERE x.ID_GRUPO <> '';
 
 DROP TABLE #a;
