@@ -1,4 +1,4 @@
-# Correr en la PC del local (la que tiene Tailscale) para una CAMARA IP Dahua que está en la red del local
+﻿# Correr en la PC del local (la que tiene Tailscale) para una CAMARA IP Dahua que está en la red del local
 # (no en el DVR). Es como puente_dvr, pero escucha en OTRO puerto para no pisar el del DVR.
 # Solo acepta conexiones de equipos de Tailscale. No comparte la red del local.
 #
@@ -11,7 +11,7 @@ param([string]$Camara = '', [int]$Numero = 1)
 $ErrorActionPreference = 'Stop'
 $PuertoSdk = 37777; $PuertoRtsp = 554
 $escuchaSdk = 37777 + $Numero      # 37778 para la 1, 37779 para la 2...
-$escuchaRtsp = 5540 + $Numero      # 5541, 5542...
+$escuchaRtsp = 5540 + $Numero      # 5541, 5542... (y la web 80 sale por 8081, 8082...)
 $regla = "MITO Contador - camara IP $Numero por Tailscale"
 
 $esAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -26,7 +26,7 @@ function Abierto([string]$ip, [int]$puerto, [int]$ms = 1500) {
 }
 
 if ($Camara -eq 'quitar') {
-  foreach ($p in $escuchaSdk, $escuchaRtsp) { netsh interface portproxy delete v4tov4 listenport=$p listenaddress=0.0.0.0 2>$null | Out-Null }
+  foreach ($p in $escuchaSdk, $escuchaRtsp, (8080 + $Numero)) { netsh interface portproxy delete v4tov4 listenport=$p listenaddress=0.0.0.0 2>$null | Out-Null }
   Remove-NetFirewallRule -DisplayName $regla -ErrorAction SilentlyContinue
   Write-Host 'Puente de la cámara quitado.' -ForegroundColor Green
   Read-Host 'Enter para cerrar'; exit
@@ -67,22 +67,23 @@ if (-not $Camara) {
 }
 
 Write-Host "Probando la cámara $Camara ..."
-if (-not (Abierto $Camara $PuertoSdk 3000)) {
-  Write-Host "La cámara no responde en $Camara`:$PuertoSdk." -ForegroundColor Red
+# Puertos de la cámara -> puerto por el que sale en Tailscale (37778/5541/8081 para la cámara 1)
+$mapa = [ordered]@{ 37777 = (37777 + $Numero); 554 = (5540 + $Numero); 80 = (8080 + $Numero) }
+$abiertos = @($mapa.Keys | Where-Object { Abierto $Camara $_ 3000 })
+foreach ($k in $mapa.Keys) { Write-Host ("  puerto {0}: {1}" -f $k, $(if ($abiertos -contains $k) { 'abierto' } else { 'cerrado' })) }
+if ($abiertos.Count -eq 0) {
+  Write-Host "La cámara no responde en $Camara (ni 37777, ni 554, ni 80). Revisá que la IP sea la de la cámara y que esta PC la vea (ping $Camara)." -ForegroundColor Red
   Read-Host 'Enter para cerrar'; exit 1
 }
-$conRtsp = Abierto $Camara $PuertoRtsp 3000
 
 Set-Service iphlpsvc -StartupType Automatic
 Start-Service iphlpsvc
 
-$puertos = @($escuchaSdk)
-netsh interface portproxy delete v4tov4 listenport=$escuchaSdk listenaddress=0.0.0.0 2>$null | Out-Null
-netsh interface portproxy add v4tov4 listenport=$escuchaSdk listenaddress=0.0.0.0 connectport=$PuertoSdk connectaddress=$Camara | Out-Null
-if ($conRtsp) {
-  $puertos += $escuchaRtsp
-  netsh interface portproxy delete v4tov4 listenport=$escuchaRtsp listenaddress=0.0.0.0 2>$null | Out-Null
-  netsh interface portproxy add v4tov4 listenport=$escuchaRtsp listenaddress=0.0.0.0 connectport=$PuertoRtsp connectaddress=$Camara | Out-Null
+$puertos = @()
+foreach ($k in $abiertos) {
+  $e = $mapa[$k]; $puertos += $e
+  netsh interface portproxy delete v4tov4 listenport=$e listenaddress=0.0.0.0 2>$null | Out-Null
+  netsh interface portproxy add v4tov4 listenport=$e listenaddress=0.0.0.0 connectport=$k connectaddress=$Camara | Out-Null
 }
 
 Remove-NetFirewallRule -DisplayName $regla -ErrorAction SilentlyContinue
