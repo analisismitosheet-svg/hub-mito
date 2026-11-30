@@ -7,7 +7,7 @@
  *
  * La venta por ticket queda guardada por día en la PC del puente (D:\memoria ia\analisis): la
  * respuesta sale en menos de un segundo, sin ir al SQL. Solo lectura.
- * Permiso 'analisis_ventas.view' (no se le da a ningún rol: entra el admin).
+ * Permiso 'analisis_ventas.view' (rol compras desde el 30/11/2026; el admin siempre).
  */
 import { postAlPuente } from './puenteRetry.js'
 import { autorizado, tokenDe } from './apiAuth.js'

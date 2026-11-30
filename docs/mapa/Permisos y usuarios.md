@@ -40,7 +40,7 @@
 | Permiso | Pantalla | Roles que lo traen |
 |---|---|---|
 | `ordenes_compra.view` · `.ver_todas` · `.compras` · `.flexxus` · `.autorizar` · `.tildar` · `.admin` | [[Órdenes de compras]] | view: administracion, arquitecto, compras, deposito · ver_todas: administracion, compras · compras: compras · flexxus y tildar: administracion · autorizar y admin: individuales |
-| `analisis_ventas.view` | Compras → [[Análisis ventas]] | ninguno (admin; se da individual) |
+| `analisis_ventas.view` | Compras → [[Análisis ventas]] | compras (desde el 30/11/2026) |
 | `polo52.transferencias.view` / `.mark` | Polo 52 → Transferencias y Mi repo | polo52 |
 | `polo52.mapeo.view` / `.escanear` / `.gestionar` | [[Mapeo Polo 52]] | polo52 |
 | `deposito.cajas.view` / `.escanear` / `.gestionar` / `.borrar` | Depósito → Mapeo de cajas ([[Mapeo depósito]]) | deposito |
