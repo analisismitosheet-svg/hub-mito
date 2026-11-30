@@ -28,6 +28,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Informes por WhatsApp]]: Envío informes y reportes (Sistemas)
 - [[Tracking de transporte]]: área Administradores, GPS de los choferes (Traccar), puntos de control
 - [[Stock valorizado]]: área Administradores, unidades y plata a costo por sucursal
+- [[Ingresos de mercadería]]: de dónde sale la fecha y la cantidad de cada ingreso (compras en INDOD, marcas propias desde FABRICA)
 - [[Stock mayorista]]: Mayorista → Stock, solapas Depósito y Tapera (remitido a clientes sin facturar)
 - [[Flexxus]]: área Administración, ventas, saldos de clientes, asientos, sumas y saldos y centros de costo en vivo desde Flexxus (Firebird)
 - [[Tablero locales]]: área Administración, hojas Caja y Errores de caja del Tablero del local para varios locales, en vivo desde Dragon
