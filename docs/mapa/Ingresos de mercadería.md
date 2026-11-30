@@ -1,6 +1,15 @@
 # Ingresos de mercadería (fecha y cantidad del primer ingreso)
 
-Relevado el 30/11/2026 con consultas de solo lectura al principal (M1T0O1\ZOOLOGIC), para la solapa «Ingresos que vuelan» de `mockups/compras-planificacion.html`. Todavía no hay pantalla ni sync.
+Relevado el 30/11/2026 con consultas de solo lectura al principal (M1T0O1\ZOOLOGIC), para la solapa «Ingresos que vuelan» de `mockups/compras-planificacion.html`. Todavía no hay pantalla en el hub.
+
+## Acción del Puente `ingresos_vuelan` (30/11/2026)
+- `puente-sql/ingresos-vuelan.js` + `sql/ingresos-locales.sql`, registrada en `server.js`. Solo lectura. Parámetros: `ventana` (30), `min` aceptado (20), `pct14` (40), `mult` × línea (2), `lt` (30, supuesto), `rev` (14), `vend_min` (5), `forzar`.
+- Lee solo las bases de los **locales** (`STOCK_PUBLICO_LOCALES`, cada una en su servidor) con 90 días de aceptaciones; tarda ~40 s, queda en memoria 30 min y mientras calcula contesta `{ estado: 'calculando' }` (igual que Stock a una fecha).
+- Ingreso **nuevo** = el artículo no había entrado a ningún local en los 180 días anteriores a la ventana (los que sí van en el 5.º resultado y se descartan). Se excluyen `REDO*` y las bolsas.
+- **Días con stock exactos**: stock de hoy (`COMB`) − cambios de `ADT_COMB` día por día, solo de estos artículos (mismo método que Stock a una fecha, pero sin pedir una foto por día).
+- **Venta**: de la memoria de Análisis ventas (`analisisVentas.ventasDe`, días cerrados, hasta ayer); nombre, proveedor, línea y costo de `analisisVentas.articuloInfo`.
+- × línea = venta por local-día con stock en los primeros 14 días ÷ la de todos los ingresos nuevos de su línea juntos. Con la mediana casi todo daba 8× (la mayoría de los ingresos vende muy poco); aun ponderado, solo alerta si además vendió ≥ la mitad del % de 14 días. Sin al menos `vend_min` unidades vendidas no alerta. Un local en 0 cuenta como «agotado» solo si se vació vendiendo.
+- Prueba del 30/11/2026: 505 ingresos nuevos en 30 días (14.322 u. aceptadas), 18 alertas (2 urgentes). Ej.: Polo Ocean O'Neill, Nuevo Centro aceptó 14 el 12/11 y vendió 13.
 
 ## Regla (decisión del usuario, 30/11/2026): la fecha de ingreso es cuando el LOCAL ACEPTA la mercadería
 - En la base del local, aceptar genera un **movimiento de stock de entrada**: `MSTOCK` con `DIRMOV = 1`, cargado por el **usuario del local** (`UALTAFW` = `NCENTRO.INDONESIASHOP@GMAIL.COM`, `STOCK.…`, `DINO20.…`, `MUNOZ.…`; en Polo 52 `POLO`). Fecha y hora = `FALTAFW` + `HALTAFW` (`FECHA` es el mismo día). `ORIGDEST` = quién lo mandó (INDOD, MITO, POLO52, otro local), `REMITO` = «R 0001-00131292». Renglones en `DETMSTOCK` (`NUMR` = `MSTOCK.CODIGO`): `MART`, `CCOLOR`, `TALLE`, `CANTI`.

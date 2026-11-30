@@ -843,7 +843,31 @@ function crear(deps) {
     return out
   }
 
-  return { accion, accionStock, iniciar, completar }
+  /**
+   * Para Ingresos que vuelan (ingresos-vuelan.js): renglones de venta de esos artículos entre dos días,
+   * de la memoria (sin ir al SQL). -> { filas: [[dia, local, art, talle, cant]], faltan: [días sin leer] }
+   */
+  async function ventasDe(artsSet, desde, hasta) {
+    await cargarDisco()
+    const ids = new Set()
+    for (const a of artsSet) { const i = artIdx.get(a); if (i != null) ids.add(i) }
+    const filas = [], faltan = []
+    for (const d of rango(desde, hasta)) {
+      const r = dias.get(d)
+      if (!r) { faltan.push(d); continue }
+      for (let i = 0; i < r.n; i++) if (ids.has(r.a[i])) filas.push([d, locales[r.l[i]], arts[r.a[i]], tals[r.t[i]], r.c[i]])
+    }
+    return { filas, faltan }
+  }
+  /** Nombre, proveedor, línea, grupo y costo (lista Compra de INDOD) de un artículo, del maestro. */
+  async function articuloInfo(art) {
+    await asegurarMaestro()
+    const m = maestro.mapa?.get(art) ?? VACIO
+    const costo = maestro.costos.get(art)
+    return { nombre: m[POS.nombre], prov: m[POS.prov], linea: m[POS.linea], grupo: m[POS.grupo], costo: costo > 0 ? costo : null }
+  }
+
+  return { accion, accionStock, iniciar, completar, ventasDe, articuloInfo }
 }
 
-module.exports = { crear }
+module.exports = { crear, localDe }

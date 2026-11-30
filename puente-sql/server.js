@@ -59,6 +59,8 @@
  *                   (Mayorista > Stock: sql/stock-mayorista.sql, DRAGONFISH_MITO, cache 1 min)
  *   POST /          body: { accion: 'stock_tienda', prefijos|articulos, locales? } -> { filas } (tienda cf-zimith-mayorista)
  *   POST /          body: { accion: 'polo_bulto', origen, numeros: [{pv, num}] } (Polo 52 > Mapeo de bultos, ver poloBulto.js)
+ *   POST /          body: { accion: 'ingresos_vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, forzar? }
+ *                   (Compras > Planificación: ingresos aceptados por los locales que se venden rápido, ver ingresos-vuelan.js)
  *   POST /          body: { accion: 'flexxus', consulta: 'ventas'|'saldos'|'asientos'|'balance', desde?, hasta?, forzar? }
  *                   (Administración > Flexxus: Firebird por el servidor vinculado FLEXXUS del SQL local, ver flexxus.js; cache 2 min)
  *   POST /          body: { accion: 'stock_valorizado', forzar? } -> { bases, articulos, costo, calculado }
@@ -1563,6 +1565,22 @@ const analisisVentas = require('./analisis-ventas').crear({
     return stockAnalisis.mapa
   },
 })
+/* ---- Ingresos que vuelan (hub: Compras > Planificación). Ver ingresos-vuelan.js ---- */
+const ingresosVuelan = require('./ingresos-vuelan').crear({
+  diaLocal: (n) => diaLocal(n),
+  asegurarConexion: (srv) => asegurarConexion(srv),
+  // solo bases de locales, cada una en el servidor de donde la lee el stock público (Libertad de la réplica)
+  servidores: () => {
+    const principal = SERVIDORES.get(ALIAS_PRINCIPAL.toUpperCase())
+    const local = [...SERVIDORES.values()].find((s) => !s.principal)
+    const de = (donde) => STOCK_PUBLICO_LOCALES.filter((x) => x[2] === donde).map((x) => x[1])
+    if (!local) return [{ srv: principal, bases: STOCK_PUBLICO_LOCALES.map((x) => x[1]) }]
+    return [{ srv: principal, bases: de('principal') }, { srv: local, bases: de('local') }]
+  },
+  localDe: require('./analisis-ventas').localDe,
+  ventas: (arts, desde, hasta) => analisisVentas.ventasDe(arts, desde, hasta),
+  articulo: (art) => analisisVentas.articuloInfo(art),
+})
 
 function iniciarMemoriaVentas() {
   if (!VENTAS_MEMORIA_DIAS) return
@@ -2101,6 +2119,14 @@ const server = http.createServer(async (req, res) => {
     if (body?.accion === 'analisis_ventas') {
       try {
         return enviar(res, 200, await analisisVentas.accion(body))
+      } catch (e) {
+        return enviar(res, 500, { error: e.message })
+      }
+    }
+    // Compras > Planificación: ingresos aceptados por los locales que se venden rápido. Solo lectura.
+    if (body?.accion === 'ingresos_vuelan') {
+      try {
+        return enviar(res, 200, await ingresosVuelan.accion(body))
       } catch (e) {
         return enviar(res, 500, { error: e.message })
       }
