@@ -5,11 +5,12 @@
 #   Uso:  puente_camara.bat                    (busca la cámara sola: equipos Dahua que no sean el DVR)
 #         puente_camara.bat 192.168.0.120      (IP de la cámara, si ya la sabés)
 #         puente_camara.bat 192.168.0.120 2    (segunda cámara: escucha en 37779 / 5542)
+#         puente_camara.bat 192.168.0.111 1 27777   (si a la cámara le cambiaron el puerto TCP)
 #   Quitar:  puente_camara.bat quitar [n]
 
-param([string]$Camara = '', [int]$Numero = 1)
+param([string]$Camara = '', [int]$Numero = 1, [int]$PuertoCamara = 37777)
 $ErrorActionPreference = 'Stop'
-$PuertoSdk = 37777; $PuertoRtsp = 554
+$PuertoSdk = $PuertoCamara; $PuertoRtsp = 554
 $escuchaSdk = 37777 + $Numero      # 37778 para la 1, 37779 para la 2...
 $escuchaRtsp = 5540 + $Numero      # 5541, 5542... (y la web 80 sale por 8081, 8082...)
 $regla = "MITO Contador - camara IP $Numero por Tailscale"
@@ -68,7 +69,7 @@ if (-not $Camara) {
 
 Write-Host "Probando la cámara $Camara ..."
 # Puertos de la cámara -> puerto por el que sale en Tailscale (37778/5541/8081 para la cámara 1)
-$mapa = [ordered]@{ 37777 = (37777 + $Numero); 554 = (5540 + $Numero); 80 = (8080 + $Numero) }
+$mapa = [ordered]@{ $PuertoSdk = (37777 + $Numero); 554 = (5540 + $Numero); 80 = (8080 + $Numero) }
 $abiertos = @($mapa.Keys | Where-Object { Abierto $Camara $_ 3000 })
 foreach ($k in $mapa.Keys) { Write-Host ("  puerto {0}: {1}" -f $k, $(if ($abiertos -contains $k) { 'abierto' } else { 'cerrado' })) }
 if ($abiertos.Count -eq 0) {
