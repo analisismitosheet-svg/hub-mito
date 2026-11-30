@@ -1,7 +1,8 @@
 /**
  * Compras > Análisis ventas (solo admin).
  *
- *   POST /api/sql/analisis-ventas  body: { desde, hasta, comparar, gran, dim, camino, filtros, corte, opciones? }
+ *   POST /api/sql/analisis-ventas  body: { desde, hasta, comparar, gran, dim, camino, filtros, corte, opciones?, arts? }
+ *   POST /api/sql/analisis-ventas  body: { modo: 'stock', fecha, dim, camino, filtros, buscar?, top? }  (Stock a una fecha)
  *     -> lo que arma el Puente SQL (accion 'analisis_ventas', puente-sql/analisis-ventas.js): KPIs, serie,
  *        día de la semana, tabla «Abrir por», ticket promedio del año y Marcas vs Zimith/Captain Fin.
  *
@@ -65,7 +66,16 @@ export default async function handler(req: Req, res: Res) {
     return res.status(400).json({ error: 'Cuerpo inválido' })
   }
   // Solo los campos conocidos viajan al puente (el puente los vuelve a validar)
-  const pedido = {
+  const pedido = body.modo === 'stock' ? {
+    // Cuadro «Stock a una fecha»: stock de hoy menos los movimientos posteriores (accion 'analisis_stock')
+    accion: 'analisis_stock',
+    fecha: body.fecha,
+    dim: body.dim,
+    camino: body.camino,
+    filtros: body.filtros,
+    buscar: body.buscar,
+    top: body.top,
+  } : {
     accion: 'analisis_ventas',
     desde: body.desde,
     hasta: body.hasta,
@@ -76,6 +86,7 @@ export default async function handler(req: Req, res: Res) {
     filtros: body.filtros,
     corte: body.corte,
     opciones: body.opciones === true,
+    arts: body.arts, // cuadro «Artículos vendidos»: { orden, top, buscar }
   }
 
   const r0 = await postAlPuente(

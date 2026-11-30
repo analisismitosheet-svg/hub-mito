@@ -7,13 +7,21 @@
  *     camino: [{ dim, cod }] (apertura: fila tocada en la tabla), corte: 'dia' | 'anio' (cuadro por año),
  *     filtros: { prov[], mat[], temp[], anio[], linea[], flia[], gen[], grupo[], locales[], excluir[] (locales que no entran),
  *                origen: ''|'MITO'|'MARCAS', art: 'A|B' },
- *     opciones: true (también manda las opciones de los filtros) }
- *   -> { estado: 'listo', kpis, serie, dow, tabla, anio, marcas, faltan, carga, ... }
+ *     opciones: true (también manda las opciones de los filtros),
+ *     arts: { orden: 'unid'|'monto', top, buscar } (cuadro «Artículos vendidos», por color y talle) }
+ *   -> { estado: 'listo', kpis, serie, dow, tabla, anio, marcas, faltan, carga, articulos, ... }
+ *
+ *   accion 'analisis_stock' body: { fecha, dim: 'local'|'prov'|'linea'|'grupo'|'art'|'sku', filtros, camino, buscar, top }
+ *   -> { estado: 'listo', fecha, kpis, filas, ... } | { estado: 'calculando' } (la pantalla vuelve a preguntar)
+ *   Stock al cierre de «fecha» = stock de hoy (COMB) − los movimientos anotados después (ADT_COMB,
+ *   la auditoría de stock de cada base Dragon). Ver sql/stock-fecha.sql.
  *
  * De dónde sale: sql/analisis-ventas.sql lee COMPROBANTEV/DET de cada base Dragon (las mismas que
- * vw_FACT_VENTAS_STOCK y que la venta del Chat IA) agrupado por comprobante y artículo. Cada día
- * cerrado queda guardado en D:\memoria ia\analisis\AAAA-MM-DD.json y no se vuelve a pedir al SQL.
+ * vw_FACT_VENTAS_STOCK y que la venta del Chat IA) agrupado por comprobante, artículo, color y talle.
+ * Cada día cerrado queda guardado en D:\memoria ia\analisis\AAAA-MM-DD.json y no se vuelve a pedir al SQL.
  * Por detrás se completa el historial desde PUENTE_ANALISIS_DESDE (2024-01-01) de a 14 días.
+ * Los días guardados antes del 30/11/2026 no traen color ni talle (formato 1): se usan igual y se
+ * vuelven a leer solos por detrás (los del período pedido primero) hasta que todos son formato 2.
  *
  * Criterios (los de la vista del DWH):
  *   monto    = MNTPTOT * SIGNOMOV (con IVA, devoluciones restan)
@@ -28,6 +36,16 @@ const memoria = require('./memoria-ia')
 
 const SQL_VENTAS = path.join(__dirname, 'sql', 'analisis-ventas.sql')
 const SQL_ARTS = path.join(__dirname, 'sql', 'analisis-articulos.sql')
+const SQL_STOCK = path.join(__dirname, 'sql', 'stock-fecha.sql')
+const FORMATO = 2 // 2 = renglones con color y talle
+const STOCK_MS = 30 * 60_000 // una foto de stock a una fecha se reusa media hora
+const STOCK_ESPERA_MS = 22_000 // lo que espera el pedido antes de contestar «calculando»
+const STOCK_PARALELO = 4 // bases leídas a la vez por servidor
+const STOCK_FECHA_MIN = '2020-01-01'
+// Bases viejas reemplazadas por otra del mismo local (su stock quedó congelado): no suman stock.
+// Son las mismas que saca el Stock valorizado.
+const STOCK_FUERA = new Set((process.env.PUENTE_STOCK_FUERA ?? 'DRAGONFISH_NVOCED,DRAGONFISH_9DEJULIO').split(',').map((b) => b.trim().toUpperCase()).filter(Boolean))
+const MAX_ARTS = 500
 const DESDE_MIN = /^\d{4}-\d{2}-\d{2}$/.test(process.env.PUENTE_ANALISIS_DESDE ?? '') ? process.env.PUENTE_ANALISIS_DESDE : '2024-01-01'
 const TRAMO_DIAS = 14 // si un tramo pasa el tiempo del SQL (15 s), se reintenta con la mitad de días
 const MAESTRO_MS = 6 * 3_600_000
@@ -74,6 +92,17 @@ const mesesEntre = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 1
 function* rango(desde, hasta) {
   for (let d = desde; d <= hasta; d = sumarDia(d, 1)) yield d
 }
+/** Orden de talles: letras de chico a grande, después números, después el resto. */
+const TALLES_LETRA = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', 'XXXXL', '4XL', '5XL']
+function ordenTalle(a, b) {
+  const ia = TALLES_LETRA.indexOf(a), ib = TALLES_LETRA.indexOf(b)
+  if (ia >= 0 || ib >= 0) return ia < 0 ? 1 : ib < 0 ? -1 : ia - ib
+  const na = Number(a.replace(',', '.')), nb = Number(b.replace(',', '.'))
+  const ea = a !== '' && isFinite(na), eb = b !== '' && isFinite(nb)
+  if (ea && eb) return na - nb
+  if (ea !== eb) return ea ? -1 : 1
+  return a.localeCompare(b)
+}
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 
 function crear(deps) {
@@ -92,34 +121,57 @@ function crear(deps) {
     if (i == null) { i = arts.length; arts.push(a); artIdx.set(a, i) }
     return i
   }
+  const cols = [] // idx -> código de color
+  const colIdx = new Map()
+  const tals = [] // idx -> talle
+  const talIdx = new Map()
+  const idxCol = (c) => {
+    let i = colIdx.get(c)
+    if (i == null) { i = cols.length; cols.push(c); colIdx.set(c, i) }
+    return i
+  }
+  const idxTal = (t) => {
+    let i = talIdx.get(t)
+    if (i == null) { i = tals.length; tals.push(t); talIdx.set(t, i) }
+    return i
+  }
 
   /**
-   * dia -> { fijo, en, error?, n, l: Int16Array, k: Int32Array (ticket del día), v: Uint8Array, a: Int32Array, c: Int32Array, m: Float64Array }
+   * dia -> { fijo, viejo, en, error?, n, l: Int16Array, k: Int32Array (ticket del día), v: Uint8Array, a: Int32Array,
+   *          o: Int32Array (color), t: Int32Array (talle), c: Int32Array, m: Float64Array }
+   * viejo = guardado sin color ni talle (formato 1): vale para todo lo demás y se relee por detrás.
    */
   const dias = new Map()
 
-  function armarDia(dia, filas, fijo, error) {
+  /** filas: [local, tk, v, art, cant, monto, color, talle] */
+  function armarDia(dia, filas, fijo, error, viejo = false) {
     const n = filas.length
-    const r = { dia, fijo, en: Date.now(), error: error || null, n,
-      l: new Int16Array(n), k: new Int32Array(n), v: new Uint8Array(n), a: new Int32Array(n), c: new Int32Array(n), m: new Float64Array(n) }
+    const r = { dia, fijo, viejo, en: Date.now(), error: error || null, n,
+      l: new Int16Array(n), k: new Int32Array(n), v: new Uint8Array(n), a: new Int32Array(n), o: new Int32Array(n), t: new Int32Array(n),
+      c: new Int32Array(n), m: new Float64Array(n) }
     filas.forEach((f, i) => {
       r.l[i] = idxLocal(f[0]); r.k[i] = f[1]; r.v[i] = f[2]; r.a[i] = idxArt(f[3]); r.c[i] = f[4]; r.m[i] = f[5]
+      r.o[i] = idxCol(f[6] ?? ''); r.t[i] = idxTal(f[7] ?? '')
     })
     return r
   }
 
-  /** Disco: { dia, locales:[...], arts:[...], r:[[li, tk, v, ai, cant, monto], ...] } con diccionarios del día. */
+  /** Disco (formato 2): { dia, f: 2, locales, arts, cols, tals, r:[[li, tk, v, ai, cant, monto, oi, ti], ...] } con diccionarios del día. */
   function guardarDia(dia, filas) {
-    const ls = [], li = new Map(), as = [], ai = new Map()
+    const ls = [], li = new Map(), as = [], ai = new Map(), os = [], oi = new Map(), ts = [], ti = new Map()
     const ix = (lista, mapa, x) => { let i = mapa.get(x); if (i == null) { i = lista.length; lista.push(x); mapa.set(x, i) } return i }
-    const r = filas.map((f) => [ix(ls, li, f[0]), f[1], f[2], ix(as, ai, f[3]), f[4], Math.round(f[5] * 100) / 100])
-    return memoria.guardar(`analisis/${dia}`, { dia, locales: ls, arts: as, r, guardado: new Date().toISOString() })
+    const r = filas.map((f) => [ix(ls, li, f[0]), f[1], f[2], ix(as, ai, f[3]), f[4], Math.round(f[5] * 100) / 100, ix(os, oi, f[6]), ix(ts, ti, f[7])])
+    return memoria.guardar(`analisis/${dia}`, { dia, f: FORMATO, locales: ls, arts: as, cols: os, tals: ts, r, guardado: new Date().toISOString() })
   }
 
   function leerDiaDisco(dia) {
     const d = memoria.leer(`analisis/${dia}`)
     if (d?.dia !== dia || !Array.isArray(d.r)) return null
-    return armarDia(dia, d.r.map((x) => [d.locales[x[0]], x[1], x[2], d.arts[x[3]], x[4], x[5]]), true)
+    if (d.f === FORMATO) {
+      return armarDia(dia, d.r.map((x) => [d.locales[x[0]], x[1], x[2], d.arts[x[3]], x[4], x[5], d.cols[x[6]], d.tals[x[7]]]), true)
+    }
+    // formato 1 (sin color ni talle): sirve para todo lo demás hasta que se relea
+    return armarDia(dia, d.r.map((x) => [d.locales[x[0]], x[1], x[2], d.arts[x[3]], x[4], x[5], '', '']), false, null, true)
   }
 
   // Al arrancar se cargan del disco los días ya guardados (por detrás, para no frenar el puente)
@@ -134,7 +186,8 @@ function crear(deps) {
         let i = 0
         for (const f of nombres) {
           const dia = f.slice(0, 10)
-          if (!dias.get(dia)?.fijo) {
+          const ya = dias.get(dia)
+          if (!ya || (!ya.fijo && ya.viejo)) {
             const r = leerDiaDisco(dia)
             if (r) dias.set(dia, r)
           }
@@ -153,6 +206,7 @@ function crear(deps) {
   function falta(dia) {
     const r = dias.get(dia)
     if (!r) return true
+    if (r.viejo) return !r.reintento || Date.now() - r.reintento > ERROR_MS
     if (r.fijo) return false
     if (r.error) return Date.now() - r.en > ERROR_MS
     return Date.now() - r.en > ABIERTO_MS
@@ -184,10 +238,13 @@ function crear(deps) {
         const clave = `${loc}|${txt(f.tk)}`
         let tk = x.tks.get(clave)
         if (tk == null) { tk = x.tks.size; x.tks.set(clave, tk) }
-        x.filas.push([loc, tk, f.v ? 1 : 0, txt(f.art), Number(f.cant) || 0, Number(f.monto) || 0])
+        x.filas.push([loc, tk, f.v ? 1 : 0, txt(f.art), Number(f.cant) || 0, Number(f.monto) || 0, txt(f.col), txt(f.tal)])
       }
     }
     for (const [dia, x] of porDia) {
+      // un día viejo (completo, sin color ni talle) no se pisa con una lectura a la que le faltaron bases
+      const ya = dias.get(dia)
+      if (ya?.viejo && fallidas.length) { ya.reintento = Date.now(); continue }
       const cerrado = deps.diaCerrado(dia)
       const fijo = cerrado && !fallidas.length && guardarDia(dia, x.filas)
       dias.set(dia, armarDia(dia, x.filas, !!fijo, fallidas.length ? fallidas.join('; ') : null))
@@ -260,23 +317,30 @@ function crear(deps) {
 
   /* ------------------------------ maestro de artículos ------------------------------ */
 
-  let maestro = { en: 0, mapa: null, enCurso: null }
+  // colores: código -> nombre · costos: artículo -> costo (lista Compra de INDOD). Vacíos en un maestro guardado antes del 30/11.
+  let maestro = { en: 0, mapa: null, colores: new Map(), costos: new Map(), enCurso: null }
   try {
     const g = memoria.leer('analisis-articulos')
-    if (g?.arts) maestro = { en: Number(g.en) || 0, mapa: new Map(Object.entries(g.arts)), enCurso: null }
+    if (g?.arts) {
+      maestro = { en: Number(g.en) || 0, mapa: new Map(Object.entries(g.arts)), colores: new Map(Object.entries(g.colores ?? {})),
+        costos: new Map(Object.entries(g.costos ?? {})), enCurso: null }
+    }
   } catch { /* se lee del SQL */ }
 
   async function leerMaestro() {
     const pool = await deps.conexionLarga()
     try {
       const r = await pool.request().query(fs.readFileSync(SQL_ARTS, 'utf8'))
+      const [artsR = [], colR = [], costoR = []] = r.recordsets ?? []
       const mapa = new Map()
-      for (const f of r.recordset ?? []) {
+      for (const f of artsR) {
         // [nombre, prov, mat, temp, anio, linea, flia, gen, grupo]
         mapa.set(txt(f.ID_ART), [txt(f.ARTICULO), txt(f.ID_PROV), txt(f.ID_MATERIAL), txt(f.ID_TEMPORADA), txt(f.ANIO) === '0' ? '' : txt(f.ANIO),
           txt(f.ID_LINEA), txt(f.ID_FLIA), txt(f.GEN), txt(f.ID_GRUPO)])
       }
-      return mapa
+      const colores = new Map(colR.map((f) => [txt(f.col), txt(f.nom)]))
+      const costos = new Map(costoR.map((f) => [txt(f.art), Math.round((Number(f.costo) || 0) * 100) / 100]))
+      return { mapa, colores, costos }
     } finally {
       await pool.close().catch(() => {})
     }
@@ -284,10 +348,10 @@ function crear(deps) {
   function refrescarMaestro() {
     if (!maestro.enCurso) {
       maestro.enCurso = leerMaestro()
-        .then((mapa) => {
-          maestro = { en: Date.now(), mapa, enCurso: null }
+        .then(({ mapa, colores, costos }) => {
+          maestro = { en: Date.now(), mapa, colores, costos, enCurso: null }
           infoArt.length = 0
-          memoria.guardar('analisis-articulos', { en: maestro.en, arts: Object.fromEntries(mapa) })
+          memoria.guardar('analisis-articulos', { en: maestro.en, arts: Object.fromEntries(mapa), colores: Object.fromEntries(colores), costos: Object.fromEntries(costos) })
         })
         .catch((e) => { maestro.enCurso = null; throw e })
     }
@@ -295,8 +359,11 @@ function crear(deps) {
   }
   async function asegurarMaestro() {
     if (!maestro.mapa) await refrescarMaestro()
-    else if (Date.now() - maestro.en > MAESTRO_MS) refrescarMaestro().catch((e) => console.error('[puente] análisis ventas maestro:', e.message))
+    else if (Date.now() - maestro.en > MAESTRO_MS || !maestro.colores.size) {
+      refrescarMaestro().catch((e) => console.error('[puente] análisis ventas maestro:', e.message))
+    }
   }
+  const nombreColor = (c) => maestro.colores.get(c) ?? ''
   const POS = { nombre: 0, prov: 1, mat: 2, temp: 3, anio: 4, linea: 5, flia: 6, gen: 7, grupo: 8 }
   const infoArt = [] // idx de artículo -> fila del maestro (o vacía)
   const VACIO = ['', '', '', '', '', '', '', '', '']
@@ -462,6 +529,225 @@ function crear(deps) {
     })
   }
 
+  /* ------------------------------ stock a una fecha ------------------------------ */
+
+  /**
+   * Foto de stock al cierre de una fecha, por base y SKU (sql/stock-fecha.sql), en memoria media hora:
+   * { fecha, en, n, l, a, o, t: Int32Array/Int16Array, hoy, ent, sal, ven: Int32Array, bases: [{ base, ok, error, desde }] }
+   * stock a la fecha = hoy − ent − sal − ven (los movimientos posteriores, con su signo).
+   */
+  const fotos = new Map() // fecha -> { en, prom, datos, error }
+
+  async function leerFoto(fecha) {
+    const sqlTxt = fs.readFileSync(SQL_STOCK, 'utf8')
+    const filas = []
+    const bases = []
+    await Promise.all(deps.servidores().map(async ({ srv, bases: todas }) => {
+      const cola = todas.filter((b) => !STOCK_FUERA.has(b.toUpperCase()))
+      if (!cola.length) return
+      await deps.asegurarConexion(srv)
+      const trabajar = async () => {
+        // conexión propia con tiempo largo (el pool de siempre corta a los 15 s y una base grande tarda más)
+        const larga = await new srv.sql.ConnectionPool({ ...srv.pool.config, requestTimeout: 180_000, pool: { max: 1, min: 0, idleTimeoutMillis: 1000 } }).connect()
+        try {
+          for (let b = cola.shift(); b; b = cola.shift()) {
+            try {
+              const r = await larga.request()
+                .input('fecha', srv.sql.VarChar(10), fecha)
+                .input('bases', srv.sql.NVarChar(4000), b)
+                .query(sqlTxt)
+              const [rs = [], est = []] = r.recordsets ?? []
+              for (const f of rs) filas.push(f)
+              if (est.length) for (const e of est) bases.push({ base: txt(e.base), ok: !!e.ok, error: e.error ? txt(e.error) : null, desde: e.desde ? txt(e.desde) : null })
+              else bases.push({ base: b, ok: false, error: 'No está en este servidor', desde: null })
+            } catch (e) {
+              bases.push({ base: b, ok: false, error: e.message, desde: null })
+            }
+          }
+        } finally {
+          await larga.close().catch(() => {})
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(STOCK_PARALELO, cola.length) }, trabajar))
+    }))
+    if (!bases.some((b) => b.ok)) throw new Error(`no se leyó ninguna base: ${bases.slice(0, 3).map((b) => `${b.base}: ${b.error}`).join('; ')}`)
+    const n = filas.length
+    const d = { fecha, en: Date.now(), n, l: new Int16Array(n), a: new Int32Array(n), o: new Int32Array(n), t: new Int32Array(n),
+      hoy: new Int32Array(n), ent: new Int32Array(n), sal: new Int32Array(n), ven: new Int32Array(n), bases: bases.sort((x, y) => x.base.localeCompare(y.base)) }
+    filas.forEach((f, i) => {
+      d.l[i] = idxLocal(localDe(f.Tienda)); d.a[i] = idxArt(txt(f.art)); d.o[i] = idxCol(txt(f.col)); d.t[i] = idxTal(txt(f.tal))
+      d.hoy[i] = Number(f.hoy) || 0; d.ent[i] = Number(f.ent) || 0; d.sal[i] = Number(f.sal) || 0; d.ven[i] = Number(f.ven) || 0
+    })
+    return d
+  }
+
+  /** La foto de esa fecha: la guardada si es reciente; si no, la pide (una sola vez aunque pregunten varios). */
+  function foto(fecha) {
+    let x = fotos.get(fecha)
+    if (x?.datos && Date.now() - x.datos.en < STOCK_MS) return x
+    if (x?.prom) return x
+    if (x?.error && Date.now() - x.en < 60_000) return x
+    x = { en: Date.now(), prom: null, datos: x?.datos ?? null, error: null }
+    x.prom = leerFoto(fecha)
+      .then((d) => { x.datos = d; x.error = null })
+      .catch((e) => { x.error = e.message; console.error('[puente] stock a una fecha:', e.message) })
+      .finally(() => { x.prom = null; x.en = Date.now() })
+    fotos.set(fecha, x)
+    // no se acumulan fotos viejas
+    for (const [f, y] of fotos) if (f !== fecha && !y.prom && Date.now() - (y.datos?.en ?? y.en) > STOCK_MS) fotos.delete(f)
+    return x
+  }
+
+  /** La foto más nueva que haya (cualquier fecha): su columna «hoy» es el stock actual por local y SKU. */
+  function fotoMasNueva() {
+    let m = null
+    for (const y of fotos.values()) if (y.datos && (!m || y.datos.en > m.en)) m = y.datos
+    return m && Date.now() - m.en < 2 * STOCK_MS ? m : null
+  }
+
+  const hoyDia = () => deps.diaLocal(0)
+
+  async function accionStock(body) {
+    await cargarDisco()
+    await asegurarMaestro()
+    const q = normalizar(body)
+    let fecha = esDia(body?.fecha) ? body.fecha : sumarDia(`${hoyDia().slice(0, 8)}01`, -1)
+    if (fecha > hoyDia()) fecha = hoyDia()
+    if (fecha < STOCK_FECHA_MIN) fecha = STOCK_FECHA_MIN
+    const dim = ['local', 'prov', 'linea', 'grupo', 'art', 'sku'].includes(body?.dim) ? body.dim : 'local'
+    const top = Math.min(5000, Math.max(20, Number(body?.top) || 100))
+    const buscar = txt(body?.buscar).toUpperCase().slice(0, 60)
+
+    const x = foto(fecha)
+    if (x.prom) await Promise.race([x.prom, new Promise((ok) => setTimeout(ok, STOCK_ESPERA_MS))])
+    if (!x.datos) {
+      if (x.error) throw new Error(x.error)
+      return { estado: 'calculando', fecha, desde: new Date(x.en).toISOString() }
+    }
+    const d = x.datos
+    const artOk = pruebaArt(q)
+    const locOk = pruebaLocal(q) // después de leer la foto: incluye los locales que solo tienen stock
+
+    const filas = new Map()
+    const tot = { stock: 0, hoy: 0, ent: 0, sal: 0, ven: 0, valor: 0, sinCosto: 0 }
+    for (let i = 0; i < d.n; i++) {
+      if (!locOk[d.l[i]] || !artOk(d.a[i])) continue
+      const art = arts[d.a[i]]
+      let k
+      if (dim === 'local') k = locales[d.l[i]]
+      else if (dim === 'art') k = art
+      else if (dim === 'sku') k = `${art}|${cols[d.o[i]]}|${tals[d.t[i]]}`
+      else k = info(d.a[i])[POS[dim]]
+      const st = d.hoy[i] - d.ent[i] - d.sal[i] - d.ven[i]
+      const costo = maestro.costos.get(art)
+      let f = filas.get(k)
+      if (!f) { f = { cod: k, ai: d.a[i], stock: 0, hoy: 0, ent: 0, sal: 0, ven: 0, valor: 0, sinCosto: 0 }; filas.set(k, f) }
+      f.stock += st; f.hoy += d.hoy[i]; f.ent += d.ent[i]; f.sal += d.sal[i]; f.ven += d.ven[i]
+      if (costo) f.valor += st * costo
+      else if (st > 0) f.sinCosto += st
+    }
+    let lista = [...filas.values()]
+    const nombre = (f) => {
+      if (dim === 'local') return NOMBRE_LOCAL[f.cod] ?? ''
+      if (dim === 'art') return info(f.ai)[0]
+      if (dim === 'sku') {
+        const [, c] = f.cod.split('|')
+        return `${info(f.ai)[0]}${c ? ` · ${nombreColor(c) || c}` : ''}`
+      }
+      return ''
+    }
+    if (buscar) lista = lista.filter((f) => f.cod.toUpperCase().includes(buscar) || nombre(f).toUpperCase().includes(buscar))
+    // los totales siguen a la búsqueda
+    for (const f of lista) {
+      tot.stock += f.stock; tot.hoy += f.hoy; tot.ent += f.ent; tot.sal += f.sal; tot.ven += f.ven; tot.valor += f.valor; tot.sinCosto += f.sinCosto
+    }
+    const cant = lista.length
+    lista = lista.filter((f) => f.stock || f.hoy || f.ent || f.sal || f.ven)
+      .sort((a, b) => b.stock - a.stock || a.cod.localeCompare(b.cod))
+      .slice(0, top)
+    const ok = d.bases.filter((b) => b.ok)
+    return {
+      estado: 'listo',
+      fecha, dim, calculado: new Date(d.en).toISOString(),
+      kpis: { stock: tot.stock, hoy: tot.hoy, ent: tot.ent, sal: tot.sal, ven: tot.ven, valor: Math.round(tot.valor), sin_costo: tot.sinCosto },
+      cantidad: cant,
+      filas: lista.map((f) => {
+        const [art, col, tal] = dim === 'sku' ? f.cod.split('|') : [f.cod, '', '']
+        return { cod: dim === 'sku' ? art : f.cod, col, tal, nom: nombre(f), stock: f.stock, hoy: f.hoy, ent: f.ent, sal: f.sal, ven: f.ven,
+          valor: Math.round(f.valor), sin_costo: f.sinCosto }
+      }),
+      // bases que no se pudieron leer y bases cuya auditoría empieza después de la fecha (ahí el stock reconstruido no es confiable)
+      fallidas: d.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
+      sin_historial: ok.filter((b) => b.desde).map((b) => ({ base: localDe(b.base), desde: b.desde })),
+      costos: maestro.costos.size > 0,
+    }
+  }
+
+  /* ------------------------------ artículos vendidos (color y talle) ------------------------------ */
+
+  function articulosVendidos(q, artOk, cmp, op) {
+    const locOk = pruebaLocal(q)
+    let viejos = 0
+    for (const d of rango(q.desde, q.hasta)) if (dias.get(d)?.viejo) viejos++
+    const porArt = new Map() // ai -> { monto, unid, comp, skus: Map(o*65536+t -> { o, t, monto, unid }) }
+    recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => {
+      const ai = r.a[i]
+      let x = porArt.get(ai)
+      if (!x) { x = { ai, monto: 0, unid: 0, comp: 0, skus: new Map() }; porArt.set(ai, x) }
+      x.monto += r.m[i]; x.unid += r.c[i]
+      const k = r.o[i] * 65536 + r.t[i]
+      let s = x.skus.get(k)
+      if (!s) { s = { o: r.o[i], t: r.t[i], monto: 0, unid: 0 }; x.skus.set(k, s) }
+      s.monto += r.m[i]; s.unid += r.c[i]
+    })
+    if (cmp) recorrer(cmp[0], cmp[1], artOk, locOk, (r, i) => {
+      const x = porArt.get(r.a[i])
+      if (x) x.comp += r.m[i]
+    })
+    let lista = [...porArt.values()]
+    const total = { arts: lista.length, unid: 0, monto: 0 }
+    for (const x of lista) { total.unid += x.unid; total.monto += x.monto }
+    if (op.buscar) {
+      lista = lista.filter((x) => arts[x.ai].toUpperCase().includes(op.buscar) || info(x.ai)[0].toUpperCase().includes(op.buscar) ||
+        [...x.skus.values()].some((s) => nombreColor(cols[s.o]).toUpperCase().includes(op.buscar)))
+    }
+    const encontrados = lista.length
+    lista = lista.sort((a, b) => (op.orden === 'monto' ? b.monto - a.monto : b.unid - a.unid || b.monto - a.monto)).slice(0, op.top)
+
+    // stock de hoy por SKU en los locales elegidos (de la foto de stock más nueva); si no hay, se pide por detrás
+    const f = fotoMasNueva()
+    if (!f) foto(hoyDia())
+    let stockSku = null
+    if (f) {
+      const locF = pruebaLocal(q)
+      const quiero = new Set(lista.map((x) => x.ai))
+      stockSku = new Map()
+      for (let i = 0; i < f.n; i++) {
+        if (!f.hoy[i] || !locF[f.l[i]] || !quiero.has(f.a[i])) continue
+        const k = `${f.a[i]}|${cols[f.o[i]]}|${tals[f.t[i]]}`
+        stockSku.set(k, (stockSku.get(k) ?? 0) + f.hoy[i])
+      }
+    }
+    const stockArt = stockSku ? null : deps.stock()
+    return {
+      filas: lista.map((x) => {
+        const skus = [...x.skus.values()]
+          .map((s) => ({ col: cols[s.o], coln: nombreColor(cols[s.o]), tal: tals[s.t], unid: s.unid, monto: Math.round(s.monto),
+            stock: stockSku ? stockSku.get(`${x.ai}|${cols[s.o]}|${tals[s.t]}`) ?? 0 : null }))
+          .sort((a, b) => a.col.localeCompare(b.col) || ordenTalle(a.tal, b.tal))
+        let st = null
+        if (stockSku) { st = 0; for (const [k, v] of stockSku) if (k.startsWith(`${x.ai}|`)) st += v }
+        else if (stockArt) st = stockArt.get(arts[x.ai]) ?? 0
+        return { cod: arts[x.ai], nom: info(x.ai)[0], unid: x.unid, monto: Math.round(x.monto), comp: cmp ? Math.round(x.comp) : null, stock: st, skus }
+      }),
+      total: { arts: total.arts, unid: total.unid, monto: Math.round(total.monto) },
+      encontrados,
+      sin_talle: viejos, // días del período todavía sin color ni talle (se están releyendo)
+      stock_sku: !!stockSku, // false = el stock es del artículo en todas las bases (todavía no hay foto por SKU)
+      talles: [...new Set(lista.flatMap((x) => [...x.skus.values()].map((s) => tals[s.t])))].sort(ordenTalle),
+    }
+  }
+
   async function accion(body) {
     await cargarDisco()
     await asegurarMaestro()
@@ -537,15 +823,23 @@ function crear(deps) {
       anio: { desde: iniAnio, hasta: q.hasta, actual: redondo(anioAct), comp: anioAnt ? redondo(anioAnt) : null },
       marcas,
       faltan: { periodo: faltanPeriodo, comparado: faltanComp },
-      carga: { ...carga, pendientes: pendientes().length },
+      carga: { ...carga, pendientes: pendientes().length, sin_talle: [...dias.values()].filter((r) => r.viejo).length },
       maestro: maestro.en ? new Date(maestro.en).toISOString() : null,
       locales: [...locales].sort().map((l) => ({ cod: l, nom: NOMBRE_LOCAL[l] ?? '' })),
+    }
+    if (body?.arts) {
+      const a = body.arts
+      out.articulos = articulosVendidos(q, artOk, cmp, {
+        orden: a.orden === 'monto' ? 'monto' : 'unid',
+        top: Math.min(MAX_ARTS, Math.max(10, Number(a.top) || 50)),
+        buscar: txt(a.buscar).toUpperCase().slice(0, 60),
+      })
     }
     if (body?.opciones) out.opciones = await deps.opciones().catch(() => null)
     return out
   }
 
-  return { accion, iniciar, completar }
+  return { accion, accionStock, iniciar, completar }
 }
 
 module.exports = { crear }

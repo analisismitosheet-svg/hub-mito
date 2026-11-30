@@ -22,6 +22,19 @@ export interface AnioMarcas {
   faltan: number
 }
 
+/** Cuadro «Artículos vendidos»: artículo con su apertura por color y talle. */
+export interface SkuVendido { col: string; coln: string; tal: string; unid: number; monto: number; stock: number | null }
+export interface ArtVendido { cod: string; nom: string; unid: number; monto: number; comp: number | null; stock: number | null; skus: SkuVendido[] }
+export interface ArticulosVendidos {
+  filas: ArtVendido[]
+  total: { arts: number; unid: number; monto: number }
+  encontrados: number
+  sin_talle: number // días del período que todavía no tienen color ni talle (el puente los relee)
+  stock_sku: boolean // false = stock del artículo en todas las bases (todavía no hay foto por SKU y local)
+  talles: string[] // talles de los artículos mostrados, ya ordenados
+}
+export interface OpcionesArts { orden: 'unid' | 'monto'; top: number; buscar: string }
+
 export interface Analisis {
   estado: 'listo'
   desde: string
@@ -36,10 +49,11 @@ export interface Analisis {
   anio: { desde: string; hasta: string; actual: Totales; comp: Totales | null }
   marcas: AnioMarcas[]
   faltan: { periodo: number; comparado: number }
-  carga: { leyendo: boolean; desde: string | null; hasta: string | null; error: string | null; pendientes: number }
+  carga: { leyendo: boolean; desde: string | null; hasta: string | null; error: string | null; pendientes: number; sin_talle?: number }
   maestro: string | null
   locales: { cod: string; nom: string }[]
   opciones?: Record<DimFiltro, OpcionFiltro[]> | null
+  articulos?: ArticulosVendidos // falta si el puente no está actualizado
 }
 
 export interface PedidoAnalisis {
@@ -52,9 +66,40 @@ export interface PedidoAnalisis {
   corte: 'dia' | 'anio'
   filtros: Partial<Record<DimFiltro, string[]>> & { locales?: string[]; excluir?: string[]; origen?: Origen; art?: string }
   opciones?: boolean
+  arts?: OpcionesArts
 }
 
-export async function pedirAnalisis(p: PedidoAnalisis, signal?: AbortSignal): Promise<Analisis> {
+/* ---------------- Stock a una fecha ---------------- */
+export type DimStock = 'local' | 'prov' | 'linea' | 'grupo' | 'art' | 'sku'
+export interface PedidoStock {
+  fecha: string
+  dim: DimStock
+  camino: PedidoAnalisis['camino']
+  filtros: PedidoAnalisis['filtros']
+  buscar: string
+  top: number
+}
+export interface FilaStock {
+  cod: string; col: string; tal: string; nom: string
+  stock: number; hoy: number; ent: number; sal: number; ven: number // ent/sal/ven: movimientos después de la fecha, con signo
+  valor: number; sin_costo: number
+}
+export type StockFecha =
+  | { estado: 'calculando'; fecha: string; desde: string }
+  | {
+      estado: 'listo'
+      fecha: string
+      dim: DimStock
+      calculado: string
+      kpis: { stock: number; hoy: number; ent: number; sal: number; ven: number; valor: number; sin_costo: number }
+      cantidad: number
+      filas: FilaStock[]
+      fallidas: { base: string; error: string | null }[]
+      sin_historial: { base: string; desde: string }[]
+      costos: boolean
+    }
+
+async function postAnalisis<T>(cuerpo: unknown, signal?: AbortSignal): Promise<T> {
   if (!supabase) throw new Error('Supabase no está configurado.')
   const { data } = await supabase.auth.getSession()
   const t = data.session?.access_token
@@ -62,13 +107,41 @@ export async function pedirAnalisis(p: PedidoAnalisis, signal?: AbortSignal): Pr
   const res = await fetch('/api/sql/analisis-ventas', {
     method: 'POST',
     headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(p),
+    body: JSON.stringify(cuerpo),
     signal,
   })
-  const j = (await res.json().catch(() => null)) as (Analisis & { error?: string }) | null
+  const j = (await res.json().catch(() => null)) as (T & { error?: string }) | null
   if (!res.ok || !j) throw new Error(j?.error ?? `Error ${res.status}`)
   return j
 }
+
+export const pedirAnalisis = (p: PedidoAnalisis, signal?: AbortSignal) => postAnalisis<Analisis>(p, signal)
+
+export async function pedirStock(p: PedidoStock, signal?: AbortSignal): Promise<StockFecha> {
+  const r = await postAnalisis<StockFecha & { estado?: string }>({ modo: 'stock', ...p }, signal)
+  // un puente sin la acción nueva contesta el análisis de ventas de siempre
+  if (r.estado !== 'listo' && r.estado !== 'calculando') throw new Error('El Puente SQL no tiene el stock a una fecha todavía: hay que reiniciarlo.')
+  if (r.estado === 'listo' && !('filas' in r)) throw new Error('El Puente SQL no tiene el stock a una fecha todavía: hay que reiniciarlo.')
+  return r
+}
+
+/** Orden de talles: letras de chico a grande, después números, después el resto (igual que el puente). */
+const TALLES_LETRA = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', 'XXXXL', '4XL', '5XL']
+export function ordenTalle(a: string, b: string) {
+  const ia = TALLES_LETRA.indexOf(a), ib = TALLES_LETRA.indexOf(b)
+  if (ia >= 0 || ib >= 0) return ia < 0 ? 1 : ib < 0 ? -1 : ia - ib
+  const na = Number(a.replace(',', '.')), nb = Number(b.replace(',', '.'))
+  const ea = a !== '' && isFinite(na), eb = b !== '' && isFinite(nb)
+  if (ea && eb) return na - nb
+  if (ea !== eb) return ea ? -1 : 1
+  return a.localeCompare(b)
+}
+
+/** Último día del mes anterior a hoy (Córdoba). */
+export function finMesPasado() {
+  return sumarDias(`${hoy().slice(0, 8)}01`, -1)
+}
+export const hoyISO = () => hoy()
 
 /** Depósitos, mayorista y bases que no son locales a la calle (afuera por defecto). */
 export const NO_MINORISTAS = ['MITO', 'POLO52', 'INDO', 'INDOD', 'TX-POLO', 'FABRICA', 'CENTRALD', 'NOMED', 'OUTLETD']

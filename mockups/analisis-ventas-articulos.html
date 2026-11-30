@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Análisis ventas · Artículos vendidos (maqueta)</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{--paper:#050508;--surface:rgba(255,255,255,.04);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--ink:#f8fafc;--sub:#94a3b8;
+    --sky:#38bdf8;--emerald:#22c55e;--violet:#a78bfa;--amber:#f59e0b;--red:#f87171;--pink:#f472b6;--lime:#84cc16;--teal:#2dd4bf}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(900px 500px at 10% -10%,rgba(132,204,22,.10),transparent 60%),radial-gradient(800px 500px at 100% 0,rgba(56,189,248,.08),transparent 60%),var(--paper);
+    color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;padding:18px 16px 60px;min-height:100vh}
+  .wrap{max-width:1400px;margin:0 auto}
+  .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  h1{font-size:22px;margin:8px 0 2px;letter-spacing:-.02em}
+  .sub{color:var(--sub)} .small{font-size:12px}
+  .card{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:14px;margin-bottom:14px}
+  .card h3{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--sub);display:flex;align-items:center;gap:8px}
+  .ghost{opacity:.35;pointer-events:none}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+  .seg button{background:transparent;border:0;color:var(--sub);padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  .seg button.on{background:rgba(132,204,22,.16);color:var(--lime)}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:32px;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--ink);border-radius:10px;padding:0 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  input[type=text],select{height:32px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--ink);border-radius:10px;padding:0 9px;font:inherit;font-size:12px;color-scheme:dark}
+  select option{background:#1b1b24;color:#f1f1f5}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--sub);text-align:right;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th.l,td.l{text-align:left}
+  th.on{color:var(--lime)}
+  td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  tbody tr:hover td{background:rgba(255,255,255,.035)}
+  tfoot td{font-weight:800;border-top:1px solid var(--line2);border-bottom:0}
+  .cod{font-weight:800}
+  .desc{color:var(--sub);font-size:11.5px;max-width:260px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:bottom}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid rgba(255,255,255,.25)}
+  .talle{display:inline-block;min-width:30px;text-align:center;border:1px solid var(--line2);border-radius:6px;padding:1px 6px;font-weight:800;font-size:11.5px}
+  .grp td{background:rgba(132,204,22,.05)}
+  .grp td.l{font-weight:800}
+  .sub-r td{color:#cbd5e1}
+  .sub-r td:first-child{padding-left:26px}
+  .up{color:var(--emerald)} .down{color:var(--red)}
+  .curva td.t{text-align:center;min-width:46px}
+  .curva .z{color:rgba(148,163,184,.35)}
+  .hot{border-radius:6px;padding:2px 6px;font-weight:800}
+  .scroll{overflow-x:auto}
+  .note{border:1px dashed rgba(245,158,11,.45);background:rgba(245,158,11,.06);color:#fde68a;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.55}
+  .new{border:1px solid rgba(132,204,22,.55);box-shadow:0 0 0 3px rgba(132,204,22,.08)}
+  .tag{font-size:10px;font-weight:800;background:rgba(132,204,22,.18);color:#d9f99d;border-radius:6px;padding:2px 7px;text-transform:uppercase;letter-spacing:.06em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge">Maqueta · datos de ejemplo</span>
+  <h1>Análisis ventas — Artículos vendidos</h1>
+  <div class="sub small">Va abajo de «Abrir por», antes de «Cómo se cuenta». Respeta el período, los locales, los filtros y la fila abierta de arriba.</div>
+  <br>
+
+  <!-- lo que ya existe, atenuado -->
+  <div class="card ghost">
+    <h3>▦ Abrir por</h3>
+    <div class="small sub" style="margin-top:6px">Proveedor · Línea · Grupo · … (la tabla de siempre)</div>
+  </div>
+
+  <!-- NUEVO -->
+  <div class="card new">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h3><span style="color:var(--pink)">👕</span> Artículos vendidos <span class="tag">nuevo</span></h3>
+      <div class="row">
+        <div class="seg" id="vista">
+          <button class="on" data-v="lista">Lista</button>
+          <button data-v="curva">Curva de talles</button>
+        </div>
+        <div class="seg" id="nivel">
+          <button data-n="art">Artículo</button>
+          <button data-n="col">+ Color</button>
+          <button class="on" data-n="tal">+ Talle</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom:10px">
+      <input type="text" placeholder="Buscar artículo, descripción o color…" style="width:260px" />
+      <span class="small sub">Orden</span>
+      <select><option>Unidades</option><option>$ Venta</option><option>Precio prom.</option><option>Stock hoy</option></select>
+      <span class="small sub">Mostrar</span>
+      <select><option>Top 50</option><option>Top 100</option><option>Todos</option></select>
+      <button class="btn" style="margin-left:auto">⬇ Excel</button>
+    </div>
+
+    <!-- vista LISTA -->
+    <div id="v-lista" class="scroll">
+      <table>
+        <thead><tr>
+          <th class="l">Artículo</th><th class="l">Color</th><th class="l">Talle</th>
+          <th class="on">Unidades</th><th>$ Venta</th><th>% part.</th><th>Precio prom.</th><th>Var. vs comp.</th><th>Stock hoy</th>
+        </tr></thead>
+        <tbody id="tb-lista"></tbody>
+        <tfoot><tr><td class="l" colspan="3">Total (1.284 renglones)</td><td>8.912</td><td>$ 214,6 M</td><td>100 %</td><td>$ 24.080</td><td class="up">▲ 12,4 %</td><td>31.540</td></tr></tfoot>
+      </table>
+    </div>
+
+    <!-- vista CURVA -->
+    <div id="v-curva" class="scroll" style="display:none">
+      <table class="curva">
+        <thead><tr>
+          <th class="l">Artículo</th><th class="l">Color</th>
+          <th style="text-align:center">S</th><th style="text-align:center">M</th><th style="text-align:center">L</th><th style="text-align:center">XL</th><th style="text-align:center">XXL</th>
+          <th class="on">Total u.</th><th>$ Venta</th><th>Stock hoy</th>
+        </tr></thead>
+        <tbody id="tb-curva"></tbody>
+      </table>
+      <div class="small sub" style="margin-top:6px">Cada celda = unidades vendidas del talle; el verde más fuerte es el talle que más rotó en ese color. Los artículos con talles numéricos (38–46) muestran sus propias columnas al filtrarlos.</div>
+    </div>
+
+    <p class="small sub" style="margin:10px 0 0">Tocá un artículo para filtrar toda la pantalla por él (igual que una fila de «Abrir por»). Unidades = vendidas menos devueltas.</p>
+  </div>
+
+  <!-- NUEVO 2: stock a una fecha -->
+  <div class="card new">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h3><span style="color:var(--teal)">📦</span> Stock a una fecha <span class="tag">nuevo</span></h3>
+      <div class="row">
+        <div class="seg" id="rap">
+          <button class="on">Fin mes pasado</button>
+          <button>Fin de año</button>
+          <button>Hace 30 días</button>
+        </div>
+        <span class="small sub">o el día</span>
+        <input type="text" value="31/10/2026" style="width:110px" />
+        <span class="small sub">(al cierre del día)</span>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom:10px">
+      <span class="small sub">Abrir por</span>
+      <div class="seg" id="stk-dim">
+        <button class="on" data-d="local">Local</button>
+        <button data-d="prov">Proveedor</button>
+        <button data-d="art">Artículo</button>
+        <button data-d="tal">Art. + color + talle</button>
+      </div>
+      <input type="text" placeholder="Buscar…" style="width:200px" />
+      <button class="btn" style="margin-left:auto">⬇ Excel</button>
+    </div>
+
+    <div class="row" style="gap:10px;margin-bottom:12px">
+      <div class="card" style="margin:0;padding:10px 14px;flex:1;min-width:150px"><div class="small" style="color:var(--teal);font-weight:800;text-transform:uppercase;font-size:10.5px">Stock al 31/10</div><div style="font-size:22px;font-weight:800">34.210 u.</div></div>
+      <div class="card" style="margin:0;padding:10px 14px;flex:1;min-width:150px"><div class="small" style="color:var(--sky);font-weight:800;text-transform:uppercase;font-size:10.5px">Stock hoy</div><div style="font-size:22px;font-weight:800">31.540 u.</div></div>
+      <div class="card" style="margin:0;padding:10px 14px;flex:1;min-width:150px"><div class="small" style="color:var(--amber);font-weight:800;text-transform:uppercase;font-size:10.5px">Diferencia</div><div style="font-size:22px;font-weight:800" class="down">▼ 2.670 u.</div></div>
+      <div class="card" style="margin:0;padding:10px 14px;flex:1;min-width:150px"><div class="small" style="color:var(--violet);font-weight:800;text-transform:uppercase;font-size:10.5px">Valorizado al 31/10 (costo)</div><div style="font-size:22px;font-weight:800">$ 412,8 M</div></div>
+    </div>
+
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th class="l" id="stk-th">Local</th><th class="on">Stock al 31/10</th><th>Valorizado</th><th>Entró</th><th>Vendido</th><th>Otras salidas</th><th>Stock hoy</th><th>Dif.</th>
+        </tr></thead>
+        <tbody id="tb-stk"></tbody>
+        <tfoot><tr><td class="l">Total (24)</td><td>34.210</td><td>$ 412,8 M</td><td>+ 6.120</td><td>− 8.912</td><td>+ 122</td><td>31.540</td><td class="down">− 2.670</td></tr></tfoot>
+      </table>
+    </div>
+    <p class="small sub" style="margin:10px 0 0">Stock al cierre del día elegido = stock de hoy − lo que entró + lo que salió desde ese día (ventas, remitos, transferencias y ajustes). Entró / Vendido / Otras salidas = movimientos entre esa fecha y hoy. Respeta los locales y filtros de arriba.</p>
+  </div>
+
+  <div class="note">
+    <b>Qué cambia por detrás.</b> Hoy la venta guardada en el puente se agrupa por ticket y artículo — el color y el talle se descartan.
+    Para esta tabla el puente tiene que guardarlos también: se vuelve a bajar el historial día por día (se hace solo, de fondo, como la primera vez)
+    y mientras tanto la tabla muestra lo que ya esté bajado con un aviso de «faltan N días». El resto de la pantalla no cambia ni se pone más lento.<br><br>
+    <b>Stock a una fecha.</b> Dragon no guarda una foto del stock por día, así que se reconstruye: stock de hoy menos los movimientos
+    desde esa fecha. Además, desde que se implemente, el puente guarda una foto del stock al cierre de cada mes (y si querés, de cada día)
+    en D:\memoria ia, así esos cierres quedan fijos y salen al instante.
+  </div>
+</div>
+
+<script>
+const COL = {NEGRO:'#111',BLANCO:'#f5f5f5',AZUL:'#1e3a8a',GRIS:'#6b7280',VERDE:'#166534',BEIGE:'#d6c7a1',BORDO:'#7f1d1d'}
+const arts = [
+  ['RMO1024','Remera m/c algodón básica',[['NEGRO',{S:62,M:148,L:131,XL:70,XXL:22},410],['BLANCO',{S:40,M:96,L:88,XL:41,XXL:12},265],['AZUL',{S:18,M:44,L:39,XL:20,XXL:6},92]],12900],
+  ['JMO2211','Jean recto stone',[['AZUL',{S:30,M:72,L:66,XL:28,XXL:9},180],['NEGRO',{S:14,M:35,L:31,XL:15,XXL:3},64]],38900],
+  ['BMO3305','Buzo canguro frisa',[['GRIS',{S:22,M:51,L:58,XL:33,XXL:11},120],['VERDE',{S:8,M:19,L:21,XL:9,XXL:0},40],['BORDO',{S:5,M:12,L:10,XL:4,XXL:0},18]],32500],
+  ['CMO0890','Camisa lino m/l',[['BEIGE',{S:9,M:24,L:27,XL:12,XXL:4},55],['BLANCO',{S:7,M:20,L:18,XL:8,XXL:2},38]],29900],
+]
+const T = ['S','M','L','XL','XXL']
+const plata = n => '$ ' + Math.round(n).toLocaleString('es-AR')
+const mill = n => '$ ' + (n/1e6).toLocaleString('es-AR',{maximumFractionDigits:1}) + ' M'
+const varr = () => { const v = (Math.random()*50-15); return `<span class="${v>=0?'up':'down'}">${v>=0?'▲':'▼'} ${Math.abs(v).toFixed(1).replace('.',',')} %</span>` }
+const TOT = 214.6e6
+let nivel = 'tal'
+function sw(c){return `<span class="sw" style="background:${COL[c]}"></span>${c}`}
+function lista(){
+  let h=''
+  for(const [cod,desc,cols,pr] of arts){
+    const u=cols.reduce((s,c)=>s+Object.values(c[1]).reduce((a,b)=>a+b,0),0)
+    const st=cols.reduce((s,c)=>s+c[2],0)
+    if(nivel==='art'){ h+=`<tr><td class="l"><span class="cod">${cod}</span> <span class="desc">${desc}</span></td><td class="l sub">—</td><td class="l sub">—</td><td>${u}</td><td>${mill(u*pr)}</td><td>${(u*pr/TOT*100).toFixed(1).replace('.',',')} %</td><td>${plata(pr)}</td><td>${varr()}</td><td>${st}</td></tr>`; continue }
+    h+=`<tr class="grp"><td class="l"><span class="cod">${cod}</span> <span class="desc">${desc}</span></td><td class="l sub">${cols.length} colores</td><td></td><td>${u}</td><td>${mill(u*pr)}</td><td>${(u*pr/TOT*100).toFixed(1).replace('.',',')} %</td><td>${plata(pr)}</td><td>${varr()}</td><td>${st}</td></tr>`
+    for(const [c,tt,s] of cols){
+      const uc=Object.values(tt).reduce((a,b)=>a+b,0)
+      if(nivel==='col'){ h+=`<tr class="sub-r"><td class="l"></td><td class="l">${sw(c)}</td><td class="l sub">—</td><td>${uc}</td><td>${mill(uc*pr)}</td><td>${(uc*pr/TOT*100).toFixed(1).replace('.',',')} %</td><td>${plata(pr)}</td><td>${varr()}</td><td>${s}</td></tr>`; continue }
+      for(const t of T){ if(!tt[t]) continue
+        h+=`<tr class="sub-r"><td class="l"></td><td class="l">${sw(c)}</td><td class="l"><span class="talle">${t}</span></td><td>${tt[t]}</td><td>${plata(tt[t]*pr)}</td><td>${(tt[t]*pr/TOT*100).toFixed(2).replace('.',',')} %</td><td>${plata(pr)}</td><td>${varr()}</td><td>${Math.round(s*tt[t]/uc)}</td></tr>` }
+    }
+  }
+  document.getElementById('tb-lista').innerHTML=h
+}
+function curva(){
+  let h=''
+  for(const [cod,desc,cols,pr] of arts) cols.forEach(([c,tt,s],i)=>{
+    const u=Object.values(tt).reduce((a,b)=>a+b,0), mx=Math.max(...Object.values(tt))
+    h+=`<tr><td class="l">${i?'':`<span class="cod">${cod}</span> <span class="desc">${desc}</span>`}</td><td class="l">${sw(c)}</td>`
+    for(const t of T){ const v=tt[t]; h+= v? `<td class="t"><span class="hot" style="background:rgba(132,204,22,${(0.08+0.5*v/mx).toFixed(2)})">${v}</span></td>` : `<td class="t z">0</td>` }
+    h+=`<td><b>${u}</b></td><td>${mill(u*pr)}</td><td>${s}</td></tr>`
+  })
+  document.getElementById('tb-curva').innerHTML=h
+}
+document.querySelectorAll('#vista button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#vista button').forEach(x=>x.classList.toggle('on',x===b))
+  const c=b.dataset.v==='curva'
+  document.getElementById('v-lista').style.display=c?'none':''
+  document.getElementById('v-curva').style.display=c?'':'none'
+  document.getElementById('nivel').style.display=c?'none':''
+})
+document.querySelectorAll('#nivel button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#nivel button').forEach(x=>x.classList.toggle('on',x===b)); nivel=b.dataset.n; lista()
+})
+lista(); curva()
+const STK = {
+  local:[['Nuevo Centro',3120,'38,1 M',540,-812,0],['Patio Olmos',2840,'34,6 M',410,-760,-12],['Dinosaurio Mall',2610,'31,9 M',380,-655,0],['Paseo Rivera',1980,'24,1 M',300,-498,8],['Outlet',4120,'41,2 M',0,-410,-35]],
+  prov:[['MO01 · Zimith',14200,'168,4 M',2900,-4100,0],['MO02 · Captain Fin',9800,'121,0 M',1800,-2600,-20],['PR15 · Textil Norte',5100,'64,2 M',900,-1300,0]],
+  art:[['RMO1024 · Remera m/c básica',2310,'14,8 M',600,-767,0],['JMO2211 · Jean recto stone',1180,'22,9 M',200,-361,0],['BMO3305 · Buzo canguro frisa',890,'14,1 M',150,-412,-6]],
+  tal:[['RMO1024 · NEGRO · M',412,'2,6 M',120,-148,0],['RMO1024 · NEGRO · L',380,'2,4 M',110,-131,0],['RMO1024 · BLANCO · M',265,'1,7 M',60,-96,0],['JMO2211 · AZUL · M',210,'4,1 M',40,-72,0]],
+}
+const TIT = {local:'Local',prov:'Proveedor',art:'Artículo',tal:'Artículo · color · talle'}
+function stk(d){
+  document.getElementById('stk-th').textContent=TIT[d]
+  document.getElementById('tb-stk').innerHTML=STK[d].map(([n,s,v,e,ve,o])=>{const h=s+e+ve+o,df=h-s
+    return `<tr><td class="l"><b>${n}</b></td><td><b>${s.toLocaleString('es-AR')}</b></td><td>$ ${v}</td><td>+ ${e}</td><td>− ${-ve}</td><td>${o>=0?'+ '+o:'− '+(-o)}</td><td>${h.toLocaleString('es-AR')}</td><td class="${df>=0?'up':'down'}">${df>=0?'+':'−'} ${Math.abs(df).toLocaleString('es-AR')}</td></tr>`}).join('')
+}
+document.querySelectorAll('#stk-dim button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#stk-dim button').forEach(x=>x.classList.toggle('on',x===b));stk(b.dataset.d)})
+document.querySelectorAll('#rap button').forEach(b=>b.onclick=()=>document.querySelectorAll('#rap button').forEach(x=>x.classList.toggle('on',x===b)))
+stk('local')
+</script>
+</body>
+</html>

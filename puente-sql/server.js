@@ -44,9 +44,12 @@
  *                     (lee las bases Dragon directo con sql/ventas-articulos.sql; si falla, la foto de la repo diaria)
  *   POST /          body: { accion: 'tablero_locales', hoja: 'caja'|'errores'|'billetes'|'articulos', desde?, hasta?, locales?, local?, arqueo?, codigo? }
  *                   (Administración > Tablero locales: hojas Caja y Errores de caja del Tablero del local, por base Dragon; tablero-locales.js)
- *   POST /          body: { accion: 'analisis_ventas', desde, hasta, comparar, gran, dim, camino, filtros, corte, opciones? }
- *                   -> { estado: 'listo', kpis, serie, dow, tabla, anio, marcas, faltan, carga }
+ *   POST /          body: { accion: 'analisis_ventas', desde, hasta, comparar, gran, dim, camino, filtros, corte, opciones?, arts? }
+ *                   -> { estado: 'listo', kpis, serie, dow, tabla, anio, marcas, faltan, carga, articulos? }
  *                   (Compras > Análisis ventas: venta por ticket guardada por día en D:\memoria ia\analisis; analisis-ventas.js)
+ *   POST /          body: { accion: 'analisis_stock', fecha, dim, filtros, camino, buscar?, top? }
+ *                   -> { estado: 'listo' | 'calculando', kpis, filas, ... }
+ *                   (Análisis ventas > Stock a una fecha: stock de hoy menos la auditoría ADT_COMB; sql/stock-fecha.sql)
  *   POST /          body: { accion: 'repo_diaria_dragon', modo: 'revisar'|'cargar'|'estado', fechas, foto, locales?, confirmo? }
  *                   -> { carga: { obs, locales: [{ cliente, unidades, estado, numero }] } }
  *                   (carga la repo como pedidos de venta VTD en DRAGONFISH_MITO por la API, uno por local)
@@ -2097,6 +2100,13 @@ const server = http.createServer(async (req, res) => {
     if (body?.accion === 'analisis_ventas') {
       try {
         return enviar(res, 200, await analisisVentas.accion(body))
+      } catch (e) {
+        return enviar(res, 500, { error: e.message })
+      }
+    }
+    if (body?.accion === 'analisis_stock') {
+      try {
+        return enviar(res, 200, await analisisVentas.accionStock(body))
       } catch (e) {
         return enviar(res, 500, { error: e.message })
       }

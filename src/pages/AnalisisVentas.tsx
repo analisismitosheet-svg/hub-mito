@@ -5,9 +5,11 @@ import BackButton from '@/components/BackButton'
 import FiltroDesplegable from '@/components/reparto/FiltroDesplegable'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import { FILTROS } from '@/lib/reparto'
+import ArticulosVendidos from '@/components/analisisVentas/ArticulosVendidos'
+import StockFecha from '@/components/analisisVentas/StockFecha'
 import {
   DIMS_TABLA, NO_MINORISTAS, RAPIDOS, SIGUIENTE, TITULO_DIM, pedirAnalisis, rangoRapido,
-  type Analisis, type Comparar, type Dim, type DimFiltro, type FilaTabla, type Gran, type Origen, type PedidoAnalisis, type Rapido, type Totales,
+  type Analisis, type Comparar, type Dim, type DimFiltro, type FilaTabla, type Gran, type OpcionesArts, type Origen, type PedidoAnalisis, type Rapido, type Totales,
 } from '@/lib/analisisVentas'
 
 /**
@@ -16,7 +18,8 @@ import {
  * línea, grupo, material, familia, temporada, año, género (las tipificaciones del Reparto manual),
  * local y artículo, contra el mismo período del año pasado o el anterior.
  * Todo lo calcula el Puente SQL (puente-sql/analisis-ventas.js) con la venta por ticket guardada por día.
- * Maqueta: mockups/analisis-ventas.html
+ * Abajo: «Artículos vendidos» (artículo › color › talle) y «Stock a una fecha» (stock al cierre de un día pasado).
+ * Maquetas: mockups/analisis-ventas.html y mockups/analisis-ventas-articulos.html
  */
 
 const nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
@@ -31,8 +34,8 @@ const fechaCorta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${is
 const DIAS_SEM = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
-const [cVenta, cTickets, cUnid, cTkProm, cTkAnio, cUpt, cPrecio, cMarcas, cEvo, cDow, cTabla] = coloresUnicos([
-  '#84cc16', '#38bdf8', '#a78bfa', '#f59e0b', '#fb923c', '#f472b6', '#2dd4bf', '#eab308', '#22c55e', '#0ea5e9', '#c084fc',
+const [cVenta, cTickets, cUnid, cTkProm, cTkAnio, cUpt, cPrecio, cMarcas, cEvo, cDow, cTabla, cArts, cStock] = coloresUnicos([
+  '#84cc16', '#38bdf8', '#a78bfa', '#f59e0b', '#fb923c', '#f472b6', '#2dd4bf', '#eab308', '#22c55e', '#0ea5e9', '#c084fc', '#ef4444', '#6366f1',
 ])
 
 function Variacion({ v, sufijo = '%' }: { v: number | null; sufijo?: string }) {
@@ -172,6 +175,7 @@ export default function AnalisisVentas() {
   const [top, setTop] = useState(20)
   const [corte, setCorte] = useState<'dia' | 'anio'>('dia')
   const [dowMetrica, setDowMetrica] = useState<'monto' | 'tickets'>('monto')
+  const [artsOp, setArtsOp] = useState<OpcionesArts>({ orden: 'unid', top: 50, buscar: '' })
 
   /* ---------------- datos ---------------- */
   const [datos, setDatos] = useState<Analisis | null>(null)
@@ -195,8 +199,8 @@ export default function AnalisisVentas() {
       if (c.dim === 'local') filtros.locales = [c.cod]
       else if (c.dim !== 'art') filtros[c.dim] = [c.cod]
     }
-    return { desde, hasta, comparar, gran, dim, camino: camino.map(({ dim: d, cod }) => ({ dim: d, cod })), corte, filtros }
-  }, [desde, hasta, comparar, gran, dim, camino, corte, sel, locSel, soloMinoristas, origen, artDebounced])
+    return { desde, hasta, comparar, gran, dim, camino: camino.map(({ dim: d, cod }) => ({ dim: d, cod })), corte, filtros, arts: artsOp }
+  }, [desde, hasta, comparar, gran, dim, camino, corte, sel, locSel, soloMinoristas, origen, artDebounced, artsOp])
 
   useEffect(() => {
     const id = ++pedidoActual.current
@@ -697,13 +701,32 @@ export default function AnalisisVentas() {
             </p>
           </section>
 
+          {/* ---------- Artículos vendidos (color y talle) ---------- */}
+          <ArticulosVendidos
+            datos={datos.articulos}
+            op={artsOp}
+            setOp={setArtsOp}
+            conComp={!!datos.comparado}
+            cargando={cargando}
+            puenteViejo={!datos.articulos}
+            color={cArts}
+            periodo={`${datos.desde}-al-${datos.hasta}`}
+            onElegir={(cod, label) => setCamino([...camino.filter((c) => c.dim !== 'art'), { dim: 'art', cod, label }])}
+          />
+
+          {/* ---------- Stock a una fecha ---------- */}
+          <StockFecha filtros={pedido.filtros} camino={pedido.camino} color={cStock} etiqueta={etiqueta} />
+
           <section className="rounded-2xl border border-dashed border-amber-500/40 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-100/90">
             <b>Cómo se cuenta.</b> Venta $ = total del renglón con IVA (MNTPTOT) de facturas y tickets (TFC, FEN, FCV) menos notas de crédito
             (TNC, CEN, NCV), de las bases Dragon de cada local (mismos criterios que la vista del DWH). Tickets = comprobantes de venta distintos (una
             devolución no suma ticket). Unidades = vendidas menos devueltas. Ticket promedio = $ / tickets · UPT = unidades / tickets · Precio prom. =
             $ / unidades. «Solo locales» deja afuera la base mayorista MITO, Polo 52, Indo, Fábrica y otras que no son locales a la calle.
             Los días cerrados quedan guardados en el puente (D:\memoria ia\analisis), por eso la pantalla contesta en un segundo.
-            {datos.carga.pendientes > 0 && ` Faltan ${num(datos.carga.pendientes)} días del historial (desde ${fechaCorta(datos.desde_min)}): se bajan solos por detrás.`}
+            {datos.carga.pendientes > (datos.carga.sin_talle ?? 0) &&
+              ` Faltan ${num(datos.carga.pendientes - (datos.carga.sin_talle ?? 0))} días del historial (desde ${fechaCorta(datos.desde_min)}): se bajan solos por detrás.`}
+            {(datos.carga.sin_talle ?? 0) > 0 &&
+              ` Se están releyendo ${num(datos.carga.sin_talle ?? 0)} días del historial para sumarles color y talle (por detrás, primero los del período elegido).`}
           </section>
         </>
       )}
