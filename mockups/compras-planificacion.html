@@ -78,6 +78,7 @@
     <button data-tab="prio" class="tab rounded-xl px-4 py-2 text-slate-300">3 · Priorización</button>
     <button data-tab="riesgos" class="tab rounded-xl px-4 py-2 text-slate-300">4 · Riesgos y alertas</button>
     <button data-tab="resumen" class="tab rounded-xl px-4 py-2 text-slate-300">5 · Resumen ejecutivo</button>
+    <button data-tab="vuelan" class="tab rounded-xl px-4 py-2 text-lime-300">⚡ Ingresos que vuelan <span id="nVuelan" class="ml-1 rounded-full bg-lime-400/20 px-1.5 text-[11px]"></span></button>
   </div>
 
   <!-- 1 Supuestos y calidad de datos -->
@@ -197,6 +198,29 @@
       <h2 class="mt-4 text-sm font-bold">Antes de comprar, falta confirmar</h2>
       <ul id="preguntas" class="mt-2 space-y-1.5 text-xs text-slate-300"></ul>
     </div>
+  </section>
+  <!-- 6 Ingresos que vuelan -->
+  <section data-panel="vuelan" class="panel mt-3 space-y-3">
+    <div class="glass rounded-2xl p-3">
+      <div class="flex flex-wrap items-end gap-4 text-xs">
+        <label class="flex flex-col gap-1"><span class="text-slate-400">Ingresados hace ≤ (días)</span>
+          <input id="vVentana" type="number" value="30" min="7" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+        <label class="flex flex-col gap-1"><span class="text-slate-400">Mínimo ingresado (u.)</span>
+          <input id="vMin" type="number" value="20" min="1" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+        <label class="flex flex-col gap-1"><span class="text-slate-400">% vendido en 14 días ≥</span>
+          <input id="vPct" type="number" value="40" min="5" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+        <label class="flex flex-col gap-1"><span class="text-slate-400">Vende × su familia ≥</span>
+          <input id="vMult" type="number" value="2" min="1" step="0.5" class="glass w-24 rounded-lg px-2 py-1.5"></label>
+        <p class="ml-auto max-w-md text-[11px] text-slate-500">Vuela si cumple <b>una</b>: % vendido en sus primeros 14 días, se agota antes de que llegue una recompra (días para agotar &lt; lead time), o vende más que su familia por el multiplicador. La velocidad cuenta <b>solo los días con stock</b>.</p>
+      </div>
+    </div>
+    <div id="vKpis" class="grid grid-cols-2 gap-3 md:grid-cols-4"></div>
+    <div id="vLista" class="grid gap-3 xl:grid-cols-2"></div>
+    <div class="glass rounded-2xl p-4">
+      <h2 class="text-sm font-bold text-slate-300">En observación (no disparan alerta todavía)</h2>
+      <div id="vObs" class="mt-2 grid gap-2 text-xs md:grid-cols-3"></div>
+    </div>
+    <p class="text-[11px] text-slate-500"><span class="chip falt">supuesto</span> La recompra sugerida usa la velocidad de los últimos 7 días con stock y supone que se sostiene; la venta de un ingreso nuevo suele bajar después del pico inicial, por eso conviene recomprar en tandas cortas. Fecha e ingreso salen de la recepción de la OC en Dragon; si el artículo entró en varias partidas, se toma la primera.</p>
   </section>
 </main>
 
@@ -352,7 +376,7 @@ function accion(f){
 // ---- Render ----
 function render(){
   const filas = calcular();
-  renderKpis(filas); renderTabla(filas); renderDatos(filas); renderPrio(filas); renderRiesgos(filas); renderResumen(filas);
+  renderKpis(filas); renderTabla(filas); renderDatos(filas); renderPrio(filas); renderRiesgos(filas); renderResumen(filas); renderVuelan();
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('tab-on', b.dataset.tab===tab));
   document.querySelectorAll('.panel').forEach(s=>s.classList.toggle('hidden', s.dataset.panel!==tab));
 }
@@ -486,6 +510,123 @@ function renderResumen(filas){
     '¿Fecha de llegada de los tránsitos (Bermuda 200 u., Short 150 u., Zapatilla 36 u.)?',
     '¿Hay presupuesto de compra para diciembre? Define si se compra P3 ahora.',
   ].map(t=>`<li>• ${t}</li>`).join('');
+}
+
+// ---- Ingresos que vuelan ----
+// Velocidad promedio de un artículo de cada familia en sus primeros 30 días (u./día con stock), de los ingresos del último año
+const FAM_VEL = { Remeras:2.2, 'Trajes de baño':3.0, Calzado:1.8, Accesorios:0.6, Camisas:1.0, Pantalones:1.4 };
+// sku, producto, proveedor, familia, ingresadas, venta por día desde el ingreso (null = día sin stock), stock, lead time|null, costo, MOQ|null,
+// talles {talle:[ingresado, vendido]}, locales {local:[vendido, stock]}, promo|null
+const NUEVOS = [
+  ['LIN0101','Remera oversize lino','Textil Norte','Remeras',120,[6,9,11,10,12,14,13,12,15],18,21,7900,60,
+    {S:[24,22],M:[40,38],L:[36,30],XL:[20,12]}, {'Local Centro':[38,4],'Shopping Norte':[29,3],'Shopping Sur':[21,6],'Web':[14,5]}, null],
+  ['SAN0412','Sandalia plataforma','Calzados Sur','Calzado',60,[8,12,15,19,6,null],0,null,18500,null,
+    {35:[8,8],36:[14,14],37:[16,16],38:[14,14],39:[8,8]}, {'Local Centro':[22,0],'Shopping Norte':[18,0],'Shopping Sur':[12,0],'Web':[8,0]}, null],
+  ['BIK0230','Bikini tiro alto','Playa SA','Trajes de baño',200,[5,6,7,6,8,7,9,8,7,8,6,7],116,45,11200,100,
+    {S:[50,30],M:[70,34],L:[55,16],XL:[25,4]}, {'Local Centro':[30,30],'Shopping Norte':[26,28],'Shopping Sur':[12,34],'Web':[16,24]}, null],
+  ['CAM0315','Camisa lino manga corta','Confecciones Oeste','Camisas',150,[1,2,2,2,3,2,2,3,3,2,3,3,3,4,3,3,3,4,3,4,3,4,3,3,4],80,30,16800,50,
+    {S:[30,10],M:[50,28],L:[45,24],XL:[25,8]}, {'Local Centro':[24,18],'Shopping Norte':[20,22],'Shopping Sur':[10,26],'Web':[16,14]}, null],
+  ['MUS0188','Musculosa estampada','Textil Norte','Remeras',80,[14,11,9,2,1,2,1,1,2,0,1,1,0,1,1],35,21,5200,60,
+    {S:[20,12],M:[25,15],L:[22,12],XL:[13,6]}, {'Local Centro':[18,9],'Shopping Norte':[12,9],'Shopping Sur':[8,9],'Web':[7,8]}, '2x1 los primeros 3 días'],
+  ['GOR0510','Gorro pescador','Textil Norte','Accesorios',15,[1,0,1,0,1,1,0,1,0,1,1,0,1,0,1,0,1,0,1,0],4,21,4600,60,
+    {U:[15,11]}, {'Local Centro':[5,1],'Shopping Norte':[4,1],'Shopping Sur':[2,2]}, null],
+  ['JOG0700','Jogger rústico','Confecciones Oeste','Pantalones',100,[1,0,1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,1],86,30,13900,50,
+    {S:[20,2],M:[30,5],L:[30,5],XL:[20,2]}, {'Local Centro':[6,22],'Shopping Norte':[4,22],'Shopping Sur':[2,21],'Web':[2,21]}, null],
+];
+
+function calcVuelan(){
+  const p = params();
+  const v = { ventana:+$('#vVentana').value||30, min:+$('#vMin').value||20, pct:(+$('#vPct').value||40)/100, mult:+$('#vMult').value||2 };
+  return NUEVOS.map(([sku,prod,prov,fam,ing,dias,stock,lt,costo,moq,talles,locales,promo]) => {
+    const edad = dias.length;
+    const vendido = dias.reduce((a,b)=>a+(b||0),0);
+    const conStock = dias.filter(x=>x!==null).length;
+    const vel = vendido/conStock;
+    const ult7 = dias.filter(x=>x!==null).slice(-7); const vel7 = ult7.reduce((a,b)=>a+b,0)/ult7.length;
+    const pct = vendido/ing;
+    const pct14 = dias.slice(0,14).reduce((a,b)=>a+(b||0),0)/ing;
+    const ltU = lt ?? p.ltDef;
+    const agota = stock<=0 ? 0 : (vel7>0 ? stock/vel7 : Infinity);
+    const xFam = vel/(FAM_VEL[fam]||1);
+    const diasSinStock = dias.length - conStock;
+    const motivos = [];
+    if (edad<=14 ? pct>=v.pct : pct14>=v.pct) motivos.push(`${fmt((edad<=14?pct:pct14)*100)} % vendido en ${Math.min(edad,14)} días`);
+    if (agota < ltU) motivos.push(stock<=0 ? 'Ya está agotado' : `Se agota en ${fmt(agota)} días y la recompra tarda ${ltU}`);
+    if (xFam >= v.mult) motivos.push(`Vende ${dec(xFam)}× su familia`);
+    const pocos = ing < v.min;
+    // recompra: cubrir lead time + ciclo de revisión con la velocidad de los últimos 7 días
+    let q = Math.max(0, Math.ceil(vel7*(ltU+p.rev) - stock));
+    if (q>0 && moq) q = Math.max(moq, Math.ceil(q/12)*12);
+    const tallesAg = Object.entries(talles).filter(([,[i,s]])=>s/i>=0.9).map(([t])=>t);
+    const tallesLentos = Object.entries(talles).filter(([,[i,s]])=>s/i<0.5).map(([t])=>t);
+    const locVenden = Object.entries(locales).sort((a,b)=>b[1][0]-a[1][0]);
+    let estado, accion;
+    if (pocos && motivos.length){ estado='muestra'; accion=`Muestra chica (${ing} u.): pedir una tanda corta antes de apostar fuerte.`; }
+    else if (promo && motivos.length){ estado='promo'; accion=`El pico vino con la promo (${promo}). Esperar 7 días sin promo: hoy vende ${dec(vel7)} u./día.`; }
+    else if (!motivos.length){ estado='normal'; accion = xFam<0.6 ? `Vende ${dec(xFam)}× su familia: lento. No recomprar; si a los 30 días sigue igual, pasa a promo.` : 'Venta normal. Seguir mirando.'; }
+    else {
+      estado = stock<=0 || agota < ltU/2 ? 'urgente' : 'vuela';
+      const tanda = moq ? Math.max(moq, Math.ceil(q/2/12)*12) : Math.ceil(q/2);
+      accion = edad<14 && tanda<q
+        ? `Recomprar ${fmt(q)} unidades en dos tandas: ${fmt(tanda)} ahora y el resto según cómo siga la venta${lt==null?' (lead time supuesto)':''}`
+        : `Recomprar ${fmt(q)} unidades${lt==null?' (lead time supuesto)':''}`;
+      if (tallesAg.length && tallesLentos.length) accion += `, cargando la curva a ${tallesAg.join('/')} (agotados) y menos ${tallesLentos.join('/')}`;
+      const quieto = Object.entries(locales).filter(([,[vd,st]])=>st>vd);
+      if (quieto.length && stock>0) accion += `. Mientras llega, transferir de ${quieto.map(x=>x[0]).join(', ')} a ${locVenden[0][0]}`;
+      accion += '.';
+    }
+    return { sku,prod,prov,fam,ing,dias,stock,lt,ltU,costo,moq,talles,locales,promo,edad,vendido,vel,vel7,pct,agota,xFam,diasSinStock,motivos,pocos,q,estado,accion,inv:q*costo,tallesAg };
+  });
+}
+
+function curva(f){
+  const W=220,H=60, n=Math.max(f.edad, 14);
+  let acc=0; const pts = f.dias.map((x,i)=>{ acc+=(x||0); return [(i+1)/n*W, H - Math.min(1,acc/f.ing)*H]; });
+  const fam = (FAM_VEL[f.fam]||1)*n/f.ing;
+  const sin = f.dias.map((x,i)=>x===null?`<rect x="${i/n*W}" y="0" width="${W/n}" height="${H}" fill="rgba(244,63,94,.18)"/>`:'').join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="h-16 w-full" preserveAspectRatio="none">${sin}
+    <line x1="0" y1="${H}" x2="${W}" y2="${H-Math.min(1,fam)*H}" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1.2"/>
+    <polyline fill="none" stroke="#a3e635" stroke-width="2.2" points="0,${H} ${pts.map(p=>p.join(',')).join(' ')}"/></svg>`;
+}
+
+const V_EST = { urgente:['Urgente','bg-rose-500 text-white'], vuela:['Vuela','bg-lime-400 text-slate-900'], promo:['Pico por promo','bg-amber-500/30 text-amber-200'], muestra:['Muestra chica','bg-slate-500/30 text-slate-200'], normal:['Normal','bg-white/10 text-slate-300'] };
+function renderVuelan(){
+  const fs = calcVuelan();
+  const alert = fs.filter(f=>f.estado==='urgente'||f.estado==='vuela').sort((a,b)=>a.agota-b.agota);
+  const obs = fs.filter(f=>!alert.includes(f));
+  $('#nVuelan').textContent = alert.length;
+  const perdida = alert.filter(f=>f.stock<=0).reduce((a,f)=>a+f.vel7*f.ltU,0);
+  $('#vKpis').innerHTML = [
+    ['Ingresos últimos 30 días', fs.length, `${fmt(fs.reduce((a,f)=>a+f.ing,0))} u. ingresadas`, 'text-slate-100'],
+    ['Vuelan', alert.length, `${alert.filter(f=>f.estado==='urgente').length} urgentes`, 'text-lime-300'],
+    ['Ya agotados', alert.filter(f=>f.stock<=0).length, perdida?`≈ ${fmt(perdida)} u. de venta en riesgo hasta reponer`:'—', 'text-rose-300'],
+    ['Recompra sugerida', pesos(alert.reduce((a,f)=>a+f.inv,0)), `${fmt(alert.reduce((a,f)=>a+f.q,0))} u. a costo`, 'text-violet-300'],
+  ].map(([t,v,s,c])=>`<div class="glass rounded-2xl p-3"><p class="text-[11px] text-slate-400">${t}</p><p class="mt-1 text-xl font-bold ${c}">${v}</p><p class="text-[11px] text-slate-500">${s}</p></div>`).join('');
+
+  $('#vLista').innerHTML = alert.map(f=>{
+    const [en,ec] = V_EST[f.estado];
+    const maxLoc = Math.max(...Object.values(f.locales).map(x=>x[0]));
+    return `<div class="glass rounded-2xl p-4">
+      <div class="flex flex-wrap items-center gap-2"><span class="chip ${ec}">${en}</span><b>${f.prod}</b><span class="font-mono text-[11px] text-slate-500">${f.sku}</span><span class="ml-auto text-[11px] text-slate-400">${f.prov} · entró hace ${f.edad} días</span></div>
+      <div class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-[1fr_1.2fr]">
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          ${[['Vendido',`${fmt(f.vendido)} de ${fmt(f.ing)} · <b class="text-lime-300">${fmt(f.pct*100)} %</b>`],['Velocidad',`${dec(f.vel)} u./día<br><span class="text-slate-500">últ. 7: ${dec(f.vel7)}</span>`],['Días para agotar', f.stock<=0?'<b class="text-rose-300">agotado</b>':`<b class="${f.agota<f.ltU?'text-rose-300':''}">${fmt(f.agota)}</b> <span class="text-slate-500">vs LT ${f.ltU}${f.lt==null?' <span class="chip falt">supuesto</span>':''}</span>`],['Vs. su familia',`<b>${dec(f.xFam)}×</b> <span class="text-slate-500">${f.fam}</span>`]].map(([a,b])=>`<div class="rounded-lg bg-white/5 p-2"><p class="text-[10px] text-slate-400">${a}</p><p>${b}</p></div>`).join('')}
+        </div>
+        <div class="rounded-lg bg-white/5 p-2"><p class="text-[10px] text-slate-400">Venta acumulada desde el ingreso <span class="text-lime-300">━ este</span> <span>┅ familia</span>${f.diasSinStock?' <span class="text-rose-300">▮ sin stock</span>':''}</p>${curva(f)}</div>
+      </div>
+      <div class="mt-3 grid gap-3 md:grid-cols-2">
+        <div><p class="text-[10px] uppercase tracking-wide text-slate-400">Por talle (vendido / ingresado)</p>
+          <div class="mt-1 space-y-1">${Object.entries(f.talles).map(([t,[i,s]])=>`<div class="flex items-center gap-2 text-[11px]"><span class="w-8">${t}</span><div class="bar flex-1"><i style="width:${s/i*100}%;background:${s/i>=.9?'#f43f5e':s/i>=.5?'#a3e635':'#64748b'}"></i></div><span class="w-14 text-right text-slate-400">${s}/${i}</span></div>`).join('')}</div></div>
+        <div><p class="text-[10px] uppercase tracking-wide text-slate-400">Por local (vendido · stock)</p>
+          <div class="mt-1 space-y-1">${Object.entries(f.locales).map(([l,[vd,st]])=>`<div class="flex items-center gap-2 text-[11px]"><span class="w-24 truncate">${l}</span><div class="bar flex-1"><i style="width:${vd/maxLoc*100}%;background:#0ea5e9"></i></div><span class="w-16 text-right text-slate-400">${vd} · <span class="${st===0?'text-rose-300':''}">${st}</span></span></div>`).join('')}</div></div>
+      </div>
+      <div class="mt-3 flex flex-wrap gap-1">${f.motivos.map(m=>`<span class="chip bg-lime-400/15 text-lime-200">${m}</span>`).join('')}${f.moq==null?'<span class="chip falt">MOQ faltante</span>':''}</div>
+      <div class="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-white/5 p-2 text-xs"><b class="flex-1">→ ${f.accion}</b>${f.q?`<span class="text-slate-400">${pesos(f.inv)}</span><button class="rounded-lg bg-violet-500/90 px-2 py-1 font-bold text-white">Sumar a OC</button>`:''}</div>
+    </div>`;}).join('') || '<p class="text-sm text-slate-500">Ningún ingreso reciente cumple los criterios.</p>';
+
+  $('#vObs').innerHTML = obs.map(f=>{ const [en,ec]=V_EST[f.estado]; return `<div class="rounded-xl bg-white/5 p-3"><div class="flex items-center gap-2"><span class="chip ${ec}">${en}</span><b>${f.prod}</b></div>
+    <p class="mt-1 text-slate-400">Entró hace ${f.edad} días · ${fmt(f.vendido)}/${fmt(f.ing)} vendido (${fmt(f.pct*100)} %) · ${dec(f.xFam)}× su familia</p>
+    <p class="mt-1 font-semibold">${f.accion}</p></div>`; }).join('');
 }
 
 function abrirDetalle(sku){
