@@ -36,5 +36,31 @@
 - `requerimientos.cargar` / `.gestionar` / `.tareas` / `.rubros` → [[Requerimientos]]: cargar y confirmar (rol `locales`), bandeja y rubros (rol `arquitecto`), Mis tareas (rol `mantenimiento`, 04/11/2026).
 - `compras_precios.view` → [[Comparativa de precios]] (asignado a administrador y compras).
 
+### Sumados en noviembre 2026 (todos visibles en Roles; repaso del 30/11/2026)
+| Permiso | Pantalla | Roles que lo traen |
+|---|---|---|
+| `ordenes_compra.view` · `.ver_todas` · `.compras` · `.flexxus` · `.autorizar` · `.tildar` · `.admin` | [[Órdenes de compras]] | view: administracion, arquitecto, compras, deposito · ver_todas: administracion, compras · compras: compras · flexxus y tildar: administracion · autorizar y admin: individuales |
+| `analisis_ventas.view` | Compras → [[Análisis ventas]] | ninguno (admin; se da individual) |
+| `polo52.transferencias.view` / `.mark` | Polo 52 → Transferencias y Mi repo | polo52 |
+| `polo52.mapeo.view` / `.escanear` / `.gestionar` | [[Mapeo Polo 52]] | polo52 |
+| `deposito.cajas.view` / `.escanear` / `.gestionar` / `.borrar` | Depósito → Mapeo de cajas ([[Mapeo depósito]]) | deposito |
+| `repo_escaneo.view` / `.cargar` | [[Reposición por escaneo]] | deposito |
+| `rrhh.horarios.view` | RR. HH. → Carga horaria | rr_hh (modificar: solo admin y rol rr_hh por `private.es_rrhh()`; `rrhh.horarios.edit` quedó sin uso) |
+| `rrhh.marcaciones.view` | RR. HH. → Marcaciones | rr_hh (subir el Excel: solo admin y rr_hh) |
+| `cambios_horario.view` / `.cargar` | RR. HH. / Locales → Planilla cambios de horario | view: rr_hh · cargar: locales (aprueban admin y rr_hh) |
+| `arqueos.view` / `.edit` | Tesorería → Arqueos de locales | tesoreria |
+| `flexxus.view` / `.clasificar` | Administración → [[Flexxus]] | ninguno (individual) |
+| `tablero_locales.view` | Administración → [[Tablero locales]] | ninguno (individual) |
+| `stock_valorizado.view` | Administradores → [[Stock valorizado]] | ninguno (individual) |
+| `tareas.view` | WEB → Organizador de tareas | web |
+
+### Sin permiso propio (a propósito)
+- **Mi repo y Control físico de Depósito**: los ve quien tiene rol `deposito` o legajo de Depósito Indo (`veMiRepoDeposito`, `soloDeposito` en `areas.ts`). La clave `deposito.mi_repo` de la ruta no existe en la tabla: no se da por permiso.
+- **Chat IA** (`/chat-ia`): solo admin (`AdminRoute`); `chat_ia.view` no está en la tabla.
+- `mayorista.stock.ajustar` (sacar líneas de Tapera): solo admin desde el 20/11, no se lista en Roles.
+
+### Cómo revisar que no falte nada
+Comparar las claves de `can('…')`, `permiso: '…'`, `<PermissionRoute permiso>` y `tengo_permiso('…')` (en `sql/`) contra `permisosCatalogo.ts`; las `area_*.view` las arma `claveArea()` y no van en el catálogo.
+
 ## Pruebas de RLS
 Patrón: `begin; select set_config('request.jwt.claims', '{"sub":"<uuid>","role":"authenticated"}', true); set local role authenticated; ...; rollback;`

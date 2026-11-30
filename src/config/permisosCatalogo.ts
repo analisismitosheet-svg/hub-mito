@@ -45,6 +45,7 @@ import {
   ReceiptText,
   KanbanSquare,
   MapPin,
+  BarChart3,
 } from 'lucide-react'
 
 /**
@@ -237,7 +238,13 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
       { clave: 'ordenes_compra.ver_todas', label: 'Ver todas las OC (no solo las propias y las de su área)' },
       { clave: 'ordenes_compra.flexxus', label: 'Tildar OC / remito / factura en Flexxus' },
       { clave: 'ordenes_compra.autorizar', label: 'Autorizar desde el hub' },
+      { clave: 'ordenes_compra.tildar', label: 'Tildar validación, enviada y aceptada (sin editar, cancelar ni Dragon)' },
+      { clave: 'ordenes_compra.admin', label: 'Administrador del módulo: borrar, autorizadores y claves' },
     ],
+  },
+  {
+    id: 'analisis-ventas', areaId: 'compras', titulo: 'Análisis ventas', descripcion: 'Venta por día, semana, mes y año por proveedor, línea y grupo',
+    icon: BarChart3, color: '#7c3aed', acciones: { ver: 'analisis_ventas.view' },
   },
   {
     id: 'comparativa-precios', areaId: 'compras', titulo: 'Comparativa de precios', descripcion: 'Precios contra la competencia',
