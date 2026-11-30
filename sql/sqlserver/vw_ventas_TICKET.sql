@@ -4,8 +4,8 @@
 -- (ContadorClientes.tsx / TasaConversion.tsx), via config_app 'contador_vista_ventas'.
 --
 -- Lee las bases DRAGONFISH_* que el Replicador copia a ESTA PC (desde que estan
--- replicadas localmente salen de aca, que es lo que las mantiene al dia). La unica
--- excepcion es RUTA9D2, que todavia sale del servidor principal con OPENQUERY.
+-- replicadas localmente salen de aca, que es lo que las mantiene al dia). Desde el
+-- 30/11/2026 RUTA9D2 tambien (antes salia del servidor principal con OPENQUERY).
 -- Cada base aporta su COMPROBANTEV (cabecera; 1 fila = 1 comprobante, NO se une
 -- COMPROBANTEVDET porque infla las filas).
 --
@@ -16,7 +16,7 @@
 --   DRAGONFISH_9DEJUL2 -> 9DEJULIO  (la vieja DRAGONFISH_9DEJULIO termino el 2025-08-28)
 --   DRAGONFISH_ESPINOD -> ESPINOD
 --   DRAGONFISH_RIVERAD -> RIVERAD   (sumado 2026-10-30; replicada aca desde el 23/10)
---   DRAGONFISH_RUTA9D2 -> RUTA9D2   (por ahora del servidor principal: ver la nota de abajo)
+--   DRAGONFISH_RUTA9D2 -> RUTA9D2   (de la replica desde el 30/11/2026)
 -- DRAGONFISH_CFU es una FRANQUICIA (CF Ushuaia): no va nunca en ventas/conversion.
 --
 -- Criterio (2026-11-02, igual que Objetivos / ventas_locales_dia de sync-ventas-locales.js):
@@ -38,7 +38,8 @@
 -- principal traia ventas del mismo dia, asi que la conversion de Ruta 9 sale al dia; de
 -- todos modos depende de cada cuanto el principal recibe la sucursal, asi que si se ve
 -- atrasada, mirar ahi. Cuando el Replicador copie bien, cambiar ese bloque por la lectura
--- local (igual que los otros).
+-- local (igual que los otros). -> HECHO el 30/11/2026: la replica ya copia todo (35.583
+-- comprobantes desde 12/2024, igual que el principal) y Ruta 9 se lee de aca.
 --
 -- 9 DE JULIO (2026-11-14): la replica DRAGONFISH_9DEJUL2 se trabo el 13/11 a las 19:18 y la
 -- conversion quedo en 0 mientras el principal ya tenia 99 comprobantes del dia. Desde entonces,
@@ -142,18 +143,12 @@ FROM (
 
   UNION ALL
 
-  -- Ruta 9: del servidor principal (ver la nota RUTA 9 arriba). El filtro va dentro del
-  -- OPENQUERY, asi que por la red vuelven solo sus comprobantes TICKET% (~6 mil filas).
-  SELECT 'RUTA9D2', CAST(Q.FECHA AS date),
-         TRY_CAST(LEFT(LTRIM(COALESCE(NULLIF(LTRIM(RTRIM(Q.HALTAFW)), ''), Q.FHORA)), 2) AS int),
-         Q.DESCFW COLLATE DATABASE_DEFAULT, Q.FTOTAL * Q.SIGNOMOV
-  FROM OPENQUERY([MITO], '
-    SELECT CAST(C.FFCH AS date) AS FECHA, C.HALTAFW, C.FHORA, C.DESCFW, C.FTOTAL, C.SIGNOMOV
-    FROM DRAGONFISH_RUTA9D2.ZooLogic.COMPROBANTEV AS C
-    WHERE C.ANULADO = 0
-      AND (C.DESCFW LIKE ''TICKET%'' OR C.DESCFW LIKE ''FACTURAELECTRONICA%'' OR C.DESCFW LIKE ''NOTADECREDITOELECTRONICA%'')
-      AND C.FFCH >= DATEADD(day, -180, CONVERT(date, GETDATE()))
-  ') AS Q
+  -- Ruta 9: de la replica desde el 30/11/2026 (ver la nota RUTA 9 arriba)
+  SELECT 'RUTA9D2', CAST(C.FFCH AS date),
+         TRY_CAST(LEFT(LTRIM(COALESCE(NULLIF(LTRIM(RTRIM(C.HALTAFW)), ''), C.FHORA)), 2) AS int),
+         C.DESCFW COLLATE DATABASE_DEFAULT, C.FTOTAL * C.SIGNOMOV
+  FROM DRAGONFISH_RUTA9D2.ZooLogic.COMPROBANTEV AS C
+  WHERE C.ANULADO = 0 AND (C.DESCFW LIKE 'TICKET%' OR C.DESCFW LIKE 'FACTURAELECTRONICA%' OR C.DESCFW LIKE 'NOTADECREDITOELECTRONICA%') AND C.FFCH >= DATEADD(day, -180, CONVERT(date, GETDATE()))
 ) AS T
 GROUP BY T.LOCAL, T.FECHA, CASE WHEN T.FECHA >= DATEADD(day, -7, CONVERT(date, GETDATE())) THEN T.HORA END;
 GO

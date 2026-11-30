@@ -8,8 +8,8 @@
  * NOTADECREDITOELECTRONICA% no anulados (sin remitos), TOTAL = suma de FTOTAL × SIGNOMOV (las notas
  * de crédito vienen en positivo con SIGNOMOV -1, así restan) y TICKETS = cantidad de TICKETFACTURA +
  * FACTURAELECTRONICA. Es la misma venta que usaba el Excel de objetivos. La WEB (punto 39 de 9 de
- * Julio) es un local aparte, así que 9 de Julio no cuenta ese punto. Lee el COMPROBANTEV de cada base en el servidor principal
- * (SQL_SERVER del .env), solo lectura; los locales con servidor: 'local' se leen del SQL de esta PC (SQL2_*, usuario de Windows).
+ * Julio) es un local aparte, así que 9 de Julio no cuenta ese punto. Lee el COMPROBANTEV de cada base, solo lectura:
+ * las replicadas en el SQL de esta PC (SQL2_*, usuario de Windows; ver BASES_LOCAL) y el resto en el principal (SQL_SERVER).
  *
  * Lo lanza la tarea "MITO - Pedidos franquicias" (sync-franquicias-dragon.ps1, cada 1 min), pero
  * corre de verdad una vez por hora (marca en data/sync-ventas-locales.ultimo).
@@ -60,11 +60,9 @@ const LOCALES = {
   CFR9: ['DRAGONFISH_CFR9'],
   CFRA: ['DRAGONFISH_CFRA'],
   DINOD: ['DRAGONFISH_DINOD'],
-  // Desde 25/11/2026 Espinosa se lee del SQL de esta PC (SQL2_*): en el principal dejó de llegar después del 23/11
-  ESPINOD: { bases: ['DRAGONFISH_ESPINOD'], servidor: 'local' },
+  ESPINOD: ['DRAGONFISH_ESPINOD'],
   GPAZD: ['DRAGONFISH_GRALPAZ'],
-  // Desde 30/11/2026 Libertad también se lee de la réplica de esta PC
-  LIBERD: { bases: ['DRAGONFISH_LIBERD'], servidor: 'local' },
+  LIBERD: ['DRAGONFISH_LIBERD'],
   MUNOZ: ['DRAGONFISH_MUNOZ'],
   NVOCED: ['DRAGONFISH_NVOCED2'],
   RIVERAD: ['DRAGONFISH_RIVERAD'],
@@ -72,6 +70,22 @@ const LOCALES = {
   VCPD: ['DRAGONFISH_VCPD'],
   WALMARTD: ['DRAGONFISH_WALMARTD'],
 }
+
+/**
+ * Regla (30/11/2026): todo lo que tiene réplica del Replicador en esta PC se lee de acá (SQL2_*);
+ * el principal solo para las bases que no están replicadas. Se elige base por base (9 de Julio junta
+ * la base vieja, solo en el principal, con la réplica de la nueva). Se cambia con VENTAS_BASES_LOCAL.
+ */
+const BASES_LOCAL = new Set(
+  (
+    cfg('VENTAS_BASES_LOCAL') ||
+    'DRAGONFISH_9DEJUL2,DRAGONFISH_CFD,DRAGONFISH_CFPO,DRAGONFISH_CFR4,DRAGONFISH_ESPINOD,DRAGONFISH_LIBERD,' +
+      'DRAGONFISH_MUNOZ,DRAGONFISH_NVOCED2,DRAGONFISH_RIVERAD,DRAGONFISH_RUTA9D2,DRAGONFISH_VCPD'
+  )
+    .split(',')
+    .map((b) => b.trim().toUpperCase())
+    .filter(Boolean),
+)
 
 function anotar(texto) {
   const linea = `${new Date().toLocaleString('sv-SE')}  ${texto}`
@@ -119,9 +133,15 @@ async function main() {
   })
 
   const filas = []
-  const definiciones = Object.entries(LOCALES).map(([local, def]) => {
-    const { bases, filtro = VENTA, servidor = 'principal' } = Array.isArray(def) ? { bases: def } : def
-    return { local, bases, filtro, servidor }
+  // Cada local se parte en hasta dos lecturas: sus bases replicadas (acá) y las que no (principal)
+  const definiciones = Object.entries(LOCALES).flatMap(([local, def]) => {
+    const { bases, filtro = VENTA } = Array.isArray(def) ? { bases: def } : def
+    const enLocal = bases.filter((b) => BASES_LOCAL.has(b.toUpperCase()))
+    const enPrincipal = bases.filter((b) => !BASES_LOCAL.has(b.toUpperCase()))
+    return [
+      ...(enPrincipal.length ? [{ local, bases: enPrincipal, filtro, servidor: 'principal' }] : []),
+      ...(enLocal.length ? [{ local, bases: enLocal, filtro, servidor: 'local' }] : []),
+    ]
   })
   const leer = async (p, tipoFecha, { local, bases, filtro }) => {
     // Las notas de crédito vienen con FTOTAL positivo y SIGNOMOV = -1: el total es FTOTAL × SIGNOMOV
@@ -159,13 +179,25 @@ async function main() {
     }
   }
 
+  // Un local con bases en los dos servidores puede traer el mismo día dos veces: se suman
+  const porDia = new Map()
+  for (const f of filas) {
+    const k = `${f.local}|${f.fecha}`
+    const a = porDia.get(k)
+    if (a) {
+      a.total += f.total
+      a.tickets += f.tickets
+    } else porDia.set(k, { ...f })
+  }
+  const unidas = [...porDia.values()]
+
   let cambiadas = 0
-  for (let i = 0; i < filas.length; i += 1000) {
-    cambiadas += Number(await rpc('ventas_locales_dia_sync', { p_token: token, p_filas: filas.slice(i, i + 1000) })) || 0
+  for (let i = 0; i < unidas.length; i += 1000) {
+    cambiadas += Number(await rpc('ventas_locales_dia_sync', { p_token: token, p_filas: unidas.slice(i, i + 1000) })) || 0
   }
   fs.mkdirSync(path.dirname(MARCA), { recursive: true })
   fs.writeFileSync(MARCA, String(Date.now()))
-  if (cambiadas || todo) anotar(`Desde ${desde}: ${filas.length} días·local leídos, ${cambiadas} nuevos o cambiados`)
+  if (cambiadas || todo) anotar(`Desde ${desde}: ${unidas.length} días·local leídos, ${cambiadas} nuevos o cambiados`)
 }
 
 main().catch((e) => {

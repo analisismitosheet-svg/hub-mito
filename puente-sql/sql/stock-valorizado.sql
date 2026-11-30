@@ -57,6 +57,23 @@ INSERT INTO #fuera (base) VALUES
   ('DRAGONFISH_9DEJULIO'),
   ('DRAGONFISH_CFW');
 
+/* ---- 0b. Bases replicadas en DESKTOP-OA4GU6I ----
+   Regla del 30/11/2026: lo que tiene réplica del Replicador SQL se lee de la réplica
+   (servidor vinculado [DESKTOP-OA4GU6I] de este SQL, el mismo que usa
+   DWH.dbo.vw_FACT_VENTAS_STOCK); el resto, de acá. Solo cambia de dónde sale el
+   ZooLogic.COMB de esa base: costos, clasificaciones y descripciones siguen igual.
+   Al sumar una réplica nueva, agregarla acá (no hace falta reiniciar el puente). */
+IF OBJECT_ID('tempdb..#replica') IS NOT NULL DROP TABLE #replica;
+CREATE TABLE #replica (base sysname PRIMARY KEY);
+INSERT INTO #replica (base) VALUES
+  ('DRAGONFISH_9DEJUL2'), ('DRAGONFISH_CFD'), ('DRAGONFISH_CFPO'), ('DRAGONFISH_CFR4'),
+  ('DRAGONFISH_ESPINOD'), ('DRAGONFISH_FABRICA'), ('DRAGONFISH_LIBERD'), ('DRAGONFISH_MUNOZ'),
+  ('DRAGONFISH_NVOCED2'), ('DRAGONFISH_RIVERAD'), ('DRAGONFISH_RUTA9D2'), ('DRAGONFISH_VCPD');
+
+IF OBJECT_ID('tempdb..#comb') IS NOT NULL DROP TABLE #comb;
+CREATE TABLE #comb (COART varchar(60) COLLATE DATABASE_DEFAULT, COCANT float, ENTRANSITO float);
+DECLARE @src nvarchar(300);
+
 /* ---- 1. Costo por artículo: lista "Compra" (LISTA0) de DRAGONFISH_INDOD ----
    La base de costos es INDO, no MITO (lo marcó el usuario el 28/10/2026): ahí
    está cargada la lista Compra entera (99.025 artículos contra 18.614 en MITO). */
@@ -260,6 +277,16 @@ BEGIN
       SET @tc = CASE @b WHEN 'DRAGONFISH_NOMED' THEN N'#costo9' WHEN 'DRAGONFISH_OUTLETD' THEN N'#costoout' ELSE N'#costo' END;
       SET @tr = CASE @b WHEN 'DRAGONFISH_OUTLETD' THEN N'#costo' ELSE N'#costo9' END;
       SET @resp = CASE WHEN @b IN ('DRAGONFISH_FABRICA', 'DRAGONFISH_OUTLETD') THEN 1 ELSE 0 END;
+      -- base replicada: su COMB (solo filas con stock o en tránsito) viene de DESKTOP-OA4GU6I
+      SET @src = QUOTENAME(@b) + N'.ZooLogic.COMB';
+      IF EXISTS (SELECT 1 FROM #replica r WHERE r.base = @b)
+      BEGIN
+        TRUNCATE TABLE #comb;
+        SET @sql = N'INSERT INTO #comb (COART, COCANT, ENTRANSITO)
+          SELECT q.COART, q.COCANT, q.ENTRANSITO FROM OPENQUERY([DESKTOP-OA4GU6I], ''SELECT COART, CAST(COCANT AS float) AS COCANT, CAST(ENTRANSITO AS float) AS ENTRANSITO FROM ' + QUOTENAME(@b) + N'.ZooLogic.COMB WHERE COCANT > 0 OR ENTRANSITO > 0'') q;';
+        EXEC sp_executesql @sql;
+        SET @src = N'#comb';
+      END
       SET @sql = N'
         INSERT INTO #bases (base, unidades, valorizado, unidades_sin_costo, skus, transito, transito_val)
         SELECT @b,
@@ -269,7 +296,7 @@ BEGIN
                COUNT(*),
                SUM(q.trans),
                SUM(q.trans * ISNULL(COALESCE(k.costo, k9.costo), 0))
-          FROM ' + QUOTENAME(@b) + N'.ZooLogic.COMB c
+          FROM ' + @src + N' c
           CROSS APPLY (SELECT CASE WHEN c.ENTRANSITO > 0 THEN CAST(c.ENTRANSITO AS float) ELSE 0 END AS trans) t
           CROSS APPLY (SELECT CASE WHEN c.COCANT > 0 THEN CAST(c.COCANT AS float) ELSE 0 END + t.trans AS cant, t.trans) q
           LEFT JOIN ' + @tc + N' k ON k.art = LTRIM(RTRIM(c.COART))
@@ -286,7 +313,7 @@ BEGIN
                SUM(q.trans),
                SUM(q.trans * ISNULL(COALESCE(k.costo, k9.costo), 0)),
                COUNT(*)
-          FROM ' + QUOTENAME(@b) + N'.ZooLogic.COMB c
+          FROM ' + @src + N' c
           CROSS APPLY (SELECT CASE WHEN c.ENTRANSITO > 0 THEN CAST(c.ENTRANSITO AS float) ELSE 0 END AS trans) t
           CROSS APPLY (SELECT CASE WHEN c.COCANT > 0 THEN CAST(c.COCANT AS float) ELSE 0 END + t.trans AS cant, t.trans) q
           LEFT JOIN ' + @tc + N' k ON k.art = LTRIM(RTRIM(c.COART))
