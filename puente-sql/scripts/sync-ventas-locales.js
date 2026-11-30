@@ -63,7 +63,8 @@ const LOCALES = {
   // Desde 25/11/2026 Espinosa se lee del SQL de esta PC (SQL2_*): en el principal dejó de llegar después del 23/11
   ESPINOD: { bases: ['DRAGONFISH_ESPINOD'], servidor: 'local' },
   GPAZD: ['DRAGONFISH_GRALPAZ'],
-  LIBERD: ['DRAGONFISH_LIBERD'],
+  // Desde 30/11/2026 Libertad también se lee de la réplica de esta PC
+  LIBERD: { bases: ['DRAGONFISH_LIBERD'], servidor: 'local' },
   MUNOZ: ['DRAGONFISH_MUNOZ'],
   NVOCED: ['DRAGONFISH_NVOCED2'],
   RIVERAD: ['DRAGONFISH_RIVERAD'],
