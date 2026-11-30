@@ -132,7 +132,12 @@ export default function ResumenNovedades() {
     if (fLocal) query = query.eq('local', fLocal)
     if (fTipo) query = query.eq('tipo', fTipo)
     const t = q.trim().toUpperCase()
-    if (t) query = query.or(`nombre_completo.ilike.%${t}%,numero.ilike.%${t}%,local.ilike.%${t}%,novedad.ilike.%${t}%`)
+    if (t) {
+      // Elegido de la lista ("1130 - MAUVESIN JOSEFINA"): se busca solo por legajo
+      const m = t.match(/^(\d+)\s*-\s*.+$/)
+      if (m) query = query.eq('numero', m[1])
+      else query = query.or(`nombre_completo.ilike.%${t}%,numero.ilike.%${t}%,local.ilike.%${t}%,novedad.ilike.%${t}%`)
+    }
     const [tes, mts, tps] = await Promise.all([
       cargarTodas(query),
       nombresMotivos(),
