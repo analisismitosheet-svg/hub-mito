@@ -32,7 +32,30 @@ export interface ClienteFranquicia {
 }
 
 /** Código de cliente normalizado a 5 dígitos (Dragon usa ceros adelante). */
-export const claveCliente = (n: string | null | undefined) => String(n ?? '').trim().padStart(5, '0')
+/**
+ * Listas de precios de DRAGONFISH_MITO (ZooLogic.LPRECIO, 30/11/2026). La Reposición automática
+ * ofrece con la del cliente (franquicias_clientes.lista_precio, por defecto LISTA2 = MAYOR).
+ */
+export const LISTAS_PRECIO: Array<{ codigo: string; nombre: string }> = [
+  { codigo: 'LISTA2', nombre: 'MAYOR' },
+  { codigo: 'LISTA3', nombre: 'FRANQUICIAS' },
+  { codigo: 'LISTA1', nombre: 'Contado' },
+  { codigo: 'LISTA4', nombre: 'Empleados' },
+  { codigo: 'LISTA5', nombre: 'Oferta / OUTLET' },
+  { codigo: 'LISTA6', nombre: 'WEB OFERTA' },
+  { codigo: 'LISTA7', nombre: 'WEB CAPTAIN FIN OFERTA' },
+  { codigo: 'LISTA8', nombre: 'USINA' },
+  { codigo: 'LISTA9', nombre: 'PRODUCCION' },
+  { codigo: 'LISTA0', nombre: 'Compra' },
+  { codigo: 'OUTLET', nombre: 'OUTLET - GPAZ' },
+  { codigo: 'USINA', nombre: 'USINA-OUTLET' },
+  { codigo: 'EXPOR', nombre: 'EXPORTACION' },
+  { codigo: 'FABRIC', nombre: 'LP PRODUCCION' },
+  { codigo: 'DOLAR', nombre: 'DOLARES' },
+]
+export const nombreListaPrecio = (c: string | null | undefined) => LISTAS_PRECIO.find((l) => l.codigo === c)?.nombre ?? c ?? 'MAYOR'
+
+export const claveCliente =(n: string | null | undefined) => String(n ?? '').trim().padStart(5, '0')
 
 /** 'DRAGONFISH_CFU' -> 'CFU' (clave de la franquicia en propuestas/contactos). */
 export const claveFranquicia = (base: string) => String(base ?? '').toUpperCase().replace(/^DRAGONFISH_/, '')

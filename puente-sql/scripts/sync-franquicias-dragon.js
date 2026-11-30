@@ -5,7 +5,8 @@
  *
  *   node scripts/sync-franquicias-dragon.js
  *
- * - Cliente y lista por franquicia: FRANQUICIAS (abajo). Lista MAYOR = LISTA2 en Dragon.
+ * - Cliente por franquicia: FRANQUICIAS (abajo). Lista: la de la propuesta (`lista`, la reposición
+ *   automática guarda la del cliente, sql/franquicias_lista_precio.sql); sin lista, MAYOR = LISTA2.
  * - Observaciones: "01140 (CF Ushuaia - Argentina S.R.L.) - Propuesta P-001" + comentario del cliente.
  * - Lo que sale de Polo 52 va en un pedido aparte con Obs "LLEGA DESDE POLO52 - ..." (25/11/2026,
  *   sql/franquicias_pedido_polo.sql). Si falla solo ese, queda el de MITO y se reintenta el de Polo.
@@ -93,6 +94,8 @@ async function main() {
     // propuesta es vieja y no lo trae, se usa el de la franquicia.
     const cliente = String(p.cliente_id ?? '').trim() || f?.cliente
     const descripcion = String(p.cliente_nombre ?? '').trim() || f?.descripcion || ''
+    // Lista de la propuesta (la automática guarda la del cliente al armarse; las manuales, MAYOR)
+    const lista = /^[A-Z0-9]{1,10}$/.test(String(p.lista ?? '')) ? String(p.lista) : 'LISTA2'
     // Lo de MITO y lo de Polo van en pedidos separados (la RPC ya trae el reparto por ítem).
     // Si el de MITO ya estaba cargado (reintento porque falló el de Polo), solo se manda el de Polo.
     let pedido = String(p.dragon_pedido ?? '').trim() || null
@@ -108,13 +111,13 @@ async function main() {
       const deMito = p.items.map((i) => ({ ...i, cantidad: Number(i.mito ?? i.cantidad) || 0 })).filter((i) => i.cantidad > 0)
       const dePolo = p.items.map((i) => ({ ...i, cantidad: Number(i.polo) || 0 })).filter((i) => i.cantidad > 0)
       if (!pedido && deMito.length) {
-        const r = await crearPedido({ cliente, lista: 'LISTA2', obs, items: deMito, fecha })
+        const r = await crearPedido({ cliente, lista, obs, items: deMito, fecha })
         if (!r.ok) throw new Error(r.detalle)
         pedido = String(r.numero ?? r.codigo)
       }
       if (dePolo.length) {
         try {
-          const r = await crearPedido({ cliente, lista: 'LISTA2', obs: `LLEGA DESDE POLO52 - ${obs}`, items: dePolo, fecha })
+          const r = await crearPedido({ cliente, lista, obs: `LLEGA DESDE POLO52 - ${obs}`, items: dePolo, fecha })
           if (r.ok) pedidoPolo = String(r.numero ?? r.codigo)
           else throw new Error(r.detalle)
         } catch (e) {

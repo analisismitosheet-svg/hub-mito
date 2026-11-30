@@ -13,7 +13,9 @@
  *   - venta: VISTAS_CONSOLIDADAS.dbo.venta_franquicias de la base del cliente (facturas suman,
  *     notas de crédito restan)
  *   - stock del cliente: vw_STOCK_SUCURSALES_REAL por BD_ORIGEN = sucursal de la base
- *   - stock MITO: vw_STOCK_SKU_MITO · precio y descripción: vw_ARTICULOS_MITO
+ *   - stock MITO: vw_STOCK_SKU_MITO · precio y descripción: vw_ARTICULOS_MITO (MAYOR); si el
+ *     cliente tiene otra lista (lista_precio, sql/franquicias_lista_precio.sql), el precio sale de
+ *     PRECIOAR de esa lista
  *   - stock Polo 52: vw_STOCK_SKU_POLO (sql/vw_STOCK_SKU_POLO.sql), completa lo que MITO no cubre
  *   - sugerido = máx(0, mín(vendido − stock cliente, stock MITO + stock Polo))
  *     con el tilde «Reponer todo lo vendido» del cliente (reponer_todo, sql/franquicias_reponer_todo.sql):
@@ -189,6 +191,30 @@ function armarItems(c) {
     infoArt.set(a, i)
   }
 
+  // Lista de precios del cliente (franquicias_clientes.lista_precio, sql/franquicias_lista_precio.sql).
+  // vw_ARTICULOS_MITO trae la MAYOR (LISTA2); con otra lista el precio sale de PRECIOAR de esa lista:
+  // el vigente del artículo + color o, si el color no tiene, el general del artículo.
+  const lista = /^[A-Z0-9]{1,10}$/.test(String(c.lista ?? '')) ? String(c.lista) : 'LISTA2'
+  let precioLista = null
+  if (lista !== 'LISTA2') {
+    precioLista = new Map()
+    for (const f of leerJson(`
+      SELECT a, c, p FROM (
+        SELECT LTRIM(RTRIM(P.ARTICULO)) AS a, LTRIM(RTRIM(ISNULL(P.CCOLOR, ''))) AS c, P.PDIRECTO AS p,
+               ROW_NUMBER() OVER (PARTITION BY LTRIM(RTRIM(P.ARTICULO)), LTRIM(RTRIM(ISNULL(P.CCOLOR, '')))
+                                  ORDER BY P.FECHAVIG DESC, P.HMODIFW DESC) AS rn
+          FROM MITO.DRAGONFISH_MITO.ZooLogic.PRECIOAR P
+         WHERE P.LISTAPRE = ${lit(lista)} AND P.PDIRECTO IS NOT NULL AND LTRIM(RTRIM(P.ARTICULO)) IN (${enArts})) X
+       WHERE rn = 1 FOR JSON PATH`)) {
+      const p = Number(f.p) || 0
+      if (p > 0) precioLista.set(`${parte(f.a)}|${parte(f.c)}`, p)
+    }
+  }
+  const precioDe = (k, art, color, a) => {
+    if (!precioLista) return precioSku.get(k) ?? a?.precio ?? null
+    return precioLista.get(`${parte(art)}|${parte(color)}`) ?? precioLista.get(`${parte(art)}|`) ?? null
+  }
+
   return ventas
     .map((v) => {
       const k = sku(v.art, v.color, v.talle)
@@ -209,18 +235,20 @@ function armarItems(c) {
         stock_polo: sp,
         // Tope siempre: MITO + Polo. «Reponer todo» no descuenta el stock del cliente.
         sugerido: Math.max(0, Math.min(c.reponer_todo ? vendido : vendido - sc, sm + sp)),
-        precio: precioSku.get(k) ?? a?.precio ?? null,
+        precio: precioDe(k, v.art, v.color, a),
       }
     })
     .sort((x, y) => y.sugerido - x.sugerido || y.vendido - x.vendido || x.art.localeCompare(y.art))
 }
 
 async function main() {
-  // Prueba sin guardar nada:  node scripts/reposicion-franquicias-auto.js --probar DRAGONFISH_CFU "SUCURSAL" 2026-10-26 2026-10-26 [--todo]
+  // Prueba sin guardar nada:  node scripts/reposicion-franquicias-auto.js --probar DRAGONFISH_CFU "SUCURSAL" 2026-10-26 2026-10-26 [--todo] [--lista LISTA3]
   const iProbar = process.argv.indexOf('--probar')
   if (iProbar >= 0) {
     const [base, sucursal, desde, hasta] = process.argv.slice(iProbar + 1)
-    const items = armarItems({ base, sucursal, desde, hasta, reponer_todo: process.argv.includes('--todo') })
+    const iLista = process.argv.indexOf('--lista')
+    const lista = iLista >= 0 ? process.argv[iLista + 1] : 'LISTA2'
+    const items = armarItems({ base, sucursal, desde, hasta, reponer_todo: process.argv.includes('--todo'), lista })
     const rep = items.filter((i) => i.sugerido > 0)
     console.log(`${items.length} SKU vendidos · ${rep.length} a reponer · ${rep.reduce((s, i) => s + i.sugerido, 0)} u. · $${rep.reduce((s, i) => s + i.sugerido * (i.precio ?? 0), 0)}`)
     console.table(items.slice(0, 15))

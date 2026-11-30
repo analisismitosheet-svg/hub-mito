@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CalendarOff, CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, Play, Save, XCircle } from 'lucide-react'
+import { CalendarOff, CheckCircle2, Clock, Loader2, Play, Save, XCircle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { CLIENTES_REPO, LISTAS_PRECIO, correrAhora, guardarConfigAuto, leerConfigAuto, nombreLista, type ConfigAuto, type LogAuto } from '@/lib/repoDiaria'
+import { correrAhora, guardarConfigAuto, leerConfigAuto, type ConfigAuto, type LogAuto } from '@/lib/repoDiaria'
 
 /**
  * Compras > Repo diaria > Automático: días y hora en que corren solas
@@ -69,64 +69,6 @@ function UltimaCorrida({ log, pendiente }: { log: LogAuto | null; pendiente: str
   )
 }
 
-/**
- * Lista de precios con la que sale el pedido VTD de cada local: una para todos y, si hace
- * falta, otra para algunos locales (manda la del local). Sin elegir = la del último pedido VTD.
- * La usan la repo automática y el botón «Cargar en Dragon».
- */
-function ListasPrecio({ lista, listas, onLista, onListas, fila, etiqueta }: {
-  lista: string | null
-  listas: Record<string, string>
-  onLista: (v: string | null) => void
-  onListas: (v: Record<string, string>) => void
-  fila: string
-  etiqueta: string
-}) {
-  const [abierto, setAbierto] = useState(false)
-  const excepciones = CLIENTES_REPO.filter((c) => listas[c])
-  const sel = 'h-8 rounded-lg border border-line bg-surface px-2 text-xs text-ink'
-  const general = lista ? `${nombreLista(lista)} (${lista})` : 'la del último pedido VTD de cada local'
-  return (
-    <div className={fila}>
-      <span className={etiqueta}>Lista de precios</span>
-      <select value={lista ?? ''} onChange={(e) => onLista(e.target.value || null)} className={sel} aria-label="Lista de precios para todos los locales">
-        <option value="">Como el último pedido VTD</option>
-        {LISTAS_PRECIO.map((l) => <option key={l.codigo} value={l.codigo}>{l.nombre} ({l.codigo})</option>)}
-      </select>
-      <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto} className="inline-flex items-center gap-1 text-xs text-sky-500 hover:text-sky-400">
-        {abierto ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />} Por local{excepciones.length ? ` (${excepciones.length} distintos)` : ''}
-      </button>
-      <span className="basis-full text-[11px] text-sub">
-        Con qué lista se le ofrece a cada local en el pedido VTD de Dragon (el precio lo pone Dragon). Todos: {general}
-        {excepciones.length ? `; salvo ${excepciones.map((c) => `${c} → ${nombreLista(listas[c])}`).join(', ')}` : ''}. Vale para la repo automática y para «Cargar en Dragon».
-      </span>
-      {abierto && (
-        <div className="grid basis-full gap-1.5 sm:grid-cols-2">
-          {CLIENTES_REPO.map((c) => (
-            <label key={c} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface2/60 px-2 py-1">
-              <span className={`text-xs font-medium ${listas[c] ? 'text-ink' : 'text-sub'}`}>{c}</span>
-              <select
-                value={listas[c] ?? ''}
-                onChange={(e) => {
-                  const n = { ...listas }
-                  if (e.target.value) n[c] = e.target.value
-                  else delete n[c]
-                  onListas(n)
-                }}
-                className={`${sel} max-w-[60%]`}
-                aria-label={`Lista de precios de ${c}`}
-              >
-                <option value="">Igual que todos</option>
-                {LISTAS_PRECIO.map((l) => <option key={l.codigo} value={l.codigo}>{l.nombre} ({l.codigo})</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 /** `solo`: la pantalla de la repo muestra solo la repo; la de la cascada, solo la cascada. */
 export default function RepoAutomatico({ solo }: { solo?: 'repo' | 'cascada' } = {}) {
   const [cfg, setCfg] = useState<ConfigAuto | null>(null)
@@ -166,10 +108,10 @@ export default function RepoAutomatico({ solo }: { solo?: 'repo' | 'cascada' } =
 
   const campos = (
     solo === 'repo'
-      ? ['repo_activo', 'repo_dias', 'repo_hora', 'repo_armado', 'repo_armado_prioridad', 'repo_lista', 'repo_listas']
+      ? ['repo_activo', 'repo_dias', 'repo_hora', 'repo_armado', 'repo_armado_prioridad']
       : solo === 'cascada'
         ? ['cascada_activo', 'cascada_dias', 'cascada_hora']
-        : ['repo_activo', 'repo_dias', 'repo_hora', 'repo_armado', 'repo_armado_prioridad', 'repo_lista', 'repo_listas', 'cascada_activo', 'cascada_dias', 'cascada_hora']
+        : ['repo_activo', 'repo_dias', 'repo_hora', 'repo_armado', 'repo_armado_prioridad', 'cascada_activo', 'cascada_dias', 'cascada_hora']
   ) as readonly (keyof ConfigAuto)[]
   const cambios = campos.filter((k) => JSON.stringify(cfg[k]) !== JSON.stringify(orig[k]))
   const set = <K extends keyof ConfigAuto>(k: K, v: ConfigAuto[K]) => setCfg({ ...cfg, [k]: v })
@@ -234,14 +176,6 @@ export default function RepoAutomatico({ solo }: { solo?: 'repo' | 'cascada' } =
               </select>
               <span className="basis-full text-[11px] text-sub">Después de cargar en Dragon pide el armado de esos pedidos, como el botón «Pedir armado» de Pedidos de venta: les suena a todos los legajos del piso.</span>
             </div>
-            <ListasPrecio
-              lista={cfg.repo_lista}
-              listas={cfg.repo_listas ?? {}}
-              onLista={(v) => set('repo_lista', v)}
-              onListas={(v) => set('repo_listas', v)}
-              fila={fila}
-              etiqueta={etiqueta}
-            />
           </div>
           {feriados.length > 0 && (
             <p className="mt-2 flex items-start gap-1.5 text-[11px] text-sub">

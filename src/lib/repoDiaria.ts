@@ -212,10 +212,6 @@ export interface ConfigAuto {
   repo_hora: string
   repo_armado: boolean
   repo_armado_prioridad: 'urgente' | 'normal' | 'baja'
-  /** lista de precios para todos (null = la del último pedido VTD de cada local) */
-  repo_lista: string | null
-  /** excepciones por cliente (CLIENTE REPO): mandan sobre repo_lista */
-  repo_listas: Record<string, string>
   cascada_activo: boolean
   cascada_dias: number[]
   cascada_hora: string
@@ -224,42 +220,6 @@ export interface ConfigAuto {
   repo_log: LogAuto | null
   cascada_log: LogAuto | null
   actualizado_at: string
-}
-
-/** Listas de precios de DRAGONFISH_MITO (ZooLogic.LPRECIO, 30/11/2026). */
-export const LISTAS_PRECIO: Array<{ codigo: string; nombre: string }> = [
-  { codigo: 'LISTA1', nombre: 'Contado' },
-  { codigo: 'LISTA2', nombre: 'MAYOR' },
-  { codigo: 'LISTA3', nombre: 'FRANQUICIAS' },
-  { codigo: 'LISTA4', nombre: 'Empleados' },
-  { codigo: 'LISTA5', nombre: 'Oferta / OUTLET' },
-  { codigo: 'LISTA6', nombre: 'WEB OFERTA' },
-  { codigo: 'LISTA7', nombre: 'WEB CAPTAIN FIN OFERTA' },
-  { codigo: 'LISTA8', nombre: 'USINA' },
-  { codigo: 'LISTA9', nombre: 'PRODUCCION' },
-  { codigo: 'LISTA0', nombre: 'Compra' },
-  { codigo: 'OUTLET', nombre: 'OUTLET - GPAZ' },
-  { codigo: 'USINA', nombre: 'USINA-OUTLET' },
-  { codigo: 'EXPOR', nombre: 'EXPORTACION' },
-  { codigo: 'FABRIC', nombre: 'LP PRODUCCION' },
-  { codigo: 'DOLAR', nombre: 'DOLARES' },
-]
-export const nombreLista = (c: string) => LISTAS_PRECIO.find((l) => l.codigo === c)?.nombre ?? c
-
-/** Clientes (CLIENTE REPO) que reciben la repo, en el orden del Puente (repo-diaria.js RECEPTORES_ORDEN). */
-export const CLIENTES_REPO = [
-  'CFD', 'CFPO', 'CFRA', 'CFR4', 'CFR9', 'NCEND2', 'ESPID', 'LIBED', '9DEJU2',
-  'BUSTD', 'MUNOD', 'RIVED', 'R9D', 'DINOD', 'WALTD', 'VCPD', 'GPAZD',
-]
-
-/** Lo elegido en Automático, para que el botón manual cargue con las mismas listas. */
-async function listasElegidas(): Promise<{ lista: string | null; listas: Record<string, string> }> {
-  try {
-    const c = await leerConfigAuto()
-    return { lista: c?.repo_lista ?? null, listas: c?.repo_listas ?? {} }
-  } catch {
-    return { lista: null, listas: {} }
-  }
 }
 
 export async function leerConfigAuto(): Promise<ConfigAuto | null> {
@@ -450,14 +410,14 @@ async function postCarga(cuerpo: Record<string, unknown>): Promise<CargaDragon |
 
 /** Qué se va a cargar y qué locales ya tienen su pedido VTD con esta observación. */
 export async function revisarCargaDragon(r: RepoDiaria): Promise<CargaDragon> {
-  const c = await postCarga({ modo: 'revisar', fechas: r.dias, foto: r.foto, ...(await listasElegidas()) })
+  const c = await postCarga({ modo: 'revisar', fechas: r.dias, foto: r.foto })
   if (!c) throw new Error('El Puente no devolvió la revisión')
   return c
 }
 
 /** Arranca la carga (por detrás) y devuelve el primer estado. `confirmo` = la obs que vio el usuario. */
 export async function cargarEnDragon(r: RepoDiaria, confirmo: string, locales?: string[]): Promise<CargaDragon> {
-  const c = await postCarga({ modo: 'cargar', fechas: r.dias, foto: r.foto, confirmo, locales: locales ?? [], ...(await listasElegidas()) })
+  const c = await postCarga({ modo: 'cargar', fechas: r.dias, foto: r.foto, confirmo, locales: locales ?? [] })
   if (!c) throw new Error('El Puente no devolvió la carga')
   return c
 }

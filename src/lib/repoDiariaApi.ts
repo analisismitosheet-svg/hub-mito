@@ -82,7 +82,7 @@ function primero(q: string | string[] | undefined): string {
  *   POST /api/sql/repo-diaria  body: { modo: 'cascada', fechas, foto, params } -> { foto, cascada }
  *   Recalcula solo la cascada entre locales con otros parámetros, sobre la misma foto.
  *
- *   POST /api/sql/repo-diaria  body: { modo: 'revisar' | 'cargar' | 'estado', fechas, foto, locales?, confirmo?, lista?, listas? }
+ *   POST /api/sql/repo-diaria  body: { modo: 'revisar' | 'cargar' | 'estado', fechas, foto, locales?, confirmo? }
  *     -> { carga: { obs, fecha_str, en_curso, en_seco, locales: [{ cliente, renglones, unidades, lista, estado, numero, error }] } }
  *   Carga la repo en Dragon como pedidos de venta VTD (uno por local) desde el Puente.
  *   'cargar' va UNA sola vez al puente (sin reintento: es un alta).
@@ -114,19 +114,12 @@ async function cargaDragon(req: Req, res: Res, destino: string, tokenPuente: str
     return res.status(200).json(cc)
   }
   const locales = (Array.isArray(b.locales) ? b.locales : []).map(String).filter((l) => /^[A-Z0-9]{1,12}$/i.test(l))
-  // Lista de precios elegida en Automático (repo_auto_config): general y por local
-  const listaOk = (v: unknown) => typeof v === 'string' && /^[A-Z0-9]{1,10}$/.test(v)
-  const lista = listaOk(b.lista) ? (b.lista as string) : null
-  const listas =
-    b.listas && typeof b.listas === 'object' && !Array.isArray(b.listas)
-      ? Object.fromEntries(Object.entries(b.listas as Record<string, unknown>).filter(([k, v]) => /^[A-Z0-9]{1,12}$/i.test(k) && listaOk(v)).slice(0, 50))
-      : {}
   const r0 = await postAlPuente(
     destino,
     {
       headers: { 'Content-Type': 'application/json', 'X-Puente-Token': tokenPuente },
       body: JSON.stringify({
-        accion: 'repo_diaria_dragon', modo, fechas, locales, lista, listas,
+        accion: 'repo_diaria_dragon', modo, fechas, locales,
         foto: String(b.foto ?? ''), confirmo: String(b.confirmo ?? ''),
       }),
     },

@@ -7,7 +7,7 @@ import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import { supabase } from '@/lib/supabase'
 import { claveTelefono, normalizarTelefono, telefonoValido } from '@/lib/informes'
-import { cargarClientes, cargarMapaFranquicias, type BaseFranquicia, type ClienteFranquicia } from '@/lib/franquicias'
+import { LISTAS_PRECIO, cargarClientes, cargarMapaFranquicias, nombreListaPrecio, type BaseFranquicia, type ClienteFranquicia } from '@/lib/franquicias'
 
 /* ------------------------------------------------------------------ */
 /*  Mayorista → Franquicias → Reposición diaria automática.             */
@@ -38,6 +38,8 @@ interface ConfigCliente {
   auto_hora: string
   /** Reponer todo lo vendido sin mirar el stock del cliente (si no: vendido − stock del cliente) */
   auto_reponer_todo?: boolean
+  /** Lista de precios con la que se le ofrece (link y pedido en Dragon); por defecto LISTA2 = MAYOR */
+  lista_precio?: string
   auto_ultimo_hasta: string | null
   auto_pedido_at: string | null
   auto_error: string | null
@@ -74,8 +76,8 @@ interface Propuesta {
 interface Envio { id: number; propuesta_id: string; telefono: string; token: string; estado: 'pendiente' | 'enviado' | 'error'; detalle: string | null; enviado_at: string | null; abierto_at: string | null }
 interface Item { id: number; art: string; descrip: string | null; material: string | null; color: string | null; talle: string | null; vendido: number; stock_cli: number; stock_mito: number; sugerido: number; precio: number | null; cantidad: number | null }
 
-interface Form { cliente: string; base: string; sucursal: string; telefonos: string[]; activo: boolean; dias: number[]; hora: string; reponerTodo: boolean }
-const FORM_VACIO: Form = { cliente: '', base: '', sucursal: '', telefonos: [], activo: true, dias: [1, 2, 3, 4, 5, 6], hora: '09:00', reponerTodo: false }
+interface Form { cliente: string; base: string; sucursal: string; telefonos: string[]; activo: boolean; dias: number[]; hora: string; reponerTodo: boolean; lista: string }
+const FORM_VACIO: Form = { cliente: '', base: '', sucursal: '', telefonos: [], activo: true, dias: [1, 2, 3, 4, 5, 6], hora: '09:00', reponerTodo: false, lista: 'LISTA2' }
 
 /** POST a /api/informe con el JWT de la sesión. */
 async function apiInforme(payload: Record<string, unknown>): Promise<{ enviados?: number; errores?: number; detalle?: string[] }> {
@@ -177,7 +179,7 @@ export default function FranquiciasReposicionAuto() {
   const cargar = useCallback(async () => {
     if (!supabase) return
     const [cfg, props] = await Promise.all([
-      supabase.from('franquicias_clientes').select('cliente_id,base,telefono,telefonos,auto_activo,auto_dias,auto_hora,auto_reponer_todo,auto_ultimo_hasta,auto_pedido_at,auto_error').order('cliente_id'),
+      supabase.from('franquicias_clientes').select('cliente_id,base,telefono,telefonos,auto_activo,auto_dias,auto_hora,auto_reponer_todo,lista_precio,auto_ultimo_hasta,auto_pedido_at,auto_error').order('cliente_id'),
       supabase.from('franquicias_propuestas').select('id,numero,franquicia,cliente_id,cliente_nombre,origen,desde,hasta,estado,token,vence_at,unidades_propuestas,total_propuesto,unidades_confirmadas,total_confirmado,confirmada_at,confirmada_por,dragon_pedido,dragon_pedido_polo,dragon_polo_falta,dragon_error,dragon_anulado_at,dragon_anulado_por,comentario,creado_at,reemplazada_por')
         .eq('tipo', 'reposicion').order('hasta', { ascending: false, nullsFirst: false }).order('creado_at', { ascending: false }).limit(120),
     ])
@@ -241,6 +243,7 @@ export default function FranquiciasReposicionAuto() {
       dias: c?.auto_dias?.length ? c.auto_dias : [1, 2, 3, 4, 5, 6],
       hora: c?.auto_hora ?? '09:00',
       reponerTodo: c?.auto_reponer_todo ?? false,
+      lista: c?.lista_precio ?? 'LISTA2',
     })
     setBusca(`${cod} · ${nombreCliente(cod)}`)
     setNuevoWa('')
@@ -278,8 +281,10 @@ export default function FranquiciasReposicionAuto() {
       p_cliente: form.cliente, p_base: form.base, p_sucursal: form.sucursal, p_telefonos: telefonos,
       p_activo: form.activo, p_dias: form.dias, p_hora: form.hora, p_reponer_todo: form.reponerTodo,
     })
+    // La lista va aparte (sql/franquicias_lista_precio.sql): el cliente ya existe después del alta
+    const errLista = error ? null : (await supabase.rpc('franquicias_guardar_lista', { p_cliente: form.cliente, p_lista: form.lista })).error
     setGuardando(false)
-    if (error) { setAviso({ ok: false, txt: error.message }); return }
+    if (error || errLista) { setAviso({ ok: false, txt: (error ?? errLista)!.message }); return }
     setAviso({ ok: true, txt: `Guardado: ${form.cliente} · ${nombreCliente(form.cliente)}.` })
     setAbiertos((s) => new Set(s).add(form.cliente))
     const m = await cargarMapaFranquicias().catch(() => null)
@@ -508,6 +513,17 @@ export default function FranquiciasReposicionAuto() {
             </label>
           </div>
 
+          <div className="mt-4">
+            <label htmlFor="fr-lista" className={lbl}>Lista de precios</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <select id="fr-lista" value={form.lista} onChange={(e) => setForm((f) => ({ ...f, lista: e.target.value }))}
+                className="h-10 rounded-xl border border-line2 bg-surface px-3 text-sm text-ink">
+                {LISTAS_PRECIO.map((l) => <option key={l.codigo} value={l.codigo}>{l.nombre} ({l.codigo})</option>)}
+              </select>
+              <span className="text-xs text-sub">Con estos precios ve el cliente el link y se carga el pedido en Dragon. Vale para las reposiciones que se armen desde ahora.</span>
+            </div>
+          </div>
+
           <div className="mt-4 grid items-end gap-3 md:grid-cols-[auto_auto_auto_1fr_auto]">
             <div>
               <span className={lbl}>Estado de la tarea</span>
@@ -596,6 +612,9 @@ export default function FranquiciasReposicionAuto() {
                     <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-sub"
                       title={c.auto_reponer_todo ? 'Sugiere todo lo vendido, sin mirar el stock del cliente' : 'Sugiere vendido − stock del cliente'}>
                       {c.auto_reponer_todo ? 'Repone todo lo vendido' : 'Repone lo que quedó sin stock'}
+                    </span>
+                    <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-sub" title="Lista de precios del link y del pedido en Dragon">
+                      Lista: <b className="text-ink">{nombreListaPrecio(c.lista_precio)}</b>
                     </span>
                     {ultima && <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-sub">Última: <b className="text-ink">{fmt(ultima.unidades_propuestas)} u.</b> · {fmtPesos(Number(ultima.total_propuesto))}</span>}
                     <button type="button" className={btnSec} disabled={ocupado === `armar-${c.cliente_id}` || Boolean(c.auto_pedido_at)} onClick={() => void armarAhora(c)}
