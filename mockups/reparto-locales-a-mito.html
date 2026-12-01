@@ -56,6 +56,8 @@
   .lista.on{display:block}
   .lista div{padding:6px 10px;font-size:12.5px;cursor:pointer}
   .lista div:hover{background:var(--surface2)}
+  textarea{border-radius:9px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);padding:8px 10px;font:inherit;font-size:13px;resize:vertical;text-transform:none;letter-spacing:0}
+  textarea.auto{border-color:rgba(167,139,250,.55);box-shadow:0 0 0 3px rgba(167,139,250,.1)}
   .asig input{width:58px;height:26px;text-align:right;padding:0 6px}
   .asig td.falta{color:var(--amber);font-weight:700}
   .asig td.ok{color:var(--lime)}
@@ -94,6 +96,10 @@
     <section class="card">
       <h2>Cargar</h2>
       <label class="f">Nombre del lote<input value="011226 - REPARTO MANUAL BUZOS W26" /></label>
+      <label class="f" style="margin-top:10px">Observación <span style="text-transform:none;letter-spacing:0">(la ven los locales en el lote · la copian en el remito)</span>
+        <textarea id="obsLote" rows="3" maxlength="300" placeholder="Ej.: buzos W26 para reforzar locales del centro"></textarea>
+      </label>
+      <p class="small sub" id="obsLoteAyuda" style="margin-top:4px">Se completa sola cuando elegís a qué cliente va lo de los locales. La podés editar.</p>
       <div class="fila"><button class="btn ok">➤ Cargar en Transferencias</button><button class="btn">⬇ Excel de remitos</button></div>
       <ol>
         <li>Crea el lote en Transferencias (origen = el que bajó, destino = el que subió).</li>
@@ -238,7 +244,30 @@
         <table class="asig" style="margin-top:6px"><thead><tr><th>Artículo</th><th>Color</th><th>Talle</th><th>Desde</th><th class="r">Unid.</th>${cab}<th class="r">Control</th></tr></thead>
         <tbody>${filas}<tr><td colspan="5" class="sub">Total por cliente</td>${totCli}<td></td></tr></tbody></table>`
     }
+    obsLoteAuto()
     validar()
+  }
+
+  // Observación del lote: «MERCADERIA URGENTE PARA CLIENTE 01175 FRANQUICIA VILLA CARLOS PAZ».
+  // Si cada local va a clientes distintos, se aclara por local. Si la editás a mano, deja de pisarla.
+  let obsLoteEditada = false
+  $('obsLote').addEventListener('input', () => { obsLoteEditada = true; $('obsLote').classList.remove('auto'); $('obsLoteAyuda').textContent = 'La editaste a mano: ya no se completa sola.' })
+  function obsLoteAuto() {
+    if (obsLoteEditada) return
+    const nombre = (c) => CLIENTES.find(x => x[0]===c)[1]
+    const txt = (cs) => cs.map(c => `${c} ${nombre(c)}`).join(' Y ')
+    const porLocalCli = {}
+    aMito.forEach((m,i) => elegidos.forEach(c => { if ((asig[i][c]||0) > 0) (porLocalCli[m.d] = porLocalCli[m.d] || new Set()).add(c) }))
+    const locs = Object.keys(porLocalCli)
+    let t = ''
+    if (locs.length) {
+      const claves = locs.map(l => [...porLocalCli[l]].sort().join(','))
+      t = claves.every(k => k === claves[0])
+        ? `MERCADERIA URGENTE PARA CLIENTE ${txt([...porLocalCli[locs[0]]].sort())}`
+        : 'MERCADERIA URGENTE PARA CLIENTE: ' + locs.map(l => `${l} -> ${txt([...porLocalCli[l]].sort())}`).join(' / ')
+    }
+    $('obsLote').value = t.slice(0, 300)
+    $('obsLote').classList.toggle('auto', !!t)
   }
 
   function validar() {
