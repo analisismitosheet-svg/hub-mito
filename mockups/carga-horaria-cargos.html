@@ -82,6 +82,25 @@
   .menu button:hover{background:var(--card2)}
   .menu button small{color:var(--sub)}
   .leg .nom{padding-right:58px}
+  .rank{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;font-weight:700;font-size:10.5px;color:var(--n);background:color-mix(in srgb,var(--n) 16%,transparent);cursor:help}
+  .sug{background:var(--card);border:1px solid #6366f155;border-radius:16px;padding:12px;margin-bottom:12px}
+  .sug h2{font-size:15px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+  .sug .sub{font-size:12px;color:var(--sub);margin:0 0 10px}
+  .sug .ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--sub);margin-bottom:10px}
+  .sug select{background:var(--card2);color:var(--txt);border:1px solid var(--borde);border-radius:8px;padding:5px 8px;font:inherit}
+  .cands{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+  .cand{background:var(--card2);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;border:1px solid transparent}
+  .cand.top{border-color:#34d39966}
+  .cand .r1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .cand .nm{font-weight:700;font-size:13px}
+  .cand .pt{font-size:20px;font-weight:800;color:var(--n)}
+  .cand .meta{font-size:11.5px;color:var(--sub)}
+  .cand .nov{display:flex;flex-wrap:wrap;gap:4px}
+  .cand .nov span{font-size:10.5px;padding:1px 6px;border-radius:6px;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
+  .cand button{align-self:flex-start;background:#6366f1;border:none;color:#fff;border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer;font-weight:600}
+  .pesos{display:flex;flex-wrap:wrap;gap:10px;font-size:11.5px;color:var(--sub);margin-top:10px;border-top:1px solid var(--borde);padding-top:8px}
+  .pesos input{width:42px;background:var(--card2);border:1px solid var(--borde);color:var(--txt);border-radius:6px;padding:2px 4px;text-align:center}
+  .menu .sugerido{color:#34d399;font-weight:700}
   .resumen{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
   .resumen .pill{display:flex;align-items:center;gap:6px}
 </style>
@@ -93,13 +112,15 @@
   1) <b>Arrastrá</b> un legajo (de la tarjeta con el nombre o del ⠿) y soltalo sobre otro: <b>los legajos se cambian de lugar</b>. Cada uno toma el lugar del otro con su cargo y su horario de la semana; las horas de contrato viajan con la persona.<br>
   2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado y sub encargado: uno solo; cajeros, vendedores y PPP: varios).<br>
   3) <b>Cambiar de local</b>: botón <b>⇄ Local</b> en la tarjeta → elegís el local y el legajo pasa allá con su horario (si allá ya hay encargado o sub encargado, entra como vendedor).<br>
-  4) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
+  4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses (pesos editables abajo del panel). Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugerencias de traslado</b> propone a los mejores de locales que venden menos para el local que más vende por legajo.<br>
+  5) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
 
 <div class="barra">
   <div class="pill">Diciembre 2026 · del 26/11 al 25/12</div>
   <div class="pill">Apertura lunes a domingos · <b>9 a 21 hs</b></div>
 </div>
 <div class="chips" id="locales"></div>
+<div class="sug" id="sug"></div>
 <div class="resumen" id="resumen"></div>
 <div class="leyenda">
   <span><i class="dot" style="background:var(--falta)"></i>Muy por debajo (&lt; 80 %)</span>
@@ -141,6 +162,40 @@ gente.push(
  {id:21,leg:455,nom:'VEGA FRANCO',cargo:'caj',con:31.5,local:'BUSTOS',h:[M(16.5,21),M(16.5,21),null,M(16.5,21),M(16.5,21),M(16.5,21),M(16.5,21)]},
  {id:22,leg:701,nom:'LUNA ROCIO',cargo:'ven',con:36,local:'CF OLMOS',h:[M(13,19),M(13,19),null,M(13,19),M(13,19),M(15,21),M(15,21)]},
 );
+/* más gente en otros locales (datos inventados) */
+const OTROS=[
+ ['9 DE JULIO',[[120,'PAEZ MARTIN','enc',48],[133,'ROMERO LUCIA','caj',31.5],[140,'DIAZ TOMAS','ven',31.5],[141,'HERRERA SOFIA','ven',36],[150,'ACOSTA BRUNO','ppp',24]]],
+ ['BUSTOS',[[460,'MEDINA CAROLINA','ven',31.5],[462,'ROJAS IVAN','ven',31.5]]],
+ ['CF BUSTOS',[[510,'TORRES MILAGROS','caj',31.5],[515,'SUAREZ ENZO','ven',31.5],[520,'BENITEZ PAULA','ven',31.5]]],
+ ['CF OLMOS',[[705,'CASTRO VALENTINA','caj',31.5],[709,'ORTIZ NICOLAS','ven',36]]],
+ ['WALMART',[[810,'GIMENEZ JULIETA','enc',48],[812,'MOLINA DANIEL','caj',31.5],[815,'AGUIRRE ESTEFANIA','ven',31.5],[818,'LOPEZ MATEO','ven',31.5]]],
+];
+let nid=100;
+for(const [loc,ps] of OTROS) for(const [leg,nom,car,con] of ps)
+  gente.push({id:nid++,leg,nom,cargo:car,con,local:loc,h:[M(9,13.5),M(9,13.5),M(16.5,21),null,M(9,13.5),M(16.5,21),M(16.5,21)]});
+
+/* novedades de los últimos 6 meses (inventadas) */
+const NOV=[
+ {k:'TARDANZA',n:'Tardanzas',peso:2,col:'#FFD700'},
+ {k:'AUSENTE',n:'Ausentes',peso:6,col:'#FF4500'},
+ {k:'CARPETA',n:'Carpeta médica',peso:1,col:'#FFA07A'},
+ {k:'APERCIB',n:'Apercibimientos',peso:10,col:'#a78bfa'},
+ {k:'SUSPENSION',n:'Suspensiones',peso:20,col:'#FF0000'},
+];
+const NOVS={589:[1,0,0,0,0],592:[3,1,0,0,0],935:[0,0,1,0,0],932:[7,2,0,1,0],1286:[2,0,3,0,0],1301:[0,0,0,0,0],1322:[9,3,1,1,1],1340:[1,0,0,0,0],1355:[4,1,0,0,0],
+ 410:[2,0,0,0,0],455:[5,1,0,0,0],701:[0,0,0,0,0],120:[1,1,0,0,0],133:[0,0,0,0,0],140:[6,2,2,1,0],141:[1,0,0,0,0],150:[3,0,0,0,0],460:[0,0,1,0,0],462:[8,4,0,2,1],
+ 510:[1,0,0,0,0],515:[0,0,0,0,0],520:[2,1,0,0,0],705:[4,0,2,0,0],709:[1,0,0,0,0],810:[0,1,0,0,0],812:[3,0,0,0,0],815:[11,3,0,1,0],818:[2,0,0,0,0]};
+gente.forEach(p=>p.nov=NOVS[p.leg]||[0,0,0,0,0]);
+const puntaje=p=>Math.max(0,100-p.nov.reduce((s,c,i)=>s+c*NOV[i].peso,0));
+const nivel=s=>s>=85?{t:'A',c:'#34d399'}:s>=65?{t:'B',c:'#fbbf24'}:{t:'C',c:'#f87171'};
+const detalle=p=>NOV.map((n,i)=>p.nov[i]?`${n.n}: ${p.nov[i]} (−${p.nov[i]*n.peso})`:'').filter(Boolean).join(' · ')||'Sin novedades';
+const puesto=p=>[...gente].sort((a,b)=>puntaje(b)-puntaje(a)).findIndex(x=>x.id===p.id)+1;
+
+/* venta del mes por local (inventada, en millones) */
+const VENTAS={'9 DE JULIO':38,'BUSTOS':21,'CF BUSTOS':17,'CF OLMOS':29,'RUTA 9':44,'WALMART':52,'WEB':12};
+const ventaPorLegajo=l=>{const n=gente.filter(p=>p.local===l).length;return n?VENTAS[l]/n:VENTAS[l]};
+let destinoSug=null, cargoSug='';
+
 const fmt=x=>{const h=Math.floor(x),m=Math.round((x-h)*60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')};
 const durDia=d=>d?d[1]-d[0]:0;
 const total=p=>p.h.reduce((s,d)=>s+durDia(d),0);
@@ -163,7 +218,7 @@ function render(){
         <div class="leg" data-drag>
           <div class="cargo">${c.ic} <select data-cargo="${p.id}">${CARGOS.map(o=>`<option value="${o.k}" ${o.k===p.cargo?'selected':''}>${o.n}</option>`).join('')}</select></div>
           <button class="mover" data-mover="${p.id}" title="Pasar a otro local">⇄ Local</button>
-          <div class="nom">${p.nom}</div><div class="num">${p.leg}</div>
+          <div class="nom">${p.nom}</div><div class="num">${p.leg} <span class="rank" style="--n:${nivel(puntaje(p)).c}" title="${detalle(p)}">#${puesto(p)} · ${puntaje(p)} pts</span></div>
         </div>
         <div class="hs"><div class="c">${String(p.con).replace('.',',')}</div><div class="r">${fmt(tot)}</div><div class="bar"><i style="width:${pct}%"></i></div></div>
         ${p.h.map(d=>d?`<div class="cel"><div class="t"><span>${fmt(d[0])}</span><span>${fmt(d[1])}</span></div><div class="tot">${fmt(durDia(d))} hs</div></div>`
@@ -176,10 +231,41 @@ function render(){
   const aca=gente.filter(p=>p.local===localActual);
   const cnt=k=>aca.filter(p=>p.cargo===k).length;
   document.getElementById('locales').innerHTML=LOCALES.map(l=>`<button class="chip ${l===localActual?'on':''}" data-local="${l}">${l} · ${gente.filter(p=>p.local===l).length}</button>`).join('');
+  renderSug();
   document.getElementById('resumen').innerHTML=
     CARGOS.map(c=>`<div class="pill"><i class="dot" style="background:${c.col}"></i>${c.plural||c.n}: <b style="color:${c.col}">${cnt(c.k)}</b></div>`).join('')+
     `<div class="pill">Fuera de contrato: <b style="color:var(--falta)">${aca.filter(p=>Math.abs(total(p)-p.con)>.01).length}</b></div>`;
 }
+
+/* ---------- sugerencias de traslado ---------- */
+const $m=x=>'$ '+x.toFixed(1).replace('.',',')+' M';
+function renderSug(){
+  const orden=[...LOCALES].sort((a,b)=>ventaPorLegajo(b)-ventaPorLegajo(a));
+  const dest=destinoSug||orden[0];
+  const vDest=ventaPorLegajo(dest);
+  const cands=gente.filter(p=>p.local!==dest&&ventaPorLegajo(p.local)<vDest&&(cargoSug?p.cargo===cargoSug:!['enc','sub'].includes(p.cargo)))
+    .sort((a,b)=>puntaje(b)-puntaje(a)).slice(0,6);
+  document.getElementById('sug').innerHTML=`
+    <h2>✨ Sugerencias de traslado</h2>
+    <p class="sub">Los legajos con mejor puntaje de locales que venden menos por persona, para el local que más vende por persona.</p>
+    <div class="ctrl">Llevar gente a
+      <select id="selDest">${orden.map(l=>`<option ${l===dest?'selected':''}>${l}</option>`).join('')}</select>
+      <span>vende <b style="color:var(--txt)">${$m(VENTAS[dest])}</b> en el mes · <b style="color:var(--txt)">${$m(vDest)}</b> por legajo (${gente.filter(p=>p.local===dest).length} legajos)</span>
+      · cargo <select id="selCargo"><option value="">Cajeros, vendedores y PPP</option>${CARGOS.map(c=>`<option value="${c.k}" ${c.k===cargoSug?'selected':''}>${c.n}</option>`).join('')}</select>
+    </div>
+    <div class="cands">${cands.length?cands.map((p,i)=>{const s=puntaje(p),nv=nivel(s);return `
+      <div class="cand ${i===0?'top':''}" style="--n:${nv.c}">
+        <div class="r1"><div><div class="nm">${i===0?'🏆 ':''}${p.nom}</div><div class="meta">${p.leg} · ${cargo(p.cargo).n} · hoy en <b>${p.local}</b> (${$m(ventaPorLegajo(p.local))}/legajo)</div></div><div class="pt">${s}</div></div>
+        <div class="nov">${p.nov.some(Boolean)?NOV.map((n,j)=>p.nov[j]?`<span style="--c:${n.col}">${n.n} ${p.nov[j]}</span>`:'').join(''):'<span style="--c:#34d399">Sin novedades</span>'}</div>
+        <button data-sugmover="${p.id}" data-a="${dest}">Mover a ${dest}</button>
+      </div>`}).join(''):'<div class="meta">No hay candidatos de locales que vendan menos por persona.</div>'}</div>
+    <div class="pesos">Puntos que resta cada novedad: ${NOV.map((n,i)=>`<label>${n.n} <input type="number" min="0" value="${n.peso}" data-peso="${i}"></label>`).join('')}</div>`;
+}
+document.addEventListener('change',e=>{
+  if(e.target.id==='selDest'){destinoSug=e.target.value;renderSug()}
+  if(e.target.id==='selCargo'){cargoSug=e.target.value;renderSug()}
+  if(e.target.dataset.peso){NOV[+e.target.dataset.peso].peso=Math.max(0,+e.target.value||0);render()}
+});
 
 /* ---------- cambiar cargo ---------- */
 document.addEventListener('change',e=>{
@@ -192,6 +278,14 @@ document.addEventListener('change',e=>{
   p.cargo=nuevo; render(); flash([p.id]);
 });
 /* ---------- cambiar de local ---------- */
+function moverLocal(p,dest){
+  guardarDeshacer();
+  const c=cargo(p.cargo); let extra='';
+  if(c.max&&gente.some(x=>x.local===dest&&x.cargo===p.cargo)){p.cargo='ven';extra=` (allá ya hay ${c.n.toLowerCase()}: entra como Vendedor)`}
+  const desde=p.local; p.local=dest; cerrarMenu(); render();
+  document.querySelector(`[data-local="${dest}"]`)?.classList.add('llega');
+  avisar(`${corto(p)} pasó de ${desde} a ${dest}${extra}`);
+}
 let menu=null;
 const cerrarMenu=()=>{menu?.remove();menu=null};
 document.addEventListener('click',e=>{
@@ -202,22 +296,18 @@ document.addEventListener('click',e=>{
     cerrarMenu();
     const p=gente.find(x=>x.id==b.dataset.mover), r=b.getBoundingClientRect();
     menu=document.createElement('div');menu.className='menu';
-    menu.innerHTML=`<div class="t">Pasar a ${corto(p)} a…</div>`+LOCALES.filter(l=>l!==p.local).map(l=>`<button data-destino="${l}" data-pid="${p.id}">${l} <small>· ${gente.filter(x=>x.local===l).length} legajos</small></button>`).join('');
+    const vOrig=ventaPorLegajo(p.local), bueno=puntaje(p)>=85;
+    menu.innerHTML=`<div class="t">Pasar a ${corto(p)} (${puntaje(p)} pts) a…</div>`+LOCALES.filter(l=>l!==p.local).sort((a,b)=>ventaPorLegajo(b)-ventaPorLegajo(a)).map(l=>{
+      const sug=bueno&&ventaPorLegajo(l)>vOrig;
+      return `<button data-destino="${l}" data-pid="${p.id}">${sug?'<span class="sugerido">★ </span>':''}${l} <small>· ${$m(ventaPorLegajo(l))}/legajo${sug?' · <span class="sugerido">sugerido</span>':''}</small></button>`}).join('');
     document.body.appendChild(menu);
     menu.style.left=Math.min(r.left,innerWidth-210)+'px';menu.style.top=Math.min(r.bottom+4,innerHeight-menu.offsetHeight-8)+'px';
     return;
   }
   const d=e.target.closest('[data-destino]');
-  if(d){
-    const p=gente.find(x=>x.id==d.dataset.pid), dest=d.dataset.destino;
-    guardarDeshacer();
-    const c=cargo(p.cargo); let extra='';
-    if(c.max&&gente.some(x=>x.local===dest&&x.cargo===p.cargo)){p.cargo='ven';extra=` (allá ya hay ${c.n.toLowerCase()}: entra como Vendedor)`}
-    const desde=p.local; p.local=dest; cerrarMenu(); render();
-    document.querySelector(`[data-local="${dest}"]`)?.classList.add('llega');
-    avisar(`${corto(p)} pasó de ${desde} a ${dest}${extra}`);
-    return;
-  }
+  if(d){moverLocal(gente.find(x=>x.id==d.dataset.pid),d.dataset.destino);return}
+  const s=e.target.closest('[data-sugmover]');
+  if(s){moverLocal(gente.find(x=>x.id==s.dataset.sugmover),s.dataset.a);return}
   if(menu&&!e.target.closest('.menu'))cerrarMenu();
 });
 document.addEventListener('pointerdown',e=>{ if(e.target.closest('select,button')) e.stopPropagation(); },true);
