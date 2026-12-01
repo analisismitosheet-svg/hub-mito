@@ -94,6 +94,8 @@ export default function CargarCambio({ local, locales, onLocal, legs, localesDe,
     const t: Tramo = [de, a]
     const suPlan = planDe(p.legajo)
     if (p.legajo === quien) { problemas.push('uno de los que cubre es la misma persona'); return { estado: { cls: T.mal, txt: 'es la misma persona' }, extra: null, t } }
+    const suTipo = planes.get(p.legajo)?.tipo
+    if (suTipo === 'vacaciones' || suTipo === 'licencia') { problemas.push(`${p.nombre.split(' ')[0]} está de ${suTipo} ese día`); return { estado: { cls: T.mal, txt: `está de ${suTipo}: no puede cubrir` }, extra: null, t } }
     if (suPlan.some((x) => solapa(t, x) > 0)) { problemas.push(`${p.nombre.split(' ')[0]} ya trabaja en ese horario`); return { estado: { cls: T.mal, txt: `ya trabaja ${tramosTxt(suPlan)}: se pisa` }, extra: null, t } }
     if (largo(hueco.map((h) => [Math.max(h[0], t[0]), Math.min(h[1], t[1])] as Tramo)) < a - de) { problemas.push('hay un tramo que no corresponde al hueco'); return { estado: { cls: T.warn, txt: 'ese horario no está en lo que hay que cubrir' }, extra: null, t } }
     tramosOk.push(t)
@@ -138,9 +140,11 @@ export default function CargarCambio({ local, locales, onLocal, legs, localesDe,
       // los que cubren (y en «hace horas extra», sus horas de más)
       const cob = evento === 'extra'
         ? extraPropia.map((t) => ({ cambio_id: id, legajo: quien, local, desde: horaCorta(t[0]), hasta: horaCorta(t[1]), minutos: t[1] - t[0], comp: compFija ?? cubren[0].comp, horario_antes: aHorario(plan), horario_nuevo: aHorario(trabaja), horas_nuevo: Math.round(largo(trabaja) / 60 * 100) / 100 }))
-        : necesita ? cubren.map((c, i) => ({ c, t: filas[i].t })).filter((x) => x.t && leg(x.c.leg)).map(({ c, t }) => {
+        : necesita ? cubren.map((c, i) => ({ c, t: filas[i].t })).filter((x) => x.t && leg(x.c.leg)).map(({ c, t }, _i, todas) => {
           const p = leg(c.leg)!
-          const nuevo = unir([...planDe(p.legajo), t!])
+          // si el mismo legajo cubre en varias filas (ej. 10 a 14 y 17 a 21), el día le queda con todas juntas:
+          // al aprobar cada fila pisa la carga horaria y, si no, quedaba solo la última
+          const nuevo = unir([...planDe(p.legajo), ...todas.filter((x) => x.c.leg === p.legajo).map((x) => x.t!)])
           return { cambio_id: id, legajo: p.legajo, local: localesDe(p, fecha)[0] ?? p.local, desde: horaCorta(t![0]), hasta: horaCorta(t![1]), minutos: t![1] - t![0], comp: compFija ?? c.comp, horario_antes: aHorario(planDe(p.legajo)), horario_nuevo: aHorario(nuevo), horas_nuevo: Math.round(largo(nuevo) / 60 * 100) / 100 }
         }) : []
       if (cob.length) {

@@ -27,8 +27,8 @@ export const OPCIONES_COMP: { v: Comp; t: string }[] = [
 
 export const aMinutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5))
 export const aHora = (m: number) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`
-/** 14:00 → «14», 14:30 → «14:30» */
-export const horaCorta = (m: number) => `${Math.floor(m / 60)}${m % 60 ? `:${pad(m % 60)}` : ''}`
+/** 14:00 → «14», 14:30 → «14:30» (pasada la medianoche vuelve a 0: 30 h → «6») */
+export const horaCorta = (m: number) => `${Math.floor(m / 60) % 24}${m % 60 ? `:${pad(m % 60)}` : ''}`
 /** 90 → «1 h 30», 120 → «2 h» */
 export const duracionTxt = (m: number) => (m % 60 ? `${Math.floor(m / 60)} h ${pad(m % 60)}` : `${m / 60} h`)
 export const tramosTxt = (ts: Tramo[]) => ts.map(([a, b]) => `${horaCorta(a)} a ${horaCorta(b)}`).join(' y ')

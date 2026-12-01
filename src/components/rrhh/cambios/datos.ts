@@ -39,7 +39,10 @@ export function useLegajos() {
   }, [])
   /** Locales del legajo en el mes de la fecha (Carga horaria → agregar / mover legajos) */
   const localesDe = useCallback((l: Leg, fecha: string): string[] => {
-    const mes1 = `${fecha.slice(0, 8)}01`
+    // el mes de RR. HH. va del 26 al 25: del 26 en adelante ya es el mes siguiente
+    const d = new Date(`${fecha.slice(0, 7)}-01T12:00:00Z`)
+    if (Number(fecha.slice(8, 10)) >= 26) d.setUTCMonth(d.getUTCMonth() + 1)
+    const mes1 = `${d.toISOString().slice(0, 7)}-01`
     const rs = asig.filter((a) => a.legajo === l.legajo)
     if (!rs.length) return [l.local]
     return rs.filter((a) => a.desde <= mes1 && (!a.hasta || a.hasta >= mes1)).map((a) => a.local)
