@@ -9,7 +9,7 @@ import ChatIaConversacion, { reiniciarChatIa, useChatIa } from '@/components/Cha
  *   - Minimizar (—): vuelve a la burbuja; la conversación sigue.
  *   - Ocultar (ojo tachado, o la ✕ chiquita de la burbuja): la saca de todas las pantallas.
  *     Se guarda en este navegador y se vuelve a mostrar desde Sistemas > Chat IA.
- * Va arriba de la burbuja de Agentes IA (ChatAgentes, abajo a la derecha) para no taparla.
+ * Va abajo a la derecha (reemplazó a la burbuja de Agentes IA el 01/12/2026).
  */
 
 const CLAVE_OCULTO = 'chatIaOculto'
@@ -96,7 +96,7 @@ export default function ChatIaFlotante() {
 
   if (!abierto) {
     return (
-      <div className="group fixed bottom-20 right-5 z-[70]">
+      <div className="group fixed bottom-5 right-5 z-[70]">
         <button
           type="button"
           onClick={() => setAbierto(true)}

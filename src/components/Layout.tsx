@@ -5,7 +5,6 @@ import { useAuth } from '@/context/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
 import CampanaNotificaciones from '@/components/CampanaNotificaciones'
 import AvisoArqueo from '@/components/AvisoArqueo'
-import ChatAgentes from '@/components/ChatAgentes'
 import ChatIaFlotante, { BotonMostrarChatIa } from '@/components/ChatIaFlotante'
 
 /**
@@ -193,7 +192,6 @@ export default function Layout({ children }: { children: ReactNode }) {
         {logueado && <AvisoArqueo />}
         {children}
       </main>
-      {logueado && <ChatAgentes />}
       {logueado && <ChatIaFlotante />}
     </div>
   )
