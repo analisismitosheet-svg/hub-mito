@@ -755,12 +755,14 @@ export default function RepartoTransferencias() {
               </ol>
             </section>
 
-            {movsMito.length > 0 && (
-              <section className="rounded-2xl border border-sky-500/30 bg-surface p-4 xl:col-span-2">
+            <section className="rounded-2xl border border-sky-500/30 bg-surface p-4 xl:col-span-2">
                 <h2 className="text-[15px] font-bold text-ink">Pedidos de venta de MITO en Dragon</h2>
                 <p className="text-xs text-sub">
                   Lo que MITO le da a cada local se carga en Dragon como un pedido de venta por local, como la Repo diaria (cliente = el del local, lista = la de su último pedido VTD, el precio lo pone Dragon).
                 </p>
+                {!movsMito.length && (
+                  <p className="mt-2 rounded-lg border border-line bg-surface2 p-2 text-xs text-sub">Todavía no hay nada que salga de MITO. Subí unidades en un local tomándolas de MITO y acá se arma un pedido de venta por local.</p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {mitoPorLocal.map(([l, u]) => (
                     <span key={l} className="rounded-lg border border-line px-2.5 py-1 text-xs text-ink"><b>{l}</b> <span className="text-sub">{u} unid.</span></span>
@@ -777,7 +779,7 @@ export default function RepartoTransferencias() {
                     Observación del pedido <span className="normal-case tracking-normal">(la ve Dragon · no se carga dos veces la misma)</span>
                     <input value={obsDragon} maxLength={250} onChange={(e) => setObsDragon(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-line bg-surface2 px-2.5 text-sm normal-case tracking-normal text-ink" />
                   </label>
-                  <button type="button" disabled={negativos > 0 || ocupDragon || obsPedido.length < 3 || !!estDragon?.en_curso} onClick={() => void revisarDragon()} className="btn-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-400/15 px-3 text-sm font-semibold text-sky-200 disabled:opacity-40">
+                  <button type="button" disabled={!movsMito.length || negativos > 0 || ocupDragon || obsPedido.length < 3 || !!estDragon?.en_curso} onClick={() => void revisarDragon()} className="btn-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-400/15 px-3 text-sm font-semibold text-sky-200 disabled:opacity-40">
                     {ocupDragon && !revDragon ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Send size={14} aria-hidden />} Cargar pedidos en Dragon
                   </button>
                 </div>
@@ -815,8 +817,7 @@ export default function RepartoTransferencias() {
                     )}
                   </div>
                 )}
-              </section>
-            )}
+            </section>
           </div>
         </>
       )}
