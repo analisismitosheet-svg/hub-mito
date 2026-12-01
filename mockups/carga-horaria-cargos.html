@@ -112,7 +112,7 @@
   1) <b>Arrastrá</b> un legajo (de la tarjeta con el nombre o del ⠿) y soltalo sobre otro: <b>los legajos se cambian de lugar</b>. Cada uno toma el lugar del otro con su cargo y su horario de la semana; las horas de contrato viajan con la persona.<br>
   2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado y sub encargado: uno solo; cajeros, vendedores y PPP: varios).<br>
   3) <b>Cambiar de local</b>: botón <b>⇄ Local</b> en la tarjeta → elegís el local y el legajo pasa allá con su horario (si allá ya hay encargado o sub encargado, entra como vendedor).<br>
-  4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses; eso se combina con los <b>tickets por hora trabajada</b> (tickets del mes ÷ horas semanales cargadas × 4,33), en % contra el mejor de la empresa (el que más tickets por hora hace es el 100 %, el resto de ahí para abajo). Por defecto mitad y mitad; los pesos se editan abajo del panel. Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugerencias de traslado</b> propone a los mejores de locales que venden menos para el local que más vende por legajo.<br>
+  4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses; eso se combina con los <b>tickets por hora trabajada</b> (tickets del mes ÷ horas semanales cargadas × 4,33), en % contra el mejor de su mismo cargo en la empresa (el vendedor que más tickets por hora hace es el 100 % de los vendedores, el mejor cajero el 100 % de los cajeros, etc.; el resto de ahí para abajo). Por defecto mitad y mitad; los pesos se editan abajo del panel. Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugerencias de traslado</b> propone a los mejores de locales que venden menos para el local que más vende por legajo.<br>
   5) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
 
 <div class="barra">
@@ -193,8 +193,8 @@ gente.forEach(p=>{p.tk=60+(p.leg*53)%170; p.vta=p.tk*(17000+(p.leg*29)%14000)});
 const hsMes=p=>total(p)*4.33;
 const ventaHora=p=>hsMes(p)?p.vta/hsMes(p):0;
 const tkHora=p=>hsMes(p)?p.tk/hsMes(p):0;
-const mejorTk=()=>Math.max(...gente.map(tkHora));
-const pctVta=p=>Math.round(tkHora(p)/mejorTk()*100);              // tickets por hora; 100 % = el mejor de la empresa (tope)
+const mejorTk=c=>Math.max(...gente.filter(p=>p.cargo===c).map(tkHora));
+const pctVta=p=>{const m=mejorTk(p.cargo);return m?Math.round(tkHora(p)/m*100):0};   // tickets por hora; 100 % = el mejor de su mismo cargo (tope)
 const tkh=p=>tkHora(p).toFixed(2).replace('.',',')+' tickets/h';
 const ptsVta=p=>pctVta(p);                                          // el mejor = 100 pts
 let PESO_VTA=50;                                                    // % del rank que pesan las ventas
@@ -203,7 +203,7 @@ const $h=x=>'$ '+Math.round(x).toLocaleString('es-AR')+'/h';
 const nivel=s=>s>=85?{t:'A',c:'#34d399'}:s>=65?{t:'B',c:'#fbbf24'}:{t:'C',c:'#f87171'};
 const colPct=x=>x>=80?'#34d399':x>=60?'#93c5fd':'#f87171';
 const detalle=p=>`Conducta ${conducta(p)} pts: `+(NOV.map((n,i)=>p.nov[i]?`${n.n} ${p.nov[i]} (−${p.nov[i]*n.peso})`:'').filter(Boolean).join(' · ')||'sin novedades')+
-  `\nTickets ${pctVta(p)} % del mejor:${tkh(p)} (${p.tk} tickets en ${Math.round(hsMes(p))} hs del mes) · ${$h(ventaHora(p))}`+
+  `\nTickets ${pctVta(p)} % del mejor ${cargo(p.cargo).n.toLowerCase()}: ${tkh(p)} (${p.tk} tickets en ${Math.round(hsMes(p))} hs del mes) · ${$h(ventaHora(p))}`+
   `\nRank = ${100-PESO_VTA} % conducta + ${PESO_VTA} % tickets/h = ${puntaje(p)}`;
 const puesto=p=>[...gente].sort((a,b)=>puntaje(b)-puntaje(a)).findIndex(x=>x.id===p.id)+1;
 
@@ -272,7 +272,7 @@ function renderSug(){
     <div class="cands">${cands.length?cands.map((p,i)=>{const s=puntaje(p),nv=nivel(s);return `
       <div class="cand ${i===0?'top':''}" style="--n:${nv.c}">
         <div class="r1"><div><div class="nm">${i===0?'🏆 ':''}${p.nom}</div><div class="meta">${p.leg} · ${cargo(p.cargo).n} · hoy en <b>${p.local}</b> (${$m(ventaPorLegajo(p.local))}/legajo)</div></div><div class="pt">${s}</div></div>
-        <div class="meta">Conducta <b style="color:var(--txt)">${conducta(p)}</b> · Tickets/h <b style="color:${colPct(pctVta(p))}">${pctVta(p)} %</b> del mejor (${tkh(p)})</div>
+        <div class="meta">Conducta <b style="color:var(--txt)">${conducta(p)}</b> · Tickets/h <b style="color:${colPct(pctVta(p))}">${pctVta(p)} %</b> del mejor ${cargo(p.cargo).n.toLowerCase()} (${tkh(p)})</div>
         <div class="nov">${p.nov.some(Boolean)?NOV.map((n,j)=>p.nov[j]?`<span style="--c:${n.col}">${n.n} ${p.nov[j]}</span>`:'').join(''):'<span style="--c:#34d399">Sin novedades</span>'}</div>
         <button data-sugmover="${p.id}" data-a="${dest}">Mover a ${dest}</button>
       </div>`}).join(''):'<div class="meta">No hay candidatos de locales que vendan menos por persona.</div>'}</div>
