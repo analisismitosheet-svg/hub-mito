@@ -71,6 +71,10 @@ export function restar(a: Tramo[], b: Tramo[]): Tramo[] {
   return res
 }
 
+/** La parte de un tramo que cae dentro de otros (ej. 10 a 21 dentro de 10 a 14 y 17 a 21 → los dos) */
+export const recortar = (t: Tramo, dentro: Tramo[]): Tramo[] =>
+  unir(dentro).map(([a, b]) => [Math.max(a, t[0]), Math.min(b, t[1])] as Tramo).filter(([a, b]) => b > a)
+
 /** Una hora escrita («14», «14:30») en minutos, o null */
 export function horaEscrita(t: string): number | null {
   const h = parsearHora(t)

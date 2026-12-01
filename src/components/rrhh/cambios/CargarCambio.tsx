@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { ddmm, dow, iso } from '@/lib/horarios'
 import {
   EVENTOS, OPCIONES_COMP, aHorario, aTramos, areaDe, calcularExtra, carpetaLocal, duracionTxt, faltante, horaCorta,
-  horaEscrita, largo, pesos, restar, solapa, trabajaSegun, tramosTxt, unir, type Comp, type Evento, type Tramo, type Valores,
+  horaEscrita, largo, pesos, recortar, restar, solapa, trabajaSegun, tramosTxt, unir, type Comp, type Evento, type Tramo, type Valores,
 } from '@/lib/cambiosHorario'
 import type { Leg, Motivo } from './datos'
 
@@ -89,20 +89,24 @@ export default function CargarCambio({ local, locales, onLocal, legs, localesDe,
   const filas = cubren.map((c) => {
     const p = leg(c.leg)
     const de = horaEscrita(c.de), a = horaEscrita(c.a)
-    if (!p) return { estado: null as null | { cls: string; txt: string }, extra: null as ReturnType<typeof calcularExtra> | null, t: null as Tramo | null }
-    if (de == null || a == null || a <= de) { problemas.push('falta el horario de alguien que cubre'); return { estado: { cls: T.warn, txt: 'poné de qué hora a qué hora' }, extra: null, t: null } }
-    const t: Tramo = [de, a]
+    if (!p) return { estado: null as null | { cls: string; txt: string }, extra: null as ReturnType<typeof calcularExtra> | null, ts: [] as Tramo[], ok: false }
+    if (de == null || a == null || a <= de) { problemas.push('falta el horario de alguien que cubre'); return { estado: { cls: T.warn, txt: 'poné de qué hora a qué hora' }, extra: null, ts: [], ok: false } }
+    // se recorta a lo que hay que cubrir: «10 a 21» con un hueco de 10 a 14 y 17 a 21 queda en esos dos tramos
+    const ts: Tramo[] = recortar([de, a], hueco)
     const suPlan = planDe(p.legajo)
-    if (p.legajo === quien) { problemas.push('uno de los que cubre es la misma persona'); return { estado: { cls: T.mal, txt: 'es la misma persona' }, extra: null, t } }
+    if (p.legajo === quien) { problemas.push('uno de los que cubre es la misma persona'); return { estado: { cls: T.mal, txt: 'es la misma persona' }, extra: null, ts, ok: false } }
     const suTipo = planes.get(p.legajo)?.tipo
-    if (suTipo === 'vacaciones' || suTipo === 'licencia' || suTipo === 'falta') { const q = suTipo === 'falta' ? 'tiene falta' : `está de ${suTipo}`; problemas.push(`${p.nombre.split(' ')[0]} ${q} ese día`); return { estado: { cls: T.mal, txt: `${q}: no puede cubrir` }, extra: null, t } }
-    if (suPlan.some((x) => solapa(t, x) > 0)) { problemas.push(`${p.nombre.split(' ')[0]} ya trabaja en ese horario`); return { estado: { cls: T.mal, txt: `ya trabaja ${tramosTxt(suPlan)}: se pisa` }, extra: null, t } }
-    if (largo(hueco.map((h) => [Math.max(h[0], t[0]), Math.min(h[1], t[1])] as Tramo)) < a - de) { problemas.push('hay un tramo que no corresponde al hueco'); return { estado: { cls: T.warn, txt: 'ese horario no está en lo que hay que cubrir' }, extra: null, t } }
-    tramosOk.push(t)
+    if (suTipo === 'vacaciones' || suTipo === 'licencia' || suTipo === 'falta') { const q = suTipo === 'falta' ? 'tiene falta' : `está de ${suTipo}`; problemas.push(`${p.nombre.split(' ')[0]} ${q} ese día`); return { estado: { cls: T.mal, txt: `${q}: no puede cubrir` }, extra: null, ts, ok: false } }
+    if (!ts.length) { problemas.push('hay un horario que no cae en lo que hay que cubrir'); return { estado: { cls: T.warn, txt: `ese horario no está en lo que hay que cubrir (${tramosTxt(hueco)})` }, extra: null, ts, ok: false } }
+    if (suPlan.some((x) => ts.some((t) => solapa(t, x) > 0))) { problemas.push(`${p.nombre.split(' ')[0]} ya trabaja en ese horario`); return { estado: { cls: T.mal, txt: `ya trabaja ${tramosTxt(suPlan)}: se pisa` }, extra: null, ts, ok: false } }
+    tramosOk.push(...ts)
     const area = areaDe(localesDe(p, fecha)[0] ?? p.local)
-    const ex = calcularExtra(t, area, finde, valores?.[area])
-    const txt = suPlan.length ? `trabaja ${tramosTxt(suPlan)} → suma ${duracionTxt(a - de)}` : `${planes.get(p.legajo)?.tipo && planes.get(p.legajo)?.tipo !== 'trabajo' ? planes.get(p.legajo)?.tipo : 'estaba de franco'} → viene ${duracionTxt(a - de)}`
-    return { estado: { cls: T.ok, txt }, extra: ex, t }
+    const ex = ts.map((t) => calcularExtra(t, area, finde, valores?.[area]))
+      .reduce((x, y) => ({ total: x.total + y.total, diurnas: x.diurnas + y.diurnas, nocturnas: x.nocturnas + y.nocturnas, plata: x.plata + y.plata }))
+    const min = largo(ts)
+    const recorte = min < a - de ? ` · se toma ${tramosTxt(ts)}` : ''
+    const txt = (suPlan.length ? `trabaja ${tramosTxt(suPlan)} → suma ${duracionTxt(min)}` : `${suTipo && suTipo !== 'trabajo' ? suTipo : 'estaba de franco'} → viene ${duracionTxt(min)}`) + recorte
+    return { estado: { cls: T.ok, txt }, extra: ex, ts, ok: true }
   })
   const faltan = necesita ? faltante(hueco, tramosOk) : []
   const cubierto = necesita ? largo(hueco) - largo(faltan) : 0
@@ -140,11 +144,11 @@ export default function CargarCambio({ local, locales, onLocal, legs, localesDe,
       // los que cubren (y en «hace horas extra», sus horas de más)
       const cob = evento === 'extra'
         ? extraPropia.map((t) => ({ cambio_id: id, legajo: quien, local, desde: horaCorta(t[0]), hasta: horaCorta(t[1]), minutos: t[1] - t[0], comp: compFija ?? cubren[0].comp, horario_antes: aHorario(plan), horario_nuevo: aHorario(trabaja), horas_nuevo: Math.round(largo(trabaja) / 60 * 100) / 100 }))
-        : necesita ? cubren.map((c, i) => ({ c, t: filas[i].t })).filter((x) => x.t && leg(x.c.leg)).map(({ c, t }, _i, todas) => {
+        : necesita ? cubren.flatMap((c, i) => (filas[i].ok && leg(c.leg) ? filas[i].ts.map((t) => ({ c, t })) : [])).map(({ c, t }, _i, todas) => {
           const p = leg(c.leg)!
-          // si el mismo legajo cubre en varias filas (ej. 10 a 14 y 17 a 21), el día le queda con todas juntas:
+          // si el mismo legajo cubre en varios tramos (ej. 10 a 14 y 17 a 21), el día le queda con todos juntos:
           // al aprobar cada fila pisa la carga horaria y, si no, quedaba solo la última
-          const nuevo = unir([...planDe(p.legajo), ...todas.filter((x) => x.c.leg === p.legajo).map((x) => x.t!)])
+          const nuevo = unir([...planDe(p.legajo), ...todas.filter((x) => x.c.leg === p.legajo).map((x) => x.t)])
           return { cambio_id: id, legajo: p.legajo, local: localesDe(p, fecha)[0] ?? p.local, desde: horaCorta(t![0]), hasta: horaCorta(t![1]), minutos: t![1] - t![0], comp: compFija ?? c.comp, horario_antes: aHorario(planDe(p.legajo)), horario_nuevo: aHorario(nuevo), horas_nuevo: Math.round(largo(nuevo) / 60 * 100) / 100 }
         }) : []
       if (cob.length) {
@@ -284,7 +288,7 @@ export default function CargarCambio({ local, locales, onLocal, legs, localesDe,
       {necesita && (
         <div className={caja}>
           <p className={titulo}><Num n={4} />¿Quién cubre esas horas?</p>
-          <p className="text-xs text-sub">Hay que cubrir <b className="text-ink">{tramosTxt(hueco)}</b> ({duracionTxt(largo(hueco))}). Podés repartirlo entre varios legajos.</p>
+          <p className="text-xs text-sub">Hay que cubrir <b className="text-ink">{tramosTxt(hueco)}</b> ({duracionTxt(largo(hueco))}). Podés repartirlo entre varios legajos; si ponés de más, se toma solo lo que hay que cubrir.</p>
           {cubren.map((c, i) => {
             const f = filas[i]
             const set = (k: keyof Cubre, v: string) => setCubren((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
@@ -345,15 +349,14 @@ export default function CargarCambio({ local, locales, onLocal, legs, localesDe,
             {evento === 'antes' && A != null ? ` (se queda hasta las ${horaCorta(A)})` : evento === 'tarde' && A != null ? ` (entra a las ${horaCorta(A)})` : ''} el <b>{diaTxt.toLowerCase()}</b>.
           </p>
           <p className="text-sub">Motivo: <b className="text-ink">{mo?.nombre ?? '—'}</b>{detalle ? ` · ${detalle}` : ''}.{hueco.length ? ` ${mo?.descuenta ? 'Se le descuentan' : 'No se le descuentan'} ${duracionTxt(largo(hueco))}.` : ''}</p>
-          {necesita && <p className="text-sub">Lo cubren: {cubren.filter((c) => leg(c.leg)).map((c) => `${leg(c.leg)!.nombre} de ${c.de || '?'} a ${c.a || '?'}`).join(', ') || '—'}.</p>}
+          {necesita && <p className="text-sub">Lo cubren: {cubren.map((c, i) => (leg(c.leg) ? `${leg(c.leg)!.nombre} ${filas[i].ts.length ? tramosTxt(filas[i].ts) : `de ${c.de || '?'} a ${c.a || '?'}`}` : null)).filter(Boolean).join(', ') || '—'}.</p>}
           <div className="mt-2 space-y-1.5">
             {linea(leg(quien)!.nombre.split(' ').slice(0, 2).join(' '), [...plan.map(([a, b]) => [a, b, 'bg-sky-500/40'] as [number, number, string]), ...hueco.map(([a, b]) => [a, b, RAYAS] as [number, number, string]), ...extraPropia.map(([a, b]) => [a, b, 'bg-violet-500'] as [number, number, string])], duracionTxt(largo(trabaja)))}
             {necesita && cubren.map((c, i) => {
-              const p = leg(c.leg), t = filas[i].t
-              if (!p || !t) return null
+              const p = leg(c.leg), ts = filas[i].ts
+              if (!p || !ts.length) return null
               const suPlan = planDe(p.legajo)
-              const choca = suPlan.some((x) => solapa(t, x) > 0)
-              return linea(p.nombre.split(' ').slice(0, 2).join(' '), [...suPlan.map(([a, b]) => [a, b, 'bg-sky-500/40'] as [number, number, string]), [t[0], t[1], choca ? 'bg-red-500' : 'bg-violet-500']], duracionTxt(largo(unir([...suPlan, t]))))
+              return linea(p.nombre.split(' ').slice(0, 2).join(' '), [...suPlan.map(([a, b]) => [a, b, 'bg-sky-500/40'] as [number, number, string]), ...ts.map(([a, b]) => [a, b, suPlan.some((x) => solapa([a, b], x) > 0) ? 'bg-red-500' : 'bg-violet-500'] as [number, number, string])], duracionTxt(largo(unir([...suPlan, ...ts]))))
             })}
           </div>
           <p className="mt-2 flex flex-wrap gap-3 text-[11px] text-sub">

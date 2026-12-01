@@ -6,7 +6,7 @@
  *   npx esbuild scripts/simular-cambios-horario.mts --bundle --platform=node --format=esm --outfile=%TEMP%/sim.mjs && node %TEMP%/sim.mjs
  */
 import {
-  aHorario, aTramos, areaDe, calcularExtra, duracionTxt, faltante, horaEscrita, largo, restar, solapa,
+  aHorario, aTramos, areaDe, calcularExtra, duracionTxt, faltante, horaEscrita, largo, recortar, restar, solapa,
   trabajaSegun, tramosTxt, unir, type Comp, type Evento, type Tramo, type Valores,
 } from '../src/lib/cambiosHorario'
 
@@ -47,18 +47,20 @@ function evaluar(c: Caso) {
   const filas = (c.cubren ?? []).map((x) => {
     const de = horaEscrita(x.de), a = horaEscrita(x.a)
     if (de == null || a == null || a <= de) { problemas.push('falta el horario de alguien que cubre'); return null }
-    const t: Tramo = [de, a], suPlan = planDe(x.leg)
+    const ts = recortar([de, a], hueco), suPlan = planDe(x.leg)   // igual que la pantalla: se toma solo lo del hueco
     if (x.leg === c.quien) { problemas.push('es la misma persona'); return null }
     if (['vacaciones', 'licencia', 'falta'].includes(CARGA[x.leg].tipo)) { problemas.push(`${x.leg} está de ${CARGA[x.leg].tipo}`); return null }
-    if (suPlan.some((y) => solapa(t, y) > 0)) { problemas.push(`${x.leg} ya trabaja en ese horario`); return null }
-    if (largo(hueco.map((h) => [Math.max(h[0], t[0]), Math.min(h[1], t[1])] as Tramo)) < a - de) { problemas.push(`${x.leg}: tramo que no corresponde al hueco`); return null }
-    tramosOk.push(t)
+    if (!ts.length) { problemas.push(`${x.leg}: ese horario no cae en lo que hay que cubrir`); return null }
+    if (suPlan.some((y) => ts.some((t) => solapa(t, y) > 0))) { problemas.push(`${x.leg} ya trabaja en ese horario`); return null }
+    tramosOk.push(...ts)
     const area = areaDe(CARGA[x.leg].local)
     const comp = compFija ?? x.comp ?? 'pagar'
-    const ex = calcularExtra(t, area, !!c.finde, VAL)
+    const exs = ts.map((t) => calcularExtra(t, area, !!c.finde, VAL))
+    const ex = { total: exs.reduce((s, e) => s + e.total, 0), nocturnas: exs.reduce((s, e) => s + e.nocturnas, 0), plata: exs.reduce((s, e) => s + e.plata, 0) }
     const tipo = CARGA[x.leg].tipo
-    lineas.push(`${x.leg} (${tipo}) cubre ${tramosTxt([t])} · ${comp}${comp === 'pagar' ? ` → ${duracionTxt(ex.total)} paga ($ ${Math.round(ex.plata)})${ex.nocturnas ? `, ${duracionTxt(ex.nocturnas)} nocturnas` : ''}` : ''}`)
-    return { leg: x.leg, t }
+    const recorte = largo(ts) < a - de ? ` (puso ${x.de} a ${x.a}, se toma eso)` : ''
+    lineas.push(`${x.leg} (${tipo}) cubre ${tramosTxt(ts)}${recorte} · ${comp}${comp === 'pagar' ? ` → ${duracionTxt(ex.total)} paga ($ ${Math.round(ex.plata)})${ex.nocturnas ? `, ${duracionTxt(ex.nocturnas)} nocturnas` : ''}` : ''}`)
+    return ts.map((t) => ({ leg: x.leg, t }))
   })
   const faltan = necesita ? faltante(hueco, tramosOk) : []
   const falta: string[] = []
@@ -71,7 +73,7 @@ function evaluar(c: Caso) {
   if (!falta.length && trabaja) {
     aprobado = {}
     aprobado[c.quien] = aHorario(trabaja) ?? `falta (tenía ${aHorario(plan)})`
-    const cob = c.evento === 'extra' ? [] : necesita ? filas.filter(Boolean) as { leg: string; t: Tramo }[] : []
+    const cob = c.evento === 'extra' ? [] : necesita ? filas.flatMap((f) => f ?? []) : []
     // igual que enviar(): el día del que cubre junta todas sus filas
     for (const k of cob) aprobado[k.leg] = aHorario(unir([...planDe(k.leg), ...cob.filter((y) => y.leg === k.leg).map((y) => y.t)])) ?? ''
     if (c.evento === 'extra') {
@@ -97,6 +99,9 @@ const CASOS: Caso[] = [
   { titulo: 'No viene: Ana falta, Caro cubre 10-14 y 17-21 en dos filas', quien: 'ANA', evento: 'falta', motivo: 'familiar', cubren: [{ leg: 'CARO', de: '10', a: '14' }, { leg: 'CARO', de: '17', a: '21' }] },
   { titulo: 'No viene: Ana falta, Dani (de vacaciones) cubre todo', quien: 'ANA', evento: 'falta', motivo: 'medico', cubren: [{ leg: 'DANI', de: '10', a: '14' }, { leg: 'BETO', de: '22', a: '23' }] },
   { titulo: 'No viene: Caro falta (ese día tiene franco)', quien: 'CARO', evento: 'falta', motivo: 'medico' },
+  { titulo: 'Recorte: Ana falta, Caro pone 9-23 (más que el hueco)', quien: 'ANA', evento: 'falta', motivo: 'familiar', cubren: [{ leg: 'CARO', de: '9', a: '23' }] },
+  { titulo: 'Recorte: Ana entra 12, Beto pone 15-16 (nada del hueco)', quien: 'ANA', evento: 'tarde', a: '12', motivo: 'medico', cubren: [{ leg: 'BETO', de: '15', a: '16' }] },
+  { titulo: 'Recorte: Ana falta, Beto pone 10-18 (trabaja 14-22: se pisa en 17-18)', quien: 'ANA', evento: 'falta', motivo: 'familiar', cubren: [{ leg: 'BETO', de: '10', a: '18' }] },
   // Sale un rato
   { titulo: 'Sale un rato: Ana 11-12 por trámite, Beto cubre', quien: 'ANA', evento: 'rato', a: '11', b: '12', motivo: 'tramite', cubren: [{ leg: 'BETO', de: '11', a: '12' }] },
   { titulo: 'Sale un rato: Ana 13-18 (agarra el corte), Caro cubre 13-14 y 17-18', quien: 'ANA', evento: 'rato', a: '13', b: '18', motivo: 'tramite', cubren: [{ leg: 'CARO', de: '13', a: '14' }, { leg: 'CARO', de: '17', a: '18' }] },
