@@ -112,7 +112,7 @@
   1) <b>Arrastrá</b> un legajo (de la tarjeta con el nombre o del ⠿) y soltalo sobre otro: <b>los legajos se cambian de lugar</b>. Cada uno toma el lugar del otro con su cargo y su horario de la semana; las horas de contrato viajan con la persona.<br>
   2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado y sub encargado: uno solo; cajeros, vendedores y PPP: varios).<br>
   3) <b>Cambiar de local</b>: botón <b>⇄ Local</b> en la tarjeta → elegís el local y el legajo pasa allá con su horario (si allá ya hay encargado o sub encargado, entra como vendedor).<br>
-  4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses (pesos editables abajo del panel). Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugerencias de traslado</b> propone a los mejores de locales que venden menos para el local que más vende por legajo.<br>
+  4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses; eso se combina con las <b>ventas por hora trabajada</b> (venta del mes ÷ horas semanales cargadas × 4,33), en % contra el promedio de la empresa (100 % = promedio). Por defecto mitad y mitad; los pesos se editan abajo del panel. Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugerencias de traslado</b> propone a los mejores de locales que venden menos para el local que más vende por legajo.<br>
   5) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
 
 <div class="barra">
@@ -186,9 +186,23 @@ const NOVS={589:[1,0,0,0,0],592:[3,1,0,0,0],935:[0,0,1,0,0],932:[7,2,0,1,0],1286
  410:[2,0,0,0,0],455:[5,1,0,0,0],701:[0,0,0,0,0],120:[1,1,0,0,0],133:[0,0,0,0,0],140:[6,2,2,1,0],141:[1,0,0,0,0],150:[3,0,0,0,0],460:[0,0,1,0,0],462:[8,4,0,2,1],
  510:[1,0,0,0,0],515:[0,0,0,0,0],520:[2,1,0,0,0],705:[4,0,2,0,0],709:[1,0,0,0,0],810:[0,1,0,0,0],812:[3,0,0,0,0],815:[11,3,0,1,0],818:[2,0,0,0,0]};
 gente.forEach(p=>p.nov=NOVS[p.leg]||[0,0,0,0,0]);
-const puntaje=p=>Math.max(0,100-p.nov.reduce((s,c,i)=>s+c*NOV[i].peso,0));
+const conducta=p=>Math.max(0,100-p.nov.reduce((s,c,i)=>s+c*NOV[i].peso,0));
+
+/* ventas del legajo en el mes (inventadas, en pesos) y ventas por hora trabajada */
+gente.forEach(p=>{p.vta=(1.8+((p.leg*37)%55)/10)*1e6; p.tk=Math.round(p.vta/23000)});
+const hsMes=p=>total(p)*4.33;
+const ventaHora=p=>hsMes(p)?p.vta/hsMes(p):0;
+const promHora=()=>{const v=gente.filter(p=>hsMes(p)).map(ventaHora);return v.reduce((a,b)=>a+b,0)/v.length};
+const pctVta=p=>Math.round(ventaHora(p)/promHora()*100);          // 100 % = promedio de la empresa
+const ptsVta=p=>Math.min(100,Math.round(pctVta(p)/1.5));            // 150 % o más = 100 pts
+let PESO_VTA=50;                                                    // % del rank que pesan las ventas
+const puntaje=p=>Math.round(conducta(p)*(100-PESO_VTA)/100+ptsVta(p)*PESO_VTA/100);
+const $h=x=>'$ '+Math.round(x).toLocaleString('es-AR')+'/h';
 const nivel=s=>s>=85?{t:'A',c:'#34d399'}:s>=65?{t:'B',c:'#fbbf24'}:{t:'C',c:'#f87171'};
-const detalle=p=>NOV.map((n,i)=>p.nov[i]?`${n.n}: ${p.nov[i]} (−${p.nov[i]*n.peso})`:'').filter(Boolean).join(' · ')||'Sin novedades';
+const colPct=x=>x>=110?'#34d399':x>=90?'#93c5fd':'#f87171';
+const detalle=p=>`Conducta ${conducta(p)} pts: `+(NOV.map((n,i)=>p.nov[i]?`${n.n} ${p.nov[i]} (−${p.nov[i]*n.peso})`:'').filter(Boolean).join(' · ')||'sin novedades')+
+  `\nVentas ${pctVta(p)} % del promedio: ${$h(ventaHora(p))} · ${(p.tk/hsMes(p)||0).toFixed(1).replace('.',',')} tickets/h (${Math.round(hsMes(p))} hs en el mes)`+
+  `\nRank = ${100-PESO_VTA} % conducta + ${PESO_VTA} % ventas = ${puntaje(p)}`;
 const puesto=p=>[...gente].sort((a,b)=>puntaje(b)-puntaje(a)).findIndex(x=>x.id===p.id)+1;
 
 /* venta del mes por local (inventada, en millones) */
@@ -218,7 +232,7 @@ function render(){
         <div class="leg" data-drag>
           <div class="cargo">${c.ic} <select data-cargo="${p.id}">${CARGOS.map(o=>`<option value="${o.k}" ${o.k===p.cargo?'selected':''}>${o.n}</option>`).join('')}</select></div>
           <button class="mover" data-mover="${p.id}" title="Pasar a otro local">⇄ Local</button>
-          <div class="nom">${p.nom}</div><div class="num">${p.leg} <span class="rank" style="--n:${nivel(puntaje(p)).c}" title="${detalle(p)}">#${puesto(p)} · ${puntaje(p)} pts</span></div>
+          <div class="nom">${p.nom}</div><div class="num">${p.leg} <span class="rank" style="--n:${nivel(puntaje(p)).c}" title="${detalle(p)}">#${puesto(p)} · ${puntaje(p)} pts</span><span class="rank" style="--n:${colPct(pctVta(p))}" title="${detalle(p)}">vta ${pctVta(p)} %</span></div>
         </div>
         <div class="hs"><div class="c">${String(p.con).replace('.',',')}</div><div class="r">${fmt(tot)}</div><div class="bar"><i style="width:${pct}%"></i></div></div>
         ${p.h.map(d=>d?`<div class="cel"><div class="t"><span>${fmt(d[0])}</span><span>${fmt(d[1])}</span></div><div class="tot">${fmt(durDia(d))} hs</div></div>`
@@ -247,7 +261,7 @@ function renderSug(){
     .sort((a,b)=>puntaje(b)-puntaje(a)).slice(0,6);
   document.getElementById('sug').innerHTML=`
     <h2>✨ Sugerencias de traslado</h2>
-    <p class="sub">Los legajos con mejor puntaje de locales que venden menos por persona, para el local que más vende por persona.</p>
+    <p class="sub">Los legajos con mejor rank (conducta + ventas por hora trabajada) de locales que venden menos por persona, para el local que más vende por persona.</p>
     <div class="ctrl">Llevar gente a
       <select id="selDest">${orden.map(l=>`<option ${l===dest?'selected':''}>${l}</option>`).join('')}</select>
       <span>vende <b style="color:var(--txt)">${$m(VENTAS[dest])}</b> en el mes · <b style="color:var(--txt)">${$m(vDest)}</b> por legajo (${gente.filter(p=>p.local===dest).length} legajos)</span>
@@ -256,14 +270,16 @@ function renderSug(){
     <div class="cands">${cands.length?cands.map((p,i)=>{const s=puntaje(p),nv=nivel(s);return `
       <div class="cand ${i===0?'top':''}" style="--n:${nv.c}">
         <div class="r1"><div><div class="nm">${i===0?'🏆 ':''}${p.nom}</div><div class="meta">${p.leg} · ${cargo(p.cargo).n} · hoy en <b>${p.local}</b> (${$m(ventaPorLegajo(p.local))}/legajo)</div></div><div class="pt">${s}</div></div>
+        <div class="meta">Conducta <b style="color:var(--txt)">${conducta(p)}</b> · Ventas <b style="color:${colPct(pctVta(p))}">${pctVta(p)} %</b> del promedio (${$h(ventaHora(p))})</div>
         <div class="nov">${p.nov.some(Boolean)?NOV.map((n,j)=>p.nov[j]?`<span style="--c:${n.col}">${n.n} ${p.nov[j]}</span>`:'').join(''):'<span style="--c:#34d399">Sin novedades</span>'}</div>
         <button data-sugmover="${p.id}" data-a="${dest}">Mover a ${dest}</button>
       </div>`}).join(''):'<div class="meta">No hay candidatos de locales que vendan menos por persona.</div>'}</div>
-    <div class="pesos">Puntos que resta cada novedad: ${NOV.map((n,i)=>`<label>${n.n} <input type="number" min="0" value="${n.peso}" data-peso="${i}"></label>`).join('')}</div>`;
+    <div class="pesos"><label><b style="color:var(--txt)">Peso de ventas/hora en el rank</b> <input type="number" min="0" max="100" value="${PESO_VTA}" data-pesovta> %</label> · Puntos que resta cada novedad:${NOV.map((n,i)=>`<label>${n.n} <input type="number" min="0" value="${n.peso}" data-peso="${i}"></label>`).join('')}</div>`;
 }
 document.addEventListener('change',e=>{
   if(e.target.id==='selDest'){destinoSug=e.target.value;renderSug()}
   if(e.target.id==='selCargo'){cargoSug=e.target.value;renderSug()}
+  if('pesovta' in e.target.dataset){PESO_VTA=Math.min(100,Math.max(0,+e.target.value||0));render()}
   if(e.target.dataset.peso){NOV[+e.target.dataset.peso].peso=Math.max(0,+e.target.value||0);render()}
 });
 
