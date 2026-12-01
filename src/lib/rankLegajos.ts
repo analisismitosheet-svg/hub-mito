@@ -18,7 +18,7 @@ import { cargarVendedores } from '@/lib/tableroLocales'
 export type Cargo = 'enc' | 'sub' | 'caj' | 'ven' | 'ppp'
 export const CARGOS: { k: Cargo; n: string; plural: string; max?: number; color: string; ic: string }[] = [
   { k: 'enc', n: 'Encargado', plural: 'Encargado', max: 1, color: '#f59e0b', ic: '★' },
-  { k: 'sub', n: 'Sub encargado', plural: 'Sub encargado', max: 1, color: '#a855f7', ic: '☆' },
+  { k: 'sub', n: 'Sub encargado', plural: 'Sub encargados', color: '#a855f7', ic: '☆' },
   { k: 'caj', n: 'Cajero', plural: 'Cajeros', color: '#06b6d4', ic: '$' },
   { k: 'ven', n: 'Vendedor', plural: 'Vendedores', color: '#3b82f6', ic: '●' },
   { k: 'ppp', n: 'PPP', plural: 'PPP', color: '#22c55e', ic: '◆' },

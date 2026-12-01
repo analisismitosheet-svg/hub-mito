@@ -124,8 +124,8 @@
 <p class="nota">Un horario semanal por mes: lo que cargás en un día se repite todas las semanas del mes.</p>
 <div class="maqueta"><b>MAQUETA</b> — probalo acá mismo:<br>
   1) <b>Arrastrá</b> un legajo (de la tarjeta con el nombre o del ⠿) y soltalo sobre otro: <b>los legajos se cambian de lugar</b>. Cada uno toma el lugar del otro con su cargo y su horario de la semana; las horas de contrato viajan con la persona.<br>
-  2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado y sub encargado: uno solo; cajeros, vendedores y PPP: varios).<br>
-  3) <b>Cambiar de local</b>: botón <b>⇄ Local</b> en la tarjeta → elegís el local y el legajo pasa allá con su horario (si allá ya hay encargado o sub encargado, entra como vendedor).<br>
+  2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado: uno solo; sub encargados, cajeros, vendedores y PPP: varios).<br>
+  3) <b>Cambiar de local</b>: botón <b>⇄ Local</b> en la tarjeta → elegís el local y el legajo pasa allá con su horario (si allá ya hay encargado, entra como vendedor).<br>
   4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses; eso se combina con los <b>tickets por hora trabajada</b> (tickets del mes ÷ horas semanales cargadas × 4,33), en % contra el mejor de su grupo en la empresa: <b>encargados, sub encargados y cajeros</b> por un lado y <b>vendedores y PPP</b> por el otro (el mejor de cada grupo es el 100 %, el resto de ahí para abajo). Por defecto mitad y mitad; los pesos se editan abajo del panel. Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugeridos para sumar</b> propone, para el local que estás viendo, a los mejores que están sin local o en locales que venden menos por persona.<br>
   5) <b>＋ Agregar legajo</b>: elegís la categoría y te sugiere los mejores de esa categoría por rank (los sin local y los de otros locales); también podés buscar cualquier legajo por nombre o número.<br>
   6) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
@@ -154,7 +154,7 @@
 const DIAS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 const CARGOS=[
   {k:'enc',n:'Encargado',max:1,col:'var(--c-enc)',ic:'★'},
-  {k:'sub',n:'Sub encargado',max:1,col:'var(--c-sub)',ic:'☆'},
+  {k:'sub',n:'Sub encargado',plural:'Sub encargados',col:'var(--c-sub)',ic:'☆'},
   {k:'caj',n:'Cajero',plural:'Cajeros',col:'var(--c-caj)',ic:'$'},
   {k:'ven',n:'Vendedor',plural:'Vendedores',col:'var(--c-ven)',ic:'●'},
   {k:'ppp',n:'PPP',plural:'PPP',col:'var(--c-ppp)',ic:'◆'},

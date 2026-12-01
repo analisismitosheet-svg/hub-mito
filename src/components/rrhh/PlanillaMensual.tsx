@@ -582,7 +582,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
       }
       const { error: er } = await supabase.from('rrhh_planilla_locales').insert({ legajo: e.legajo, local: destino, desde: mesIni })
       if (er) { setError(er.message); return }
-      // el cargo: el elegido al agregar o el que tenía en el local de donde viene; encargado y sub hay uno solo
+      // el cargo: el elegido al agregar o el que tenía en el local de donde viene; encargado hay uno solo (sub, cajeros, vendedores y PPP pueden ser varios)
       let cargo: Cargo | undefined = cargoElegido ?? cargoAlta ?? (mover.length ? cargos.get(`${e.legajo}|${mover[0]}`)?.cargo : undefined)
       let nota = ''
       if (cargo && cargoDe(cargo).max && filas.some((x) => x.local === destino && x.cargo === cargo && x.legajo !== e.legajo)) {

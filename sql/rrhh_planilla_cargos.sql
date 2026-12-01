@@ -1,7 +1,7 @@
 -- =====================================================
 -- RR. HH. → Carga horaria: cargo de cada legajo en cada local (01/12/2026).
 -- Maqueta aprobada: mockups/carga-horaria-cargos.html.
--- La planilla agrupa por cargo: encargado (uno) → sub encargado (uno) → cajeros → vendedores → PPP.
+-- La planilla agrupa por cargo: encargado (uno) → sub encargados → cajeros → vendedores → PPP (01/12: puede haber varios sub).
 -- Sin fila = vendedor (o PPP si es plan). `orden` = lugar dentro del grupo (al arrastrar
 -- un legajo sobre otro se intercambian cargo, orden y horario del mes).
 -- Ven: quien ve Carga horaria (y los locales, como rrhh_planilla_locales). Cambian: admin y rol rr_hh.
