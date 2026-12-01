@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Trophy, UserPlus } from 'lucide-react'
 import type { Emp } from '@/lib/horarios'
-import { GRUPOS, NOVEDADES, cargoDe, colorPct, colorPuntaje, detalleRank, grupoDe, type Cargo, type Rank } from '@/lib/rankLegajos'
+import { GRUPOS, NOVEDADES, cargoDe, colorPct, colorPuntaje, detalleRank, grupoDe, type Cargo, type Pesos, type Rank } from '@/lib/rankLegajos'
 
 /* ------------------------------------------------------------------ */
 /*  Tarjetas de legajos sugeridos para sumar a un local, ordenados por  */
@@ -21,11 +21,12 @@ interface Props {
   deshabilitado?: boolean
   cuantos?: number
   pie?: ReactNode
+  pesos?: Pesos
 }
 
 const millones = (n: number) => `$ ${(n / 1e6).toFixed(1).replace('.', ',')} M`
 
-export default function SugeridosLocal({ candidatos, rank, ventaPorLegajo, textoBoton, onSumar, vacio, deshabilitado, cuantos = 6, pie }: Props) {
+export default function SugeridosLocal({ candidatos, rank, ventaPorLegajo, textoBoton, onSumar, vacio, deshabilitado, cuantos = 6, pie, pesos }: Props) {
   const lista = candidatos
     .map((c) => ({ ...c, r: rank.get(c.emp.legajo) }))
     .filter((c): c is Candidato & { r: Rank } => !!c.r)
@@ -52,7 +53,7 @@ export default function SugeridosLocal({ candidatos, rank, ventaPorLegajo, texto
                       : <b className="text-amber-500">sin local</b>}
                   </p>
                 </div>
-                <span className={`shrink-0 rounded-lg px-1.5 text-lg font-extrabold tabular-nums ${colorPuntaje(c.r.puntaje)}`} title={detalleRank(c.r, c.cargo)}>{c.r.puntaje}</span>
+                <span className={`shrink-0 rounded-lg px-1.5 text-lg font-extrabold tabular-nums ${colorPuntaje(c.r.puntaje)}`} title={detalleRank(c.r, c.cargo, pesos)}>{c.r.puntaje}</span>
               </div>
               <p className="text-[11px] text-sub">
                 Conducta <b className="text-ink">{c.r.conducta}</b> · Tickets/h{' '}

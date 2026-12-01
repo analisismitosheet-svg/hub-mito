@@ -16,12 +16,12 @@ import { cargarVendedores } from '@/lib/tableroLocales'
 /* ------------------------------------------------------------------ */
 
 export type Cargo = 'enc' | 'sub' | 'caj' | 'ven' | 'ppp'
-export const CARGOS: { k: Cargo; n: string; plural: string; max?: number; color: string }[] = [
-  { k: 'enc', n: 'Encargado', plural: 'Encargado', max: 1, color: '#f59e0b' },
-  { k: 'sub', n: 'Sub encargado', plural: 'Sub encargado', max: 1, color: '#a855f7' },
-  { k: 'caj', n: 'Cajero', plural: 'Cajeros', color: '#06b6d4' },
-  { k: 'ven', n: 'Vendedor', plural: 'Vendedores', color: '#3b82f6' },
-  { k: 'ppp', n: 'PPP', plural: 'PPP', color: '#22c55e' },
+export const CARGOS: { k: Cargo; n: string; plural: string; max?: number; color: string; ic: string }[] = [
+  { k: 'enc', n: 'Encargado', plural: 'Encargado', max: 1, color: '#f59e0b', ic: '★' },
+  { k: 'sub', n: 'Sub encargado', plural: 'Sub encargado', max: 1, color: '#a855f7', ic: '☆' },
+  { k: 'caj', n: 'Cajero', plural: 'Cajeros', color: '#06b6d4', ic: '$' },
+  { k: 'ven', n: 'Vendedor', plural: 'Vendedores', color: '#3b82f6', ic: '●' },
+  { k: 'ppp', n: 'PPP', plural: 'PPP', color: '#22c55e', ic: '◆' },
 ]
 export const cargoDe = (k: Cargo) => CARGOS.find((c) => c.k === k)!
 
@@ -38,6 +38,10 @@ export const NOVEDADES = [
   { k: 'sus', n: 'Suspensiones', peso: 20, motivos: ['SUSPENSION', 'SUSPENSIÓN'], color: '#ef4444' },
 ] as const
 export const PESO_TICKETS = 50 // % del rank
+
+/** Pesos editables (se guardan en el navegador): puntos que resta cada novedad y % del rank para tickets/h */
+export interface Pesos { nov: number[]; tickets: number }
+export const PESOS_DEF: Pesos = { nov: NOVEDADES.map((n) => n.peso), tickets: PESO_TICKETS }
 
 export interface DatosRank {
   /** legajo → cantidad por novedad (mismo orden que NOVEDADES) */
@@ -156,14 +160,14 @@ async function leer(): Promise<DatosRank> {
   return { nov, tickets, horas, marcadas, ventaLocal, periodo, errorTickets }
 }
 
-export const conductaDe = (nov: number[]) => Math.max(0, 100 - nov.reduce((s, c, i) => s + c * NOVEDADES[i].peso, 0))
+export const conductaDe = (nov: number[], p: Pesos = PESOS_DEF) => Math.max(0, 100 - nov.reduce((s, c, i) => s + c * (p.nov[i] ?? NOVEDADES[i].peso), 0))
 
 /** Semanas que tiene un mes de RR. HH. (26 al 25), para pasar horas de contrato semanales a horas del mes */
 const SEMANAS_MES = 4.33
 
 /** Rank de cada legajo, comparando tickets/h dentro de su grupo.
  *  Horas: marcadas › cargadas › contrato semanal × 4,33. Sin ninguna, toma la mediana de su grupo. */
-export function calcularRank(d: DatosRank, legajos: { legajo: string; cargo: Cargo; horasSem?: number | null }[]): Map<string, Rank> {
+export function calcularRank(d: DatosRank, legajos: { legajo: string; cargo: Cargo; horasSem?: number | null }[], pesos: Pesos = PESOS_DEF): Map<string, Rank> {
   const base = new Map<string, Omit<Rank, 'pct' | 'pctMediana' | 'puntaje' | 'puesto'> & { grupo: Grupo }>()
   for (const { legajo, cargo, horasSem } of legajos) {
     if (base.has(legajo)) continue
@@ -173,7 +177,7 @@ export function calcularRank(d: DatosRank, legajos: { legajo: string; cargo: Car
     const contrato = (horasSem ?? 0) * SEMANAS_MES
     const horas = reales > 0 ? reales : contrato
     base.set(legajo, {
-      conducta: conductaDe(nov), nov, tickets, horas, tkHora: horas > 0 ? tickets / horas : null, grupo: grupoDe(cargo),
+      conducta: conductaDe(nov, pesos), nov, tickets, horas, tkHora: horas > 0 ? tickets / horas : null, grupo: grupoDe(cargo),
       horasDe: reales > 0 ? (d.marcadas?.has(legajo) ? 'marcadas' : 'cargadas') : contrato > 0 ? 'contrato' : null,
     })
   }
@@ -191,7 +195,7 @@ export function calcularRank(d: DatosRank, legajos: { legajo: string; cargo: Car
     const pct = pctDe(b)
     // sin dato de tickets/h se toma la mediana de su grupo (así no queda arriba ni abajo de todo)
     const pctRank = pct ?? mediana[b.grupo]
-    const puntaje = pctRank == null ? b.conducta : Math.round((b.conducta * (100 - PESO_TICKETS) + pctRank * PESO_TICKETS) / 100)
+    const puntaje = pctRank == null ? b.conducta : Math.round((b.conducta * (100 - pesos.tickets) + pctRank * pesos.tickets) / 100)
     out.set(leg, { conducta: b.conducta, nov: b.nov, tickets: b.tickets, horas: b.horas, horasDe: b.horasDe, tkHora: b.tkHora, pct, pctMediana: pct == null ? mediana[b.grupo] : null, puntaje, puesto: 0 })
   }
   ;[...out.entries()].sort((a, b) => b[1].puntaje - a[1].puntaje).forEach(([, r], i) => { r.puesto = i + 1 })
@@ -201,11 +205,11 @@ export function calcularRank(d: DatosRank, legajos: { legajo: string; cargo: Car
 export const colorPuntaje = (s: number) => (s >= 85 ? 'text-emerald-500 bg-emerald-500/15' : s >= 65 ? 'text-amber-500 bg-amber-500/15' : 'text-red-400 bg-red-500/15')
 export const colorPct = (p: number | null) => (p == null ? 'text-sub bg-surface2' : p >= 80 ? 'text-emerald-500 bg-emerald-500/15' : p >= 60 ? 'text-sky-400 bg-sky-500/15' : 'text-red-400 bg-red-500/15')
 
-export function detalleRank(r: Rank, cargo: Cargo): string {
-  const nv = NOVEDADES.map((n, i) => (r.nov[i] ? `${n.n} ${r.nov[i]} (−${r.nov[i] * n.peso})` : '')).filter(Boolean).join(' · ') || 'sin novedades'
+export function detalleRank(r: Rank, cargo: Cargo, pesos: Pesos = PESOS_DEF): string {
+  const nv = NOVEDADES.map((n, i) => (r.nov[i] ? `${n.n} ${r.nov[i]} (−${r.nov[i] * (pesos.nov[i] ?? n.peso)})` : '')).filter(Boolean).join(' · ') || 'sin novedades'
   const origen = r.horasDe === 'marcadas' ? 'hs marcadas' : r.horasDe === 'cargadas' ? 'hs cargadas' : 'hs de contrato'
   const tk = r.pct == null
     ? `Tickets/h: sin dato (sin horas ni contrato)${r.pctMediana != null ? ` · para el rank se toma la mediana de ${GRUPOS[grupoDe(cargo)]}: ${r.pctMediana} %` : ''}`
     : `Tickets/h ${r.pct} % del mejor de ${GRUPOS[grupoDe(cargo)]}: ${r.tkHora!.toFixed(2).replace('.', ',')} (${r.tickets} tickets en ${Math.round(r.horas)} ${origen})`
-  return `Rank #${r.puesto} · ${r.puntaje} pts\nConducta ${r.conducta} (últimos 6 meses): ${nv}\n${tk}\nRank = ${100 - PESO_TICKETS} % conducta + ${PESO_TICKETS} % tickets/h`
+  return `Rank #${r.puesto} · ${r.puntaje} pts\nConducta ${r.conducta} (últimos 6 meses): ${nv}\n${tk}\nRank = ${100 - pesos.tickets} % conducta + ${pesos.tickets} % tickets/h`
 }

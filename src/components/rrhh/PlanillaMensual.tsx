@@ -1,11 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Copy, GripVertical, Loader2, Pencil, Search, Store, Trash2, User, UserPlus, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import FichaLegajo from '@/components/rrhh/FichaLegajo'
 import SugeridosLocal from '@/components/rrhh/SugeridosLocal'
 import {
   CARGOS, cargoDe, calcularRank, colorPct, colorPuntaje, detalleRank, leerDatosRank,
-  grupoDe, GRUPOS, type Cargo, type DatosRank, type Grupo,
+  grupoDe, GRUPOS, NOVEDADES, PESOS_DEF, type Cargo, type DatosRank, type Grupo, type Pesos,
 } from '@/lib/rankLegajos'
 import {
   dow, ddmm, duracion, hhmm, iso, localDe, lunesDe, parsearHora, sumarDias, tramosDe,
@@ -30,6 +30,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
 const APERTURA_DEF = { dias: 'lunes a domingos', abre: '10:00', cierra: '21:00' }
 const TOLERANCIA = 5 // minutos para marcar tarde / temprano
 const LS_LOCAL = 'carga-horaria.local'
+const LS_PESOS = 'carga-horaria.pesos-rank'
 
 type Guardar = (emp: Emp, fecha: string, c: Omit<Carga, 'legajo' | 'fecha' | 'local'> | null) => Promise<boolean>
 
@@ -268,7 +269,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const [buscaAlta, setBuscaAlta] = useState('')
   const [eleccion, setEleccion] = useState<{ emp: Emp; otros: string[]; cargo?: Cargo } | null>(null)
   const [grupoSug, setGrupoSug] = useState<Grupo | ''>('venta')
-  const [verSug, setVerSug] = useState(false)
+  const [verSug, setVerSug] = useState(true)
   const [accion, setAccion] = useState<{ legajo: string; tipo: 'mover' | 'quitar'; destino?: string } | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -279,6 +280,20 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const [datosRank, setDatosRank] = useState<DatosRank | null>(null)
   const [errorRank, setErrorRank] = useState<string | null>(null)
   const [arrastre, setArrastre] = useState<{ legajo: string; nombre: string; x: number; y: number; sobre: string | null } | null>(null)
+  /** Pesos del rank (editables, se guardan en este navegador) */
+  const [pesos, setPesos] = useState<Pesos>(() => {
+    try { const p = JSON.parse(localStorage.getItem(LS_PESOS) ?? 'null') as Pesos | null; if (p?.nov?.length === PESOS_DEF.nov.length) return p } catch { /* sin storage */ }
+    return PESOS_DEF
+  })
+  useEffect(() => { try { localStorage.setItem(LS_PESOS, JSON.stringify(pesos)) } catch { /* sin storage */ } }, [pesos])
+  /** Aviso de abajo con «Deshacer» (cambio de lugar, de cargo o de local) */
+  const [toast, setToast] = useState<{ texto: string; deshacer?: () => void } | null>(null)
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 9000); return () => clearTimeout(t) }, [toast])
+  /** Menú «⇄ Local» abierto en la tarjeta de este legajo */
+  const [menuLocal, setMenuLocal] = useState<string | null>(null)
+  /** Filas que se iluminan un momento después de moverse */
+  const [resaltar, setResaltar] = useState<string[]>([])
+  useEffect(() => { if (!resaltar.length) return; const t = setTimeout(() => setResaltar([]), 1600); return () => clearTimeout(t) }, [resaltar])
 
   const esCarga = modo === 'carga'
   const editable = esCarga && puedeEditar
@@ -422,8 +437,8 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     const visto = new Set<string>()
     const lista = filas.filter((e) => !visto.has(e.legajo) && visto.add(e.legajo)).map((e) => ({ legajo: e.legajo, cargo: e.cargo, horasSem: e.horasSem }))
     for (const e of emps) if (!visto.has(e.legajo)) lista.push({ legajo: e.legajo, cargo: e.plan ? 'ppp' : 'ven', horasSem: e.horasSem })
-    return calcularRank(datosRank, lista)
-  }, [datosRank, filas, emps])
+    return calcularRank(datosRank, lista, pesos)
+  }, [datosRank, filas, emps, pesos])
 
   const locales = useMemo(() => {
     const m = new Map<string, number>()
@@ -579,9 +594,16 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
         if (ec) { setError(ec.message); return }
       }
       const comoCargo = cargo ? ` como ${cargoDe(cargo).n.toLowerCase()}` : ''
-      setAviso((mover.length
-        ? `${e.nombre} pasó de ${mover.join(' y ')} a ${destino}${comoCargo} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`
-        : `${e.nombre} se agregó a ${destino}${comoCargo} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`) + nota)
+      const origen = mover.length === 1 && mover[0] !== 'SIN LOCAL' ? mover[0] : null
+      const cargoAntes = origen ? cargos.get(`${e.legajo}|${origen}`)?.cargo : undefined
+      setToast({
+        texto: (mover.length
+          ? `${e.nombre} pasó de ${mover.join(' y ')} a ${destino}${comoCargo} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`
+          : `${e.nombre} se agregó a ${destino}${comoCargo} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`) + nota,
+        // deshacer: vuelve a su local (con su horario y su cargo) o se quita del local al que se agregó
+        deshacer: origen ? () => void agregarA(e, origen, [destino], cargoAntes) : mover.length ? undefined : () => void quitarDe(e, destino),
+      })
+      setResaltar([e.legajo])
       setEleccion(null); setAgregando(false); setBuscaAlta(''); setAccion(null); setCargoAlta(null)
       await leerAsig(); await cargar()
     } finally { setTrabajando(false) }
@@ -623,11 +645,16 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     if (nuevo === e.cargo) return
     setError(null); setAviso(null)
     const ocupante = cargoDe(nuevo).max ? personas.find((x) => x.cargo === nuevo && x.legajo !== e.legajo) : undefined
+    const antes = personas.map((p) => ({ legajo: p.legajo, cargo: p.cargo }))
     const lista = personas.map((p) => ({ legajo: p.legajo, cargo: p.legajo === e.legajo ? nuevo : p.legajo === ocupante?.legajo ? e.cargo : p.cargo }))
     if (await guardarCargos(lista, e.local)) {
-      setAviso(ocupante
-        ? `${e.nombre} pasa a ${cargoDe(nuevo).n.toLowerCase()} y ${ocupante.nombre} a ${cargoDe(e.cargo).n.toLowerCase()}.`
-        : `${e.nombre} ahora es ${cargoDe(nuevo).n.toLowerCase()} en ${e.local}.`)
+      setResaltar(ocupante ? [e.legajo, ocupante.legajo] : [e.legajo])
+      setToast({
+        texto: ocupante
+          ? `${e.nombre} pasa a ${cargoDe(nuevo).n.toLowerCase()} y ${ocupante.nombre} a ${cargoDe(e.cargo).n.toLowerCase()}.`
+          : `${e.nombre} ahora es ${cargoDe(nuevo).n.toLowerCase()} en ${e.local}.`,
+        deshacer: () => void guardarCargos(antes, e.local).then((ok) => ok && setToast({ texto: 'Listo, se deshizo el cambio de cargo.' })),
+      })
     }
   }
 
@@ -661,8 +688,13 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
         const { error: e } = await supabase.from('rrhh_carga_horaria').upsert(nuevas, { onConflict: 'legajo,fecha' })
         if (e) { setError(e.message); return }
       }
-      setAviso(`${a.nombre} pasa a ${cargoDe(b.cargo).n.toLowerCase()} con el horario de ${b.nombre}, y ${b.nombre} a ${cargoDe(a.cargo).n.toLowerCase()} con el de ${a.nombre} (${periodo}).`)
       await cargar()
+      setResaltar([a.legajo, b.legajo])
+      setToast({
+        texto: `${a.nombre} pasa a ${cargoDe(b.cargo).n.toLowerCase()} con el horario de ${b.nombre}, y ${b.nombre} a ${cargoDe(a.cargo).n.toLowerCase()} con el de ${a.nombre} (${periodo}).`,
+        // deshacer = volver a cambiarlos de lugar
+        deshacer: () => soltarRef.current(a.legajo, b.legajo),
+      })
     } finally { setTrabajando(false) }
   }
 
@@ -675,6 +707,8 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     if (a && b) void intercambiar(a, b)
   }
   const arrastrando = arrastre?.legajo ?? null
+  /** Al soltar sobre la misma tarjeta no tiene que abrir la ficha del legajo */
+  const recienArrastro = useRef(0)
   useEffect(() => {
     if (!arrastrando) return
     const mov = (ev: PointerEvent) => {
@@ -684,15 +718,47 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     }
     const fin = () => {
       const x = arrRef.current
+      recienArrastro.current = Date.now()
       setArrastre(null)
       if (x?.sobre) soltarRef.current(x.legajo, x.sobre)
     }
     const cancelar = () => setArrastre(null)
+    // con el dedo: mientras se arrastra, la página no scrollea
+    const sinScroll = (ev: TouchEvent) => ev.preventDefault()
     window.addEventListener('pointermove', mov)
     window.addEventListener('pointerup', fin)
     window.addEventListener('pointercancel', cancelar)
-    return () => { window.removeEventListener('pointermove', mov); window.removeEventListener('pointerup', fin); window.removeEventListener('pointercancel', cancelar) }
+    window.addEventListener('touchmove', sinScroll, { passive: false })
+    return () => {
+      window.removeEventListener('pointermove', mov); window.removeEventListener('pointerup', fin)
+      window.removeEventListener('pointercancel', cancelar); window.removeEventListener('touchmove', sinScroll)
+    }
   }, [arrastrando])
+
+  /** Arrastrar desde toda la tarjeta: con el mouse arranca al moverse 6 px; con el dedo, manteniendo apretado medio segundo */
+  function empezarArrastre(ev: ReactPointerEvent<HTMLElement>, e: Emp) {
+    if (trabajando || (ev.pointerType === 'mouse' && ev.button !== 0)) return
+    if ((ev.target as HTMLElement).closest('select, input, [data-sin-arrastre]')) return
+    const x0 = ev.clientX, y0 = ev.clientY
+    let ultimo = { x: x0, y: y0 }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const arrancar = () => { quitar(); try { navigator.vibrate?.(30) } catch { /* sin vibración */ } setArrastre({ legajo: e.legajo, nombre: e.nombre, x: ultimo.x, y: ultimo.y, sobre: null }) }
+    const mov = (m: PointerEvent) => {
+      ultimo = { x: m.clientX, y: m.clientY }
+      const lejos = Math.hypot(m.clientX - x0, m.clientY - y0) > (ev.pointerType === 'mouse' ? 6 : 10)
+      if (!lejos) return
+      if (ev.pointerType === 'mouse') arrancar()
+      else quitar() // con el dedo, moverse antes del medio segundo es scrollear
+    }
+    const quitar = () => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', mov); window.removeEventListener('pointerup', quitar); window.removeEventListener('pointercancel', quitar)
+    }
+    if (ev.pointerType !== 'mouse') timer = setTimeout(arrancar, 450)
+    window.addEventListener('pointermove', mov)
+    window.addEventListener('pointerup', quitar)
+    window.addEventListener('pointercancel', quitar)
+  }
 
   /** Elegir un legajo para el local: si ya está en otro, pregunta mover o agregar */
   function elegirAlta(e: Emp, cargo?: Cargo) {
@@ -822,7 +888,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                         <tr>
                           <td colSpan={cols.length + 1} className="px-1 pt-2">
                             <div className="sticky left-0 flex w-max items-center gap-2 text-[11px] font-bold uppercase tracking-wider" style={{ color: c.color }}>
-                              {enGrupo > 1 ? c.plural : c.n} <span className="font-normal normal-case text-sub">· {enGrupo}</span>
+                              <span aria-hidden>{c.ic}</span> {enGrupo > 1 ? c.plural : c.n} <span className="font-normal normal-case text-sub">· {enGrupo}</span>
                               {c.max && enGrupo > c.max && <span className="font-normal normal-case text-red-400">· tiene que haber uno solo</span>}
                             </div>
                           </td>
@@ -830,7 +896,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                       )}
                       <tr
                         data-fila-leg={puedeArrastrar ? e.legajo : undefined}
-                        className={`${arrastre?.sobre === e.legajo ? 'outline outline-2 outline-sky-500' : ''} ${arrastre?.legajo === e.legajo ? 'opacity-40' : ''}`}
+                        className={`transition-colors duration-500 ${arrastre?.sobre === e.legajo ? 'bg-sky-500/15 outline outline-2 outline-sky-500' : ''} ${arrastre?.legajo === e.legajo ? 'opacity-40' : ''} ${resaltar.includes(e.legajo) ? 'bg-sky-500/20' : ''}`}
                       >
                         <td className="sticky left-0 z-10 bg-[var(--surface-solid)] px-1 align-top">
                           <div className="flex gap-1">
@@ -844,12 +910,25 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                                 <GripVertical size={14} />
                               </button>
                             )}
-                            <div className="relative min-w-0 flex-1 overflow-hidden rounded-lg bg-orange-500/10 py-1.5 pl-3 pr-2 leading-tight">
+                            <div
+                              onPointerDown={puedeArrastrar ? (ev) => empezarArrastre(ev, e) : undefined}
+                              className={`relative min-w-0 flex-1 overflow-hidden rounded-lg bg-orange-500/10 py-1.5 pl-3 pr-2 leading-tight ${puedeArrastrar ? 'cursor-grab select-none active:cursor-grabbing' : ''}`}
+                              title={puedeArrastrar ? 'Arrastrá la tarjeta sobre otro legajo para cambiarlos de lugar (en el celular: mantené apretado y arrastrá)' : undefined}
+                            >
                               <i className="absolute inset-y-0 left-0 w-1" style={{ background: c.color }} aria-hidden />
+                              {puedeArrastrar && (
+                                <button
+                                  type="button" data-sin-arrastre onClick={() => setMenuLocal(menuLocal === e.legajo ? null : e.legajo)}
+                                  className={`absolute right-1 top-1 rounded-md border px-1.5 text-[10px] leading-4 transition ${menuLocal === e.legajo ? 'border-pink-400 text-pink-400' : 'border-line bg-[var(--surface-solid)] text-sub hover:border-pink-400 hover:text-pink-400'}`}
+                                  title="Pasar a otro local" aria-label={`Pasar ${e.nombre} a otro local`}
+                                >
+                                  ⇄ Local
+                                </button>
+                              )}
                               {editable && vista === 'local' ? (
                                 // el texto se ve como etiqueta y el select va invisible encima (en el celular los select van a 16 px)
                                 <span className="relative inline-flex items-center gap-0.5 rounded text-[10px] font-bold uppercase hover:bg-surface2" style={{ color: c.color }} title="Cambiar el cargo">
-                                  {e.puesto} <ChevronRight size={10} className="rotate-90" aria-hidden />
+                                  <span aria-hidden>{c.ic}</span> {e.puesto} <ChevronRight size={10} className="rotate-90" aria-hidden />
                                   <select
                                     value={e.cargo} onChange={(ev) => void cambiarCargo(e, ev.target.value as Cargo)} disabled={trabajando}
                                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={`Cargo de ${e.nombre}`}
@@ -861,8 +940,8 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                                 <span className="block text-[10px] font-bold uppercase" style={{ color: c.color }}>{e.puesto}</span>
                               )}
                               <button
-                                onClick={() => { setLegajo(e.legajo); setVista('legajo'); setAviso(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-                                className="block w-full text-left text-[12px] font-semibold text-ink hover:underline"
+                                onClick={() => { if (Date.now() - recienArrastro.current < 400) return; setLegajo(e.legajo); setVista('legajo'); setAviso(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+                                className={`block w-full text-left text-[12px] font-semibold text-ink hover:underline ${puedeArrastrar ? 'pr-12' : ''}`}
                                 title="Ver el mes completo de esta persona (pestaña Por legajo)"
                               >
                                 {e.nombre}
@@ -871,15 +950,14 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                                 {e.legajo}
                                 {rk && (
                                   <>
-                                    <span className={`rounded px-1 font-bold ${colorPuntaje(rk.puntaje)}`} title={detalleRank(rk, e.cargo)}>#{rk.puesto} · {rk.puntaje} pts</span>
-                                    <span className={`rounded px-1 font-bold ${colorPct(rk.pct)}`} title={detalleRank(rk, e.cargo)}>tk/h {rk.pct == null ? '—' : `${rk.pct} %`}</span>
+                                    <span className={`cursor-help rounded px-1 font-bold ${colorPuntaje(rk.puntaje)}`} title={detalleRank(rk, e.cargo, pesos)}>#{rk.puesto} · {rk.puntaje} pts</span>
+                                    <span className={`cursor-help rounded px-1 font-bold ${colorPct(rk.pct)}`} title={detalleRank(rk, e.cargo, pesos)}>tk/h {rk.pct == null ? '—' : `${rk.pct} %`}</span>
                                   </>
                                 )}
                               </span>
                             </div>
                             {editable && vista === 'local' && (
                               <div className="flex shrink-0 flex-col gap-0.5 self-start">
-                                <button onClick={() => setAccion({ legajo: e.legajo, tipo: 'mover' })} className="rounded p-1 text-sub hover:bg-sky-500/10 hover:text-sky-500" title="Mover a otro local" aria-label={`Mover ${e.nombre} a otro local`}><ArrowRightLeft size={13} /></button>
                                 <button onClick={() => setAccion({ legajo: e.legajo, tipo: 'quitar' })} className="rounded p-1 text-sub hover:bg-red-500/10 hover:text-red-400" title={`Quitar de ${e.local}`} aria-label={`Quitar ${e.nombre} de ${e.local}`}><Trash2 size={13} /></button>
                               </div>
                             )}
@@ -893,8 +971,41 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                               >
                                 {hhmm(abajo * 60)}
                               </div>
+                              {esCarga && arriba != null && arriba > 0 && (
+                                <div className="h-1 bg-surface2" aria-hidden>
+                                  <i className={`block h-full ${ok ? 'bg-emerald-500' : abajo < arriba * 0.8 ? 'bg-red-500' : abajo < arriba ? 'bg-amber-500' : 'bg-orange-500'}`} style={{ width: `${Math.min(100, (abajo / arriba) * 100)}%` }} />
+                                </div>
+                              )}
                             </div>
                           </div>
+                          {menuLocal === e.legajo && (() => {
+                            const vOrig = ventaPorLegajo(e.local)
+                            const bueno = (rk?.puntaje ?? 0) >= 85
+                            const otros = locales.map(([l]) => l).filter((l) => l !== e.local && l !== 'SIN LOCAL')
+                              .sort((x, y) => (ventaPorLegajo(y) ?? -1) - (ventaPorLegajo(x) ?? -1))
+                            return (
+                              <div className="mt-1 max-h-72 overflow-y-auto rounded-lg border border-line bg-[var(--surface-solid)] p-1 text-[12px] shadow-lg">
+                                <p className="px-2 py-1 text-[11px] text-sub">Pasar a {e.nombre}{rk ? ` (${rk.puntaje} pts)` : ''} a… <span className="opacity-70">(desde {MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}, con su horario)</span></p>
+                                {otros.map((l) => {
+                                  const v = ventaPorLegajo(l)
+                                  const sug = bueno && v != null && vOrig != null && v > vOrig
+                                  return (
+                                    <button
+                                      key={l} disabled={trabajando} onClick={() => { setMenuLocal(null); void agregarA(e, l, [e.local]) }}
+                                      className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-ink hover:bg-surface2 disabled:opacity-50"
+                                    >
+                                      <span>{sug && <b className="text-emerald-500">★ </b>}{l}</span>
+                                      <span className="text-[10px] text-sub">
+                                        {v != null ? `$ ${(v / 1e6).toFixed(1).replace('.', ',')} M/legajo` : `${cuantosEn.get(l) ?? 0} legajos`}
+                                        {sug && <b className="text-emerald-500"> · sugerido</b>}
+                                      </span>
+                                    </button>
+                                  )
+                                })}
+                                <button onClick={() => setMenuLocal(null)} className="mt-1 w-full rounded-md px-2 py-1 text-center text-[11px] text-sub hover:text-ink">Cancelar</button>
+                              </div>
+                            )
+                          })()}
                           {accion?.legajo === e.legajo && (
                             <div className="mt-1 rounded-lg border border-line bg-surface2 p-1.5 text-[11px] text-ink">
                               {accion.tipo === 'quitar' ? (
@@ -1156,16 +1267,41 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                   textoBoton={() => `Sumar a ${local}`}
                   onSumar={(c) => { setAgregando(true); setCargoAlta(c.cargo); elegirAlta(c.emp, c.cargo); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                   vacio={`No hay legajos sin local ni de locales que vendan menos por persona que ${local}${grupoSug ? ` (${GRUPOS[grupoSug]})` : ''}.`}
-                  pie={datosRank?.errorTickets && <p className="mt-2 text-[11px] text-amber-500">Tickets: {datosRank.errorTickets}. El rank de los que no tienen dato es solo la conducta.</p>}
+                  pesos={pesos}
+                  pie={datosRank?.errorTickets && <p className="mt-2 text-[11px] text-amber-500">Tickets: {datosRank.errorTickets}. A los que no tienen dato se les toma la mediana de su grupo.</p>}
                 />
               ) : (
                 <p className="flex items-center gap-2 text-xs text-sub">{errorRank ? `No se pudo armar el rank: ${errorRank}` : <><Loader2 size={13} className="animate-spin" /> Armando el rank…</>}</p>
               )}
               {datosRank && (
-                <p className="mt-2 text-[11px] text-sub">
-                  Rank = 50 % conducta (100 puntos menos novedades de los últimos 6 meses: tardanza −2, ausente −6, carpeta médica −1, apercibimiento −10, suspensión −20)
-                  + 50 % tickets por hora del {ddmm(datosRank.periodo.desde)} al {ddmm(datosRank.periodo.hasta)}, en % del mejor de su grupo.
-                </p>
+                <div className="mt-3 border-t border-line pt-2 text-[11px] text-sub">
+                  <p className="mb-1.5">
+                    Rank = {100 - pesos.tickets} % conducta (100 puntos menos las novedades de los últimos 6 meses) + {pesos.tickets} % tickets por hora
+                    del {ddmm(datosRank.periodo.desde)} al {ddmm(datosRank.periodo.hasta)}, en % del mejor de su grupo. Los pesos se guardan en este navegador.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <label className="flex items-center gap-1 font-semibold text-ink">
+                      Peso de tickets/h
+                      <input
+                        type="number" min={0} max={100} value={pesos.tickets}
+                        onChange={(ev) => setPesos({ ...pesos, tickets: Math.min(100, Math.max(0, Number(ev.target.value) || 0)) })}
+                        className="h-6 w-12 rounded border border-line bg-surface2 px-1 text-center text-ink"
+                      /> %
+                    </label>
+                    <span>· Puntos que resta cada novedad:</span>
+                    {NOVEDADES.map((n, i) => (
+                      <label key={n.k} className="flex items-center gap-1">
+                        {n.n}
+                        <input
+                          type="number" min={0} value={pesos.nov[i]}
+                          onChange={(ev) => { const nov = [...pesos.nov]; nov[i] = Math.max(0, Number(ev.target.value) || 0); setPesos({ ...pesos, nov }) }}
+                          className="h-6 w-11 rounded border border-line bg-surface2 px-1 text-center text-ink"
+                        />
+                      </label>
+                    ))}
+                    <button onClick={() => setPesos(PESOS_DEF)} className="text-sky-500 hover:underline">Volver a los de siempre</button>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -1229,6 +1365,29 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
             </div>
           </div>
 
+          {esCarga && vista === 'local' && personas.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs">
+              {CARGOS.map((c) => {
+                const n = personas.filter((p) => p.cargo === c.k).length
+                return (
+                  <span key={c.k} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface2 px-2 py-1 text-sub">
+                    <i className="size-2.5 rounded-sm" style={{ background: c.color }} aria-hidden />
+                    {n === 1 ? c.n : c.plural}: <b style={{ color: c.color }}>{n}</b>
+                    {c.max && n > c.max && <b className="text-red-400"> (uno solo)</b>}
+                  </span>
+                )
+              })}
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface2 px-2 py-1 text-sub">
+                Fuera de contrato: <b className="text-red-400">{personas.filter((p) => p.horasSem != null && Math.abs(horasSemanaTipo(p) - p.horasSem) >= 0.5).length}</b>
+              </span>
+              <span className="ml-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-sub">
+                <span><i className="mr-1 inline-block size-2.5 rounded-sm bg-red-500 align-[-1px]" />menos del 80 %</span>
+                <span><i className="mr-1 inline-block size-2.5 rounded-sm bg-amber-500 align-[-1px]" />le faltan horas</span>
+                <span><i className="mr-1 inline-block size-2.5 rounded-sm bg-emerald-500 align-[-1px]" />justo el contrato</span>
+                <span><i className="mr-1 inline-block size-2.5 rounded-sm bg-orange-500 align-[-1px]" />se pasa</span>
+              </span>
+            </div>
+          )}
           {cargando && !cargas.size && !marcas.size ? (
             <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Cargando…</p>
           ) : (
@@ -1248,6 +1407,20 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
         </div>
       )}
 
+      {toast && (
+        <div role="status" className="fixed bottom-5 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-xl border border-emerald-500/60 bg-[var(--surface-solid)] px-4 py-2.5 text-sm text-ink shadow-xl">
+          <span>{toast.texto}</span>
+          {toast.deshacer && (
+            <button
+              disabled={trabajando} onClick={() => { const f = toast.deshacer!; setToast(null); f() }}
+              className="shrink-0 rounded-lg border border-emerald-500/60 px-2.5 py-1 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/10 disabled:opacity-50"
+            >
+              Deshacer
+            </button>
+          )}
+          <button onClick={() => setToast(null)} className="shrink-0 text-sub hover:text-ink" aria-label="Cerrar aviso"><X size={15} /></button>
+        </div>
+      )}
       {arrastre && (
         <div className="pointer-events-none fixed z-50 rounded-xl border-2 border-sky-500 bg-[var(--surface-solid)] px-3 py-1.5 text-xs font-semibold text-ink shadow-xl" style={{ left: arrastre.x + 14, top: arrastre.y + 14 }}>
           {arrastre.nombre}
