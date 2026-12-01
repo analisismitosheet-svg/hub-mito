@@ -101,6 +101,20 @@
   .pesos{display:flex;flex-wrap:wrap;gap:10px;font-size:11.5px;color:var(--sub);margin-top:10px;border-top:1px solid var(--borde);padding-top:8px}
   .pesos input{width:42px;background:var(--card2);border:1px solid var(--borde);color:var(--txt);border-radius:6px;padding:2px 4px;text-align:center}
   .menu .sugerido{color:#34d399;font-weight:700}
+  .agregar{background:#0ea5e9;color:#fff;border:none;border-radius:10px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer;margin-bottom:12px}
+  .agregar:hover{background:#0284c7}
+  .fondo{position:fixed;inset:0;background:#000a;z-index:80;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
+  .fondo[hidden]{display:none}
+  .caja{background:var(--card);border:1px solid var(--borde);border-radius:16px;padding:16px;width:min(760px,100%)}
+  .caja h2{margin:0 0 4px;font-size:17px}
+  .caja .sub{color:var(--sub);font-size:12.5px;margin:0 0 12px}
+  .cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .cat{border:1px solid var(--borde);background:var(--card2);color:var(--txt);border-radius:10px;padding:8px 12px;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:6px}
+  .cat.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c);font-weight:700}
+  .cat small{color:var(--sub);font-weight:400}
+  .buscar{width:100%;background:var(--card2);border:1px solid var(--borde);color:var(--txt);border-radius:10px;padding:8px 10px;font:inherit;margin-bottom:10px}
+  .cerrar{float:right;background:none;border:none;color:var(--sub);font-size:20px;cursor:pointer}
+  .cand .sinloc{color:#fbbf24}
   .resumen{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
   .resumen .pill{display:flex;align-items:center;gap:6px}
 </style>
@@ -113,13 +127,16 @@
   2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado y sub encargado: uno solo; cajeros, vendedores y PPP: varios).<br>
   3) <b>Cambiar de local</b>: botón <b>⇄ Local</b> en la tarjeta → elegís el local y el legajo pasa allá con su horario (si allá ya hay encargado o sub encargado, entra como vendedor).<br>
   4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses; eso se combina con los <b>tickets por hora trabajada</b> (tickets del mes ÷ horas semanales cargadas × 4,33), en % contra el mejor de su grupo en la empresa: <b>encargados, sub encargados y cajeros</b> por un lado y <b>vendedores y PPP</b> por el otro (el mejor de cada grupo es el 100 %, el resto de ahí para abajo). Por defecto mitad y mitad; los pesos se editan abajo del panel. Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugerencias de traslado</b> propone a los mejores de locales que venden menos para el local que más vende por legajo.<br>
-  5) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
+  5) <b>＋ Agregar legajo</b>: elegís la categoría y te sugiere los mejores de esa categoría por rank (los sin local y los de otros locales); también podés buscar cualquier legajo por nombre o número.<br>
+  6) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
 
 <div class="barra">
   <div class="pill">Diciembre 2026 · del 26/11 al 25/12</div>
   <div class="pill">Apertura lunes a domingos · <b>9 a 21 hs</b></div>
 </div>
 <div class="chips" id="locales"></div>
+<button class="agregar" id="btnAgregar">＋ Agregar legajo</button>
+<div class="fondo" id="modal" hidden><div class="caja" id="modalCaja"></div></div>
 <div class="sug" id="sug"></div>
 <div class="resumen" id="resumen"></div>
 <div class="leyenda">
@@ -170,6 +187,8 @@ const OTROS=[
  ['CF OLMOS',[[705,'CASTRO VALENTINA','caj',31.5],[709,'ORTIZ NICOLAS','ven',36]]],
  ['WALMART',[[810,'GIMENEZ JULIETA','enc',48],[812,'MOLINA DANIEL','caj',31.5],[815,'AGUIRRE ESTEFANIA','ven',31.5],[818,'LOPEZ MATEO','ven',31.5]]],
 ];
+/* legajos activos sin local asignado (recién ingresados o que vuelven de licencia) */
+OTROS.push(['',[[1402,'NAVARRO JAZMIN','ven',31.5],[1405,'FLORES THIAGO','caj',31.5],[1410,'CABRERA MARTINA','ppp',24],[1413,'RAMIREZ JOEL','ven',36]]]);
 let nid=100;
 for(const [loc,ps] of OTROS) for(const [leg,nom,car,con] of ps)
   gente.push({id:nid++,leg,nom,cargo:car,con,local:loc,h:[M(9,13.5),M(9,13.5),M(16.5,21),null,M(9,13.5),M(16.5,21),M(16.5,21)]});
@@ -185,6 +204,7 @@ const NOV=[
 const NOVS={589:[1,0,0,0,0],592:[3,1,0,0,0],935:[0,0,1,0,0],932:[7,2,0,1,0],1286:[2,0,3,0,0],1301:[0,0,0,0,0],1322:[9,3,1,1,1],1340:[1,0,0,0,0],1355:[4,1,0,0,0],
  410:[2,0,0,0,0],455:[5,1,0,0,0],701:[0,0,0,0,0],120:[1,1,0,0,0],133:[0,0,0,0,0],140:[6,2,2,1,0],141:[1,0,0,0,0],150:[3,0,0,0,0],460:[0,0,1,0,0],462:[8,4,0,2,1],
  510:[1,0,0,0,0],515:[0,0,0,0,0],520:[2,1,0,0,0],705:[4,0,2,0,0],709:[1,0,0,0,0],810:[0,1,0,0,0],812:[3,0,0,0,0],815:[11,3,0,1,0],818:[2,0,0,0,0]};
+Object.assign(NOVS,{1402:[1,0,0,0,0],1405:[0,0,0,0,0],1410:[2,1,0,0,0],1413:[0,0,1,0,0]});
 gente.forEach(p=>p.nov=NOVS[p.leg]||[0,0,0,0,0]);
 const conducta=p=>Math.max(0,100-p.nov.reduce((s,c,i)=>s+c*NOV[i].peso,0));
 
@@ -250,6 +270,7 @@ function render(){
   const cnt=k=>aca.filter(p=>p.cargo===k).length;
   document.getElementById('locales').innerHTML=LOCALES.map(l=>`<button class="chip ${l===localActual?'on':''}" data-local="${l}">${l} · ${gente.filter(p=>p.local===l).length}</button>`).join('');
   renderSug();
+  document.getElementById('btnAgregar').textContent='＋ Agregar legajo a '+localActual;
   document.getElementById('resumen').innerHTML=
     CARGOS.map(c=>`<div class="pill"><i class="dot" style="background:${c.col}"></i>${c.plural||c.n}: <b style="color:${c.col}">${cnt(c.k)}</b></div>`).join('')+
     `<div class="pill">Fuera de contrato: <b style="color:var(--falta)">${aca.filter(p=>Math.abs(total(p)-p.con)>.01).length}</b></div>`;
@@ -297,6 +318,52 @@ document.addEventListener('change',e=>{
   else avisar(`${corto(p)} ahora es ${c.n}`);
   p.cargo=nuevo; render(); flash([p.id]);
 });
+/* ---------- agregar legajo al local ---------- */
+let agrCat=null, agrBusca='';
+function abrirAgregar(){agrCat=null;agrBusca='';document.getElementById('modal').hidden=false;renderAgregar()}
+function cerrarAgregar(){document.getElementById('modal').hidden=true}
+function renderAgregar(){
+  const aca=gente.filter(p=>p.local===localActual);
+  const cats=CARGOS.map(c=>{const n=aca.filter(p=>p.cargo===c.k).length, lleno=c.max&&n>=c.max;
+    return `<button class="cat ${c.k===agrCat?'on':''}" style="--c:${c.col}" data-agrcat="${c.k}">${c.ic} ${c.n} <small>· hay ${n}${lleno?' (ya está cubierto)':''}</small></button>`}).join('');
+  let lista='';
+  if(agrCat){
+    const c=cargo(agrCat), q=agrBusca.trim().toLowerCase();
+    let pool=gente.filter(p=>p.local!==localActual);
+    pool=q?pool.filter(p=>p.nom.toLowerCase().includes(q)||String(p.leg).includes(q)):pool.filter(p=>p.cargo===agrCat);
+    pool.sort((a,b)=>puntaje(b)-puntaje(a));
+    lista=`<input class="buscar" id="agrBuscar" placeholder="Buscar otro legajo por nombre o número (de cualquier categoría)" value="${agrBusca}">
+      <p class="sub">${q?'Resultados de la búsqueda':`Los mejores <b style="color:${c.col}">${(c.plural||c.n).toLowerCase()}</b> por rank (conducta + tickets/h)`} · primero los de mejor puntaje; los <span style="color:#fbbf24">sin local</span> están libres, el resto se trasladaría desde su local.</p>
+      <div class="cands">${pool.slice(0,8).map((p,i)=>{const s=puntaje(p),nv=nivel(s);return `
+        <div class="cand ${i===0&&!q?'top':''}" style="--n:${nv.c}">
+          <div class="r1"><div><div class="nm">${i===0&&!q?'🏆 ':''}${p.nom}</div>
+            <div class="meta">${p.leg} · ${cargo(p.cargo).n} · ${p.local?`hoy en <b>${p.local}</b>`:'<b class="sinloc">sin local</b>'}</div></div><div class="pt">${s}</div></div>
+          <div class="meta">Conducta <b style="color:var(--txt)">${conducta(p)}</b> · Tickets/h <b style="color:${colPct(pctVta(p))}">${pctVta(p)} %</b> del mejor de ${GRUPO_TK[p.cargo]}</div>
+          <div class="nov">${p.nov.some(Boolean)?NOV.map((n,j)=>p.nov[j]?`<span style="--c:${n.col}">${n.n} ${p.nov[j]}</span>`:'').join(''):'<span style="--c:#34d399">Sin novedades</span>'}</div>
+          <button data-agregar="${p.id}">Sumar a ${localActual} como ${c.n}</button>
+        </div>`}).join('')||'<div class="meta">No hay legajos para mostrar.</div>'}</div>`;
+  }
+  document.getElementById('modalCaja').innerHTML=`<button class="cerrar" data-cerrarmodal>✕</button>
+    <h2>Agregar legajo a ${localActual}</h2>
+    <p class="sub">1) Elegí la categoría · 2) te sugerimos los mejores de esa categoría.</p>
+    <div class="cats">${cats}</div>${lista}`;
+  const b=document.getElementById('agrBuscar');
+  if(b){b.oninput=()=>{agrBusca=b.value;const pos=b.selectionStart;renderAgregar();const nb=document.getElementById('agrBuscar');nb.focus();nb.setSelectionRange(pos,pos)}}
+}
+document.getElementById('btnAgregar').onclick=abrirAgregar;
+document.getElementById('modal').addEventListener('click',e=>{
+  if(e.target.id==='modal'||e.target.closest('[data-cerrarmodal]')){cerrarAgregar();return}
+  const c=e.target.closest('[data-agrcat]'); if(c){agrCat=c.dataset.agrcat;renderAgregar();return}
+  const a=e.target.closest('[data-agregar]');
+  if(a){
+    const p=gente.find(x=>x.id==a.dataset.agregar), desde=p.local;
+    guardarDeshacer();
+    p.local=localActual; p.cargo=agrCat; cerrarAgregar(); render(); flash([p.id]);
+    document.querySelector(`.persona[data-id="${p.id}"]`)?.scrollIntoView({block:'center',behavior:'smooth'});
+    avisar(`${corto(p)} se sumó a ${localActual} como ${cargo(agrCat).n}${desde?` (deja ${desde})`:''}. Revisale el horario.`);
+  }
+});
+
 /* ---------- cambiar de local ---------- */
 function moverLocal(p,dest){
   guardarDeshacer();
