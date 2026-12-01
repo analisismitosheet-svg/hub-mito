@@ -306,6 +306,9 @@ class ServidorVista:
                 if vector is None:
                     return self.json(400, {"error": motivo})
                 emp = caras.agregar(nombre, str(pedido.get("local") or ""), vector, foto, str(pedido.get("legajo") or ""))
+                if emp.get("repetida"):
+                    return self.json(400, {"error": "esa cara ya está cargada: usá otra foto (otro día, otra luz, otro ángulo de frente)",
+                                           "personal": caras.lista()})
                 return self.json(200, {"ok": True, "empleado": emp, "personal": caras.lista()})
 
             def do_GET(self):  # noqa: N802

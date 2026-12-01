@@ -882,7 +882,7 @@ class Camara(threading.Thread):
         if (self.caras is not None and self.caras.activo and p.cara_nombre is None and p.cara_intentos < 20
                 and recorte.shape[0] >= 60 and self.n_cuadro % 2 == 1):
             p.cara_intentos += 1
-            r = self.caras.en_persona(recorte)
+            r = self.caras.en_persona(recorte, self.local)  # solo el personal de este local
             if r:
                 p.cara_si += 1
                 if p.cara_si >= 2:  # 2 cuadros distintos: una sola coincidencia con cara chica puede ser un cliente

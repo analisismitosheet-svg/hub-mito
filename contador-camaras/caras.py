@@ -35,8 +35,20 @@ BASE = Path(__file__).resolve().parent
 ARCHIVO = BASE / "caras_personal.json"
 DETECTOR = BASE / "modelos" / "face_detection_yunet_2023mar.onnx"
 RECONOCEDOR = BASE / "modelos" / "face_recognition_sface_2021dec.onnx"
-UMBRAL = 0.42       # coseno de SFace: OpenCV recomienda 0.363; más alto = menos clientes confundidos
+UMBRAL = 0.47       # coseno de SFace: OpenCV recomienda 0.363; con 0.42 una empleada "aparecía" en todos los
+                    # locales (01/12/2026, clientes a 0.45-0.64): más alto = menos clientes confundidos
 CARA_MINIMA = 18    # px de ancho: más chica no sirve para reconocer
+CARGA_MINIMA = 36   # px de ancho REALES (antes de agrandar) para aceptar una cara al cargar al personal
+PUNTAJE_CARGA = 0.80  # confianza de YuNet al cargar: de costado o borrosa da menos
+
+
+def de_frente(cara) -> bool:
+    """La nariz cae entre los dos ojos (de costado queda afuera): con caras de perfil o de espalda
+    SFace da una huella genérica que se parece a cualquiera."""
+    ojo_der, ojo_izq, nariz = cara[4], cara[6], cara[8]
+    izq, der = min(ojo_der, ojo_izq), max(ojo_der, ojo_izq)
+    margen = (der - izq) * 0.15
+    return der - izq > 0 and izq + margen <= nariz <= der - margen
 
 
 class Caras:
@@ -122,6 +134,9 @@ class Caras:
                 self.personal.append(emp)
             if legajo:
                 emp["legajo"] = legajo
+            # La misma foto (o el mismo cuadro de la cámara) dos veces no suma nada y desplaza a las buenas
+            if emp["vectores"] and float((np.asarray(emp["vectores"], np.float32) @ vector).max()) > 0.97:
+                return {"id": emp["id"], "nombre": emp["nombre"], "vectores": len(emp["vectores"]), "repetida": True}
             fotos = self._fotos(emp)
             emp["vectores"] = (emp["vectores"] + [[round(float(x), 5) for x in vector]])[-12:]
             emp["fotos"] = (fotos + [foto])[-12:]
@@ -201,6 +216,7 @@ class Caras:
             return None, None, "la PC contadora no tiene los modelos de caras"
         if img is None or img.size == 0:
             return None, None, "imagen vacía"
+        f = 1.0
         if max(img.shape[:2]) > 1600:  # fotos de celular: achicar
             f = 1600 / max(img.shape[:2])
             img = cv2.resize(img, (int(img.shape[1] * f), int(img.shape[0] * f)))
@@ -211,13 +227,25 @@ class Caras:
         if caras is None or not len(caras):
             return None, None, "no se encontró una cara: usá una foto de frente, con la cara bien visible"
         cara = max(caras, key=lambda c: c[2] * c[3])
+        # Una cara chica, de costado o borrosa da una huella genérica: confunde clientes con el personal
+        if cara[2] / f < CARGA_MINIMA:
+            return None, None, ("la cara se ve muy chica: marcala cuando la persona esté más cerca de la cámara "
+                                "o subí una foto de frente")
+        if float(cara[14]) < PUNTAJE_CARGA or not de_frente(cara):
+            return None, None, "la cara no está de frente: elegí otra foto donde mire a la cámara"
         vector, foto = self._vector(img, cara, con_foto=True)
         return vector, foto, ""
 
-    def en_persona(self, recorte) -> tuple[str, float] | None:
-        """Busca la cara en el recorte de una persona de la cámara y la compara con el personal.
-        Devuelve (nombre, parecido) si coincide; None si no hay cara o no es del personal."""
+    def en_persona(self, recorte, local: str | None = None) -> tuple[str, float] | None:
+        """Busca la cara en el recorte de una persona de la cámara y la compara con el personal DE ESE
+        LOCAL (o sin local cargado). Devuelve (nombre, parecido) si coincide; None si no."""
         if not self.activo or recorte is None or recorte.size == 0:
+            return None
+        local = (local or "").strip().upper()
+        with self.lock:
+            filas = [i for i, d in enumerate(self.duenos)
+                     if not (self.personal[d].get("local") or "") or (self.personal[d].get("local") or "") == local]
+        if not filas:
             return None
         cabeza = recorte[: max(8, int(recorte.shape[0] * 0.4))]  # la cara está arriba
         if cabeza.shape[1] < 160:  # agrandar: YuNet no encuentra caras de menos de ~10 px
@@ -230,11 +258,11 @@ class Caras:
         if caras is None or not len(caras):
             return None
         cara = max(caras, key=lambda c: c[2] * c[3])
-        if cara[2] < minima:
+        if cara[2] < minima or not de_frente(cara):
             return None
         v = self._vector(cabeza, cara)
-        sims = self.matriz @ v
-        i = int(np.argmax(sims))
-        if sims[i] < UMBRAL:
+        sims = self.matriz[filas] @ v
+        j = int(np.argmax(sims))
+        if sims[j] < UMBRAL:
             return None
-        return self.personal[self.duenos[i]]["nombre"], float(sims[i])
+        return self.personal[self.duenos[filas[j]]]["nombre"], float(sims[j])
