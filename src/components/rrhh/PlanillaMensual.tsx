@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Copy, GripVertical, Loader2, Pencil, Search, Store, Trash2, User, UserPlus, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import FichaLegajo from '@/components/rrhh/FichaLegajo'
@@ -623,80 +623,123 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     } finally { setTrabajando(false) }
   }
 
-  /** Guarda cargo y orden de todas las personas del local tal como quedan */
-  async function guardarCargos(lista: { legajo: string; cargo: Cargo }[], loc: string): Promise<boolean> {
-    if (!supabase) return false
-    const ahora = new Date().toISOString()
-    const { error: e } = await supabase.from('rrhh_planilla_cargos').upsert(
-      lista.map((p, i) => ({ legajo: p.legajo, local: loc, cargo: p.cargo, orden: i, actualizado_at: ahora })),
-      { onConflict: 'legajo,local' },
-    )
-    if (e) { setError(e.message); return false }
+  /** Las grabaciones van en fila (una detrás de otra) para que dos movimientos seguidos no se pisen */
+  const cola = useRef<Promise<unknown>>(Promise.resolve())
+  const enCola = (fn: () => Promise<void>) => { cola.current = cola.current.then(fn, fn) }
+
+  /** Antes de reacomodar filas: dónde estaba cada una (para animar el movimiento, como en la maqueta) */
+  const flipAntes = useRef<Map<string, number> | null>(null)
+  const recordarPosiciones = () => {
+    const m = new Map<string, number>()
+    document.querySelectorAll<HTMLElement>('tr[data-fila-leg]').forEach((tr) => m.set(tr.dataset.filaLeg!, tr.getBoundingClientRect().top))
+    flipAntes.current = m
+  }
+
+  /** Cargo y orden de todas las personas del local tal como quedan: se ve al instante y se graba por detrás.
+   *  Si la base da error, vuelve a como estaba. */
+  function guardarCargos(lista: { legajo: string; cargo: Cargo }[], loc: string, alFallar?: () => void) {
+    const previo = cargos
+    recordarPosiciones()
     setCargos((prev) => {
       const n = new Map(prev)
       lista.forEach((p, i) => n.set(`${p.legajo}|${loc}`, { cargo: p.cargo, orden: i }))
       return n
     })
-    return true
+    enCola(async () => {
+      if (!supabase) return
+      const ahora = new Date().toISOString()
+      const { error: e } = await supabase.from('rrhh_planilla_cargos').upsert(
+        lista.map((p, i) => ({ legajo: p.legajo, local: loc, cargo: p.cargo, orden: i, actualizado_at: ahora })),
+        { onConflict: 'legajo,local' },
+      )
+      if (e) { setError(`No se pudo guardar el cargo: ${e.message}. Quedó como estaba.`); setCargos(previo); setToast(null); alFallar?.() }
+    })
   }
 
   /** Cambia el cargo; si es encargado o sub y ya hay otro, ese otro toma el cargo que tenía este */
-  async function cambiarCargo(e: Emp & { cargo: Cargo }, nuevo: Cargo) {
+  function cambiarCargo(e: Emp & { cargo: Cargo }, nuevo: Cargo) {
     if (nuevo === e.cargo) return
     setError(null); setAviso(null)
     const ocupante = cargoDe(nuevo).max ? personas.find((x) => x.cargo === nuevo && x.legajo !== e.legajo) : undefined
     const antes = personas.map((p) => ({ legajo: p.legajo, cargo: p.cargo }))
     const lista = personas.map((p) => ({ legajo: p.legajo, cargo: p.legajo === e.legajo ? nuevo : p.legajo === ocupante?.legajo ? e.cargo : p.cargo }))
-    if (await guardarCargos(lista, e.local)) {
-      setResaltar(ocupante ? [e.legajo, ocupante.legajo] : [e.legajo])
-      setToast({
-        texto: ocupante
-          ? `${e.nombre} pasa a ${cargoDe(nuevo).n.toLowerCase()} y ${ocupante.nombre} a ${cargoDe(e.cargo).n.toLowerCase()}.`
-          : `${e.nombre} ahora es ${cargoDe(nuevo).n.toLowerCase()} en ${e.local}.`,
-        deshacer: () => void guardarCargos(antes, e.local).then((ok) => ok && setToast({ texto: 'Listo, se deshizo el cambio de cargo.' })),
-      })
-    }
+    guardarCargos(lista, e.local)
+    setResaltar(ocupante ? [e.legajo, ocupante.legajo] : [e.legajo])
+    setToast({
+      texto: ocupante
+        ? `${e.nombre} pasa a ${cargoDe(nuevo).n.toLowerCase()} y ${ocupante.nombre} a ${cargoDe(e.cargo).n.toLowerCase()}.`
+        : `${e.nombre} ahora es ${cargoDe(nuevo).n.toLowerCase()} en ${e.local}.`,
+      deshacer: () => { guardarCargos(antes, e.local); setResaltar(ocupante ? [e.legajo, ocupante.legajo] : [e.legajo]) },
+    })
   }
 
-  /** Arrastrar un legajo sobre otro: se cambian de lugar (cada uno toma el cargo y el horario del mes del otro) */
-  async function intercambiar(a: Emp & { cargo: Cargo }, b: Emp & { cargo: Cargo }) {
+  /** Arrastrar un legajo sobre otro: se cambian de lugar (cada uno toma el cargo y el horario del mes del otro).
+   *  Como en la maqueta: se ve al instante (sin recargar) y se graba por detrás. */
+  function intercambiar(a: Emp & { cargo: Cargo }, b: Emp & { cargo: Cargo }) {
     if (!supabase || a.local !== b.local) return
     const loc = a.local
-    setTrabajando(true); setError(null); setAviso(null)
-    try {
-      // 1) cargo y lugar en la lista
-      const lista = personas.map((p) => ({ legajo: p.legajo, cargo: p.cargo }))
-      const ia = lista.findIndex((p) => p.legajo === a.legajo), ib = lista.findIndex((p) => p.legajo === b.legajo)
-      ;[lista[ia], lista[ib]] = [{ legajo: a.legajo, cargo: b.cargo }, { legajo: b.legajo, cargo: a.cargo }]
-      if (!(await guardarCargos(lista, loc))) return
-      // 2) horario del mes en este local (las faltas aprobadas y lo cargado en otro local no se tocan)
-      const fechas = columnas.flatMap((c) => c.fechas)
-      const movible = (leg: string, f: string) => { const c = cargas.get(`${leg}|${f}`); return c && c.tipo !== 'falta' && (!c.local || c.local === loc) ? c : undefined }
-      const libre = (leg: string, f: string) => { const c = cargas.get(`${leg}|${f}`); return !c || !!movible(leg, f) }
-      const borrarA = fechas.filter((f) => movible(a.legajo, f)), borrarB = fechas.filter((f) => movible(b.legajo, f))
+    setError(null); setAviso(null)
+    // 1) horario del mes en este local (las faltas aprobadas y lo cargado en otro local no se tocan)
+    const fechas = columnas.flatMap((c) => c.fechas)
+    const movible = (leg: string, f: string) => { const c = cargas.get(`${leg}|${f}`); return c && c.tipo !== 'falta' && (!c.local || c.local === loc) ? c : undefined }
+    const libre = (leg: string, f: string) => { const c = cargas.get(`${leg}|${f}`); return !c || !!movible(leg, f) }
+    const borrarA = fechas.filter((f) => movible(a.legajo, f)), borrarB = fechas.filter((f) => movible(b.legajo, f))
+    const pasar = (de: string, para: string, fs: string[]) => fs.filter((f) => libre(para, f)).map((f) => { const c = movible(de, f)!; return { legajo: para, fecha: f, local: loc, horario: c.horario, horas: c.horas, tipo: c.tipo } })
+    const nuevas = [...pasar(b.legajo, a.legajo, borrarB), ...pasar(a.legajo, b.legajo, borrarA)]
+    const cargasAntes = cargas
+    setCargas((prev) => {
+      const n = new Map(prev)
+      for (const f of borrarA) n.delete(`${a.legajo}|${f}`)
+      for (const f of borrarB) n.delete(`${b.legajo}|${f}`)
+      for (const c of nuevas) n.set(`${c.legajo}|${c.fecha}`, c)
+      return n
+    })
+    // 2) cargo y lugar en la lista
+    const lista = personas.map((p) => ({ legajo: p.legajo, cargo: p.cargo }))
+    const ia = lista.findIndex((p) => p.legajo === a.legajo), ib = lista.findIndex((p) => p.legajo === b.legajo)
+    ;[lista[ia], lista[ib]] = [{ legajo: a.legajo, cargo: b.cargo }, { legajo: b.legajo, cargo: a.cargo }]
+    guardarCargos(lista, loc, () => setCargas(cargasAntes))
+    setResaltar([a.legajo, b.legajo])
+    setToast({
+      texto: `${a.nombre} pasa a ${cargoDe(b.cargo).n.toLowerCase()} con el horario de ${b.nombre}, y ${b.nombre} a ${cargoDe(a.cargo).n.toLowerCase()} con el de ${a.nombre} (${periodo}).`,
+      // deshacer = volver a cambiarlos de lugar
+      deshacer: () => soltarRef.current(a.legajo, b.legajo),
+    })
+    // 3) el horario se graba por detrás, después del cargo
+    enCola(async () => {
       const ahora = new Date().toISOString()
-      const nuevas = [
-        ...borrarB.filter((f) => libre(a.legajo, f)).map((f) => { const c = movible(b.legajo, f)!; return { legajo: a.legajo, fecha: f, local: loc, horario: c.horario, horas: c.horas, tipo: c.tipo, actualizado_at: ahora } }),
-        ...borrarA.filter((f) => libre(b.legajo, f)).map((f) => { const c = movible(a.legajo, f)!; return { legajo: b.legajo, fecha: f, local: loc, horario: c.horario, horas: c.horas, tipo: c.tipo, actualizado_at: ahora } }),
-      ]
+      const fallo = (msg: string) => { setError(`No se pudo guardar el horario: ${msg}. Recargá la página para ver cómo quedó.`); setCargas(cargasAntes) }
       for (const [leg, fs] of [[a.legajo, borrarA], [b.legajo, borrarB]] as const) {
         if (!fs.length) continue
-        const { error: e } = await supabase.from('rrhh_carga_horaria').delete().eq('legajo', leg).in('fecha', fs)
-        if (e) { setError(e.message); return }
+        const { error: e } = await supabase!.from('rrhh_carga_horaria').delete().eq('legajo', leg).in('fecha', fs)
+        if (e) { fallo(e.message); return }
       }
       if (nuevas.length) {
-        const { error: e } = await supabase.from('rrhh_carga_horaria').upsert(nuevas, { onConflict: 'legajo,fecha' })
-        if (e) { setError(e.message); return }
+        const { error: e } = await supabase!.from('rrhh_carga_horaria').upsert(nuevas.map((c) => ({ ...c, actualizado_at: ahora })), { onConflict: 'legajo,fecha' })
+        if (e) { fallo(e.message); return }
       }
-      await cargar()
-      setResaltar([a.legajo, b.legajo])
-      setToast({
-        texto: `${a.nombre} pasa a ${cargoDe(b.cargo).n.toLowerCase()} con el horario de ${b.nombre}, y ${b.nombre} a ${cargoDe(a.cargo).n.toLowerCase()} con el de ${a.nombre} (${periodo}).`,
-        // deshacer = volver a cambiarlos de lugar
-        deshacer: () => soltarRef.current(a.legajo, b.legajo),
-      })
-    } finally { setTrabajando(false) }
+    })
   }
+
+  // Animación: cada fila arranca donde estaba y se desliza a su nuevo lugar
+  useLayoutEffect(() => {
+    const antes = flipAntes.current
+    if (!antes) return
+    flipAntes.current = null
+    document.querySelectorAll<HTMLElement>('tr[data-fila-leg]').forEach((tr) => {
+      const y0 = antes.get(tr.dataset.filaLeg!)
+      if (y0 == null) return
+      const dy = y0 - tr.getBoundingClientRect().top
+      if (Math.abs(dy) < 1) return
+      tr.style.transition = 'none'
+      tr.style.transform = `translateY(${dy}px)`
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        tr.style.transition = 'transform .45s cubic-bezier(.2,.8,.2,1)'
+        tr.style.transform = ''
+        setTimeout(() => { tr.style.transition = '' }, 500)
+      }))
+    })
+  }, [personas])
 
   // Arrastre con el mouse o el dedo (desde el ⠿ de la tarjeta)
   const arrRef = useRef(arrastre)
