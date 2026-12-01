@@ -62,10 +62,15 @@
   .dest span{font-size:12px;color:var(--sub)}
   .dest.on{border-color:rgba(167,139,250,.65);background:rgba(167,139,250,.09)}
   .buscador{position:relative}
-  .lista{position:absolute;z-index:5;top:100%;left:0;right:0;margin-top:4px;border:1px solid var(--line2);background:#111118;border-radius:10px;max-height:220px;overflow:auto;display:none}
+  .lista{position:absolute;z-index:20;top:100%;left:0;right:0;margin-top:4px;border:1px solid var(--line2);background:#14141c;border-radius:10px;max-height:240px;overflow:auto;display:none;
+    text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px;box-shadow:0 12px 32px rgba(0,0,0,.6)}
   .lista.on{display:block}
-  .lista div{padding:6px 10px;font-size:12.5px;cursor:pointer}
-  .lista div:hover{background:var(--surface2)}
+  .lista div{padding:8px 12px;cursor:pointer;border-top:1px solid var(--line)}
+  .lista div:first-child{border-top:0}
+  .lista div:hover{background:rgba(167,139,250,.14)}
+  .lista div b{color:#c4b5fd;margin-right:4px}
+  .lista div span{color:var(--ink)}
+  select option{background:#14141c;color:var(--ink)}
   .cli{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;border:1px solid rgba(167,139,250,.45);background:rgba(167,139,250,.08);border-radius:12px;padding:8px 12px;margin-top:8px;font-size:12.5px}
   .cli .x{margin-left:auto}
   .dato{color:var(--sub)} .dato b{color:var(--ink)}
@@ -119,16 +124,16 @@
 
         <div id="paraCliente" style="display:none">
           <div class="fila">
-            <label class="f">Motivo <span class="n">(de Dragon)</span>
+            <label class="f"><span>Motivo <span class="n">(de Dragon)</span></span>
               <select id="motivo"><option value="">— elegir —</option></select>
             </label>
-            <label class="f buscador" style="min-width:300px;flex:1">Cliente <span class="n">(uno solo)</span>
+            <label class="f buscador" style="min-width:300px;flex:1"><span>Cliente <span class="n">(uno solo)</span></span>
               <input id="busca" placeholder="Buscar cliente de Dragon por código o nombre…" autocomplete="off" />
               <div class="lista" id="lista"></div>
             </label>
           </div>
           <div id="cliElegido"></div>
-          <label class="f" style="margin-top:10px">Observación del pedido de venta <span class="n">(la ve Dragon)</span>
+          <label class="f" style="margin-top:10px"><span>Observación del pedido de venta <span class="n">(la ve Dragon)</span></span>
             <input id="obsPedido" />
           </label>
         </div>
@@ -144,7 +149,7 @@
     <section class="card todo">
       <h2>Cargar</h2>
       <label class="f">Nombre del lote<input value="011226 - REPARTO MANUAL BUZOS W26" /></label>
-      <label class="f" style="margin-top:10px">Observación del lote <span class="n">(la ven los locales · la copian en el remito)</span>
+      <label class="f" style="margin-top:10px"><span>Observación del lote <span class="n">(la ven los locales · la copian en el remito)</span></span>
         <textarea id="obsLote" rows="3" maxlength="300" placeholder="Ej.: buzos W26 para reforzar locales del centro"></textarea>
       </label>
       <p class="small sub" id="obsLoteAyuda" style="margin-top:4px">Si es para un cliente, se completa sola. La podés editar.</p>
@@ -199,7 +204,7 @@
   function pintarLista() {
     const q = $('busca').value.trim().toLowerCase()
     const xs = CLIENTES.filter(x => !q || x.c.includes(q) || x.n.toLowerCase().includes(q))
-    $('lista').innerHTML = xs.map(x => `<div data-c="${x.c}"><b>${x.c}</b> · ${x.n}</div>`).join('') || '<div class="sub">Sin resultados</div>'
+    $('lista').innerHTML = xs.map(x => `<div data-c="${x.c}"><b>${x.c}</b><span>${x.n}</span></div>`).join('') || '<div class="sub">Sin resultados</div>'
   }
   $('busca').addEventListener('focus', () => { pintarLista(); $('lista').classList.add('on') })
   $('busca').addEventListener('input', () => { pintarLista(); $('lista').classList.add('on') })
