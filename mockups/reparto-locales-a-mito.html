@@ -18,288 +18,254 @@
     color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;line-height:1.45}
   h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em}
   h2{margin:0 0 4px;font-size:15px;font-weight:700}
-  h3{margin:0;font-size:13px;font-weight:700}
-  p{margin:0} button,input,select{font-family:inherit} button{cursor:pointer}
+  p{margin:0} button,input,select,textarea{font-family:inherit} button{cursor:pointer}
   .sub{color:var(--sub)} .small{font-size:12px}
   .nota{border:1px dashed rgba(251,191,36,.45);background:rgba(251,191,36,.07);color:#fde68a;border-radius:12px;padding:10px 12px;font-size:12.5px;margin:12px 0 16px}
   .nota ul{margin:4px 0 0 18px;padding:0}
-  .grid2{display:grid;gap:14px;grid-template-columns:1.2fr .8fr}
+  .grid2{display:grid;gap:14px;grid-template-columns:1.2fr .8fr;align-items:start}
   @media (max-width:1100px){.grid2{grid-template-columns:1fr}}
   .card{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:14px}
-  .card.sky{border-color:rgba(56,189,248,.3)}
+  .card + .card{margin-top:14px}
   .card.violet{border-color:rgba(167,139,250,.45);box-shadow:0 0 0 3px rgba(167,139,250,.07)}
+  .card.sky{border-color:rgba(56,189,248,.3)}
+  .card.todo{border-color:rgba(163,230,53,.45);box-shadow:0 0 0 3px rgba(163,230,53,.06)}
   .badge{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:var(--violet);color:#1e1b4b;border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:2px}
   .btn{height:34px;border:1px solid var(--line2);border-radius:9px;background:var(--surface2);color:var(--ink);font-weight:600;padding:0 12px;font-size:13px;display:inline-flex;align-items:center;gap:6px}
-  .btn.ok{background:rgba(163,230,53,.16);border-color:rgba(163,230,53,.5);color:#d9f99d}
-  .btn.vi{background:rgba(167,139,250,.16);border-color:rgba(167,139,250,.55);color:#ddd6fe}
-  .btn.sm{height:26px;font-size:12px;padding:0 8px}
+  .btn.grande{height:44px;font-size:15px;padding:0 18px;background:rgba(163,230,53,.18);border-color:rgba(163,230,53,.6);color:#ecfccb}
   .btn:disabled{opacity:.4;cursor:not-allowed}
   label.f{display:flex;flex-direction:column;gap:3px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:rgba(148,163,184,.8)}
+  label.f span.n{text-transform:none;letter-spacing:0}
   input,select{height:34px;border-radius:9px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);padding:0 10px;font-size:13px;color-scheme:dark;text-transform:none;letter-spacing:0}
+  textarea{border-radius:9px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);padding:8px 10px;font-size:13px;resize:vertical;text-transform:none;letter-spacing:0}
+  textarea.auto,input.auto{border-color:rgba(167,139,250,.55);box-shadow:0 0 0 3px rgba(167,139,250,.1)}
   .kpis{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
   .kpi{min-width:110px;border:1px solid var(--line);border-radius:12px;padding:6px 12px}
   .kpi b{display:block;font-size:20px}
   .kpi span{font-size:11.5px;color:var(--sub)}
   table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-  th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:rgba(148,163,184,.7);font-weight:600;padding:4px 4px}
+  th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:rgba(148,163,184,.7);font-weight:600;padding:4px}
   td{border-top:1px solid var(--line);padding:4px}
   .r{text-align:right}
   .tag{border-radius:5px;padding:0 5px;font-size:10px;font-weight:700;margin-left:6px}
   .tag.sky{background:rgba(56,189,248,.15);color:#7dd3fc}
   .tag.vi{background:rgba(167,139,250,.18);color:#c4b5fd}
+  .tag.gr{background:rgba(148,163,184,.15);color:#cbd5e1}
   .fila{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:10px}
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(167,139,250,.45);background:rgba(167,139,250,.1);border-radius:999px;padding:3px 6px 3px 10px;font-size:12px}
-  .chip button{border:0;background:rgba(255,255,255,.08);color:var(--ink);border-radius:999px;width:18px;height:18px;line-height:18px;font-size:11px;padding:0}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:3px 10px;font-size:12px}
+  /* elegir destino */
+  .destinos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  @media (max-width:640px){.destinos{grid-template-columns:1fr}}
+  .dest{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line2);border-radius:12px;padding:10px 12px;cursor:pointer}
+  .dest input{height:auto;margin-top:3px;accent-color:var(--violet)}
+  .dest b{display:block;font-size:13.5px}
+  .dest span{font-size:12px;color:var(--sub)}
+  .dest.on{border-color:rgba(167,139,250,.65);background:rgba(167,139,250,.09)}
   .buscador{position:relative}
   .lista{position:absolute;z-index:5;top:100%;left:0;right:0;margin-top:4px;border:1px solid var(--line2);background:#111118;border-radius:10px;max-height:220px;overflow:auto;display:none}
   .lista.on{display:block}
   .lista div{padding:6px 10px;font-size:12.5px;cursor:pointer}
   .lista div:hover{background:var(--surface2)}
-  textarea{border-radius:9px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);padding:8px 10px;font:inherit;font-size:13px;resize:vertical;text-transform:none;letter-spacing:0}
-  textarea.auto{border-color:rgba(167,139,250,.55);box-shadow:0 0 0 3px rgba(167,139,250,.1)}
-  .asig input{width:58px;height:26px;text-align:right;padding:0 6px}
-  .asig td.falta{color:var(--amber);font-weight:700}
-  .asig td.ok{color:var(--lime)}
-  .rev{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px}
-  .obs{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#c4b5fd}
+  .cli{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;border:1px solid rgba(167,139,250,.45);background:rgba(167,139,250,.08);border-radius:12px;padding:8px 12px;margin-top:8px;font-size:12.5px}
+  .cli .x{margin-left:auto}
+  .dato{color:var(--sub)} .dato b{color:var(--ink)}
   .aviso{margin-top:8px;border-radius:9px;padding:7px 10px;font-size:12px}
   .aviso.am{border:1px solid rgba(251,191,36,.4);background:rgba(251,191,36,.08);color:#fde68a}
   .aviso.ok{border:1px solid rgba(163,230,53,.4);background:rgba(163,230,53,.08);color:#d9f99d}
-  ol{margin:8px 0 0 18px;padding:0;font-size:12px;color:var(--sub)} ol li{margin:2px 0}
+  .pasos{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+  .pasos li{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
+  .pasos .ic{width:22px;height:22px;border-radius:999px;display:grid;place-items:center;font-size:12px;font-weight:800;flex:none;background:var(--surface2);color:var(--sub)}
+  .pasos li.ok .ic{background:rgba(163,230,53,.2);color:var(--lime)}
+  .pasos li.run .ic{background:rgba(56,189,248,.2);color:var(--sky)}
+  .pasos li.skip{opacity:.5}
+  .pasos .res{margin-left:auto;font-size:12px;color:var(--sub)}
+  .pasos li.ok .res{color:var(--lime)}
 </style>
 </head>
 <body>
   <p class="sub small">Transferencias › Reparto manual › Paso 3</p>
   <h1>Locales que le dan mercadería a MITO</h1>
   <div class="nota">
-    <b>Maqueta</b> (datos de ejemplo). Idea: cuando en la grilla subís la columna <b>MITO</b> bajando un local, esa mercadería ya no queda “en MITO”, sino que va a clientes.
+    <b>Maqueta</b> (datos de ejemplo). Ya definido:
     <ul>
-      <li>Te pide el <b>motivo</b> y <b>a qué clientes</b> va.</li>
-      <li>Se arma <b>un pedido de venta en la base MITO por cliente</b>, con la observación «VIENE DE LOCALES: …».</li>
-      <li>El lote de Transferencias <b>local → MITO</b> se sigue creando, para que el local la mande físicamente (a definir, abajo).</li>
+      <li>El local <b>siempre le manda la mercadería a MITO</b> (va en el lote de Transferencias).</li>
+      <li>Primero se elige si es para <b>MITO depósito</b> o para <b>un cliente</b>. Si es para un cliente: <b>uno solo</b>, con el motivo y los datos que se leen de Dragon (lista de precios, etc.).</li>
+      <li><b>Un solo botón</b> carga todo: el lote, los pedidos de MITO a los locales y el pedido de MITO al cliente.</li>
     </ul>
   </div>
 
   <div class="grid2">
-    <!-- movimientos -->
-    <section class="card">
-      <h2>Movimientos que salen del reparto</h2>
-      <p class="small sub">Lo que sale de MITO va como pedido de venta al local. Lo que un local le da a MITO va como pedido de venta a los clientes que elijas.</p>
-      <div class="kpis" id="kpis"></div>
-      <table>
-        <thead><tr><th>Artículo</th><th>Color</th><th>Talle</th><th>Origen → destino</th><th class="r">Unid.</th></tr></thead>
-        <tbody id="movs"></tbody>
-      </table>
-    </section>
+    <div>
+      <section class="card">
+        <h2>Movimientos que salen del reparto</h2>
+        <p class="small sub">Lo que bajó en un local va a donde subió. Lo de MITO → locales va como pedido de venta al local.</p>
+        <div class="kpis" id="kpis"></div>
+        <table>
+          <thead><tr><th>Artículo</th><th>Color</th><th>Talle</th><th>Origen → destino</th><th class="r">Unid.</th></tr></thead>
+          <tbody id="movs"></tbody>
+        </table>
+      </section>
 
-    <section class="card">
+      <!-- NUEVO -->
+      <section class="card violet">
+        <h2>Lo que los locales le dan a MITO <span class="badge">nuevo</span></h2>
+        <p class="small sub">Los locales lo despachan a MITO en el lote. Decí para qué es.</p>
+        <div class="chips" id="origen"></div>
+
+        <div class="destinos">
+          <label class="dest" id="dDepo"><input type="radio" name="dest" value="depo" /><div><b>🏬 A MITO depósito</b><span>Queda en el stock de MITO. Solo va en el lote, sin pedido de venta.</span></div></label>
+          <label class="dest" id="dCli"><input type="radio" name="dest" value="cli" /><div><b>🧾 A un cliente</b><span>MITO lo recibe y se lo vende a un cliente: se carga un pedido de venta en MITO.</span></div></label>
+        </div>
+
+        <div id="paraCliente" style="display:none">
+          <div class="fila">
+            <label class="f">Motivo <span class="n">(de Dragon)</span>
+              <select id="motivo"><option value="">— elegir —</option></select>
+            </label>
+            <label class="f buscador" style="min-width:300px;flex:1">Cliente <span class="n">(uno solo)</span>
+              <input id="busca" placeholder="Buscar cliente de Dragon por código o nombre…" autocomplete="off" />
+              <div class="lista" id="lista"></div>
+            </label>
+          </div>
+          <div id="cliElegido"></div>
+          <label class="f" style="margin-top:10px">Observación del pedido de venta <span class="n">(la ve Dragon)</span>
+            <input id="obsPedido" />
+          </label>
+        </div>
+      </section>
+
+      <section class="card sky" style="opacity:.8">
+        <h2>Pedidos de venta de MITO a locales <span class="sub small">(sin cambios)</span></h2>
+        <p class="small sub">Un pedido por local, cliente = el del local. Motivo y observación como hoy.</p>
+        <div class="chips"><span class="chip"><b>NVOCED</b>&nbsp;<span class="sub">6 unid.</span></span></div>
+      </section>
+    </div>
+
+    <section class="card todo">
       <h2>Cargar</h2>
       <label class="f">Nombre del lote<input value="011226 - REPARTO MANUAL BUZOS W26" /></label>
-      <label class="f" style="margin-top:10px">Observación <span style="text-transform:none;letter-spacing:0">(la ven los locales en el lote · la copian en el remito)</span>
+      <label class="f" style="margin-top:10px">Observación del lote <span class="n">(la ven los locales · la copian en el remito)</span>
         <textarea id="obsLote" rows="3" maxlength="300" placeholder="Ej.: buzos W26 para reforzar locales del centro"></textarea>
       </label>
-      <p class="small sub" id="obsLoteAyuda" style="margin-top:4px">Se completa sola cuando elegís a qué cliente va lo de los locales. La podés editar.</p>
-      <div class="fila"><button class="btn ok">➤ Cargar en Transferencias</button><button class="btn">⬇ Excel de remitos</button></div>
-      <ol>
-        <li>Crea el lote en Transferencias (origen = el que bajó, destino = el que subió).</li>
-        <li>Incluye <b>local → MITO</b>: el local lo despacha a MITO como siempre.</li>
-        <li>Lo que sale de MITO se carga abajo como pedido de venta al local.</li>
-        <li><b style="color:#c4b5fd">Nuevo:</b> lo que entra a MITO desde locales se carga abajo como pedido de venta a clientes.</li>
-      </ol>
+      <p class="small sub" id="obsLoteAyuda" style="margin-top:4px">Si es para un cliente, se completa sola. La podés editar.</p>
+
+      <div class="fila"><button class="btn grande" id="todo" disabled>✓ Cargar todo</button></div>
+      <div id="falta"></div>
+      <ul class="pasos" id="pasos"></ul>
     </section>
-  </div>
-
-  <!-- NUEVO -->
-  <section class="card violet" style="margin-top:14px">
-    <h2>Pedidos de venta de MITO a clientes (viene de locales) <span class="badge">nuevo</span></h2>
-    <p class="small sub">Lo que los locales le dan a MITO se vende desde la base MITO. Elegí el motivo y los clientes, y repartí las unidades entre ellos. Se carga <b>un pedido por cliente</b>.</p>
-
-    <div class="chips" id="origen"></div>
-
-    <div class="fila">
-      <label class="f">Motivo
-        <select id="motivo">
-          <option value="">— elegir —</option>
-          <option>VTD</option><option>MAY</option><option>FRQ</option><option>OUT</option>
-        </select>
-      </label>
-      <label class="f buscador" style="min-width:300px;flex:1">Clientes
-        <input id="busca" placeholder="Buscar cliente por código o nombre…" autocomplete="off" />
-        <div class="lista" id="lista"></div>
-      </label>
-    </div>
-    <div class="chips" id="clientes"></div>
-
-    <div id="asigWrap" style="margin-top:12px"></div>
-
-    <div class="fila">
-      <label class="f" style="flex:1;min-width:280px">Observación del pedido <span style="text-transform:none;letter-spacing:0">(la ve Dragon · no se carga dos veces la misma)</span>
-        <input id="obs" />
-      </label>
-      <button class="btn vi" id="revisar" disabled>➤ Cargar pedidos en Dragon</button>
-    </div>
-    <div id="motivoAviso"></div>
-    <div id="revision"></div>
-  </section>
-
-  <!-- lo que ya existía -->
-  <section class="card sky" style="margin-top:14px;opacity:.75">
-    <h2>Pedidos de venta de MITO en Dragon <span class="sub small">(lo que ya existe: MITO → locales)</span></h2>
-    <p class="small sub">Sin cambios: un pedido de venta por local, cliente = el del local.</p>
-    <div class="chips"><span class="chip" style="border-color:rgba(56,189,248,.4);background:rgba(56,189,248,.08);padding-right:10px"><b>NVOCED</b>&nbsp;<span class="sub">6 unid.</span></span></div>
-  </section>
-
-  <div class="nota" style="margin-top:16px">
-    <b>Para definir juntos</b>
-    <ul>
-      <li>¿El lote local → MITO se sigue creando (el local despacha a MITO y MITO arma los pedidos), o el local manda directo al cliente?</li>
-      <li>¿Cómo se reparte entre clientes: a mano por artículo (como acá), todo a uno solo o en partes iguales?</li>
-      <li>Lista de precios: ¿la del último pedido de cada cliente (como la repo diaria) o una fija?</li>
-      <li>Motivos: ¿los mismos de Dragon que ya se leen (VTD, etc.) o una lista propia?</li>
-    </ul>
   </div>
 
 <script>
   const movs = [
-    { a:'BZ2601', c:'NEGRO', t:'M', d:'CFRA', h:'MITO', u:4 },
-    { a:'BZ2601', c:'NEGRO', t:'L', d:'CFRA', h:'MITO', u:3 },
-    { a:'BZ2601', c:'GRIS',  t:'M', d:'PATIO', h:'MITO', u:5 },
-    { a:'CA2610', c:'AZUL',  t:'S', d:'PATIO', h:'MITO', u:2 },
-    { a:'CA2610', c:'AZUL',  t:'M', d:'CFRA', h:'NVOCED', u:2 },
-    { a:'BZ2601', c:'GRIS',  t:'L', d:'MITO', h:'NVOCED', u:6 },
+    { a:'BZ2601', c:'NEGRO', t:'M', d:'CFRA',  h:'MITO',   u:4 },
+    { a:'BZ2601', c:'NEGRO', t:'L', d:'CFRA',  h:'MITO',   u:3 },
+    { a:'BZ2601', c:'GRIS',  t:'M', d:'PATIO', h:'MITO',   u:5 },
+    { a:'CA2610', c:'AZUL',  t:'S', d:'PATIO', h:'MITO',   u:2 },
+    { a:'CA2610', c:'AZUL',  t:'M', d:'CFRA',  h:'NVOCED', u:2 },
+    { a:'BZ2601', c:'GRIS',  t:'L', d:'MITO',  h:'NVOCED', u:6 },
   ]
-  const aMito = movs.filter(m => m.h === 'MITO')
-  const deMito = movs.filter(m => m.d === 'MITO')
+  // lo que se leería de Dragon
+  const MOTIVOS = ['VTD','MAY','FRQ','OUT']
   const CLIENTES = [
-    ['01140','FRANQUICIA CÓRDOBA CENTRO'], ['01175','FRANQUICIA VILLA CARLOS PAZ'], ['02210','MAYORISTA RÍO CUARTO'],
-    ['02305','MAYORISTA SAN FRANCISCO'], ['03012','OUTLET ZONA NORTE'], ['03050','CLIENTE MAYORISTA VILLA MARÍA'],
+    { c:'01140', n:'FRANQUICIA CÓRDOBA CENTRO',   lista:'LISTA2 - MAYOR', cuit:'30-71234567-8', cond:'CTA CTE 30' },
+    { c:'01175', n:'FRANQUICIA VILLA CARLOS PAZ', lista:'LISTA3 - FRANQ', cuit:'30-71555123-4', cond:'CTA CTE 15' },
+    { c:'02210', n:'MAYORISTA RÍO CUARTO',        lista:'LISTA2 - MAYOR', cuit:'20-28444111-9', cond:'CONTADO' },
+    { c:'02305', n:'MAYORISTA SAN FRANCISCO',     lista:'LISTA2 - MAYOR', cuit:'30-70999888-1', cond:'CTA CTE 30' },
+    { c:'03012', n:'OUTLET ZONA NORTE',           lista:'LISTA5 - OUTLET', cuit:'30-71000222-3', cond:'CONTADO' },
   ]
-  let elegidos = []          // códigos de cliente
-  let asig = {}              // asig[idxRenglon][cliente] = unidades
-  const sum = (xs) => xs.reduce((a,b) => a+b, 0)
   const $ = (id) => document.getElementById(id)
+  const sum = (xs) => xs.reduce((a,b) => a+b, 0)
+  const aMito = movs.filter(m => m.h === 'MITO'), deMito = movs.filter(m => m.d === 'MITO'), lote = movs.filter(m => m.d !== 'MITO')
+  const porLocal = {}; aMito.forEach(m => porLocal[m.d] = (porLocal[m.d]||0) + m.u)
+  let destino = null, cliente = null, obsLoteEditada = false
 
-  // movimientos + kpis
   $('movs').innerHTML = movs.map(m => `<tr><td>${m.a}</td><td>${m.c}</td><td>${m.t}</td><td><b>${m.d}</b> <span class="sub">→</span> <b>${m.h}</b>${
-    m.d==='MITO' ? '<span class="tag sky">pedido de venta</span>' : m.h==='MITO' ? '<span class="tag vi">venta a clientes</span>' : ''}</td><td class="r">${m.u}</td></tr>`).join('')
-  $('kpis').innerHTML = [[movs.length,'renglones'],[sum(movs.map(m=>m.u)),'unidades'],[sum(deMito.map(m=>m.u)),'unid. de MITO → locales'],[sum(aMito.map(m=>m.u)),'unid. locales → MITO']]
+    m.d==='MITO' ? '<span class="tag sky">pedido de venta</span>' : m.h==='MITO' ? '<span class="tag vi" data-tagmito>lote · a definir</span>' : '<span class="tag gr">lote</span>'}</td><td class="r">${m.u}</td></tr>`).join('')
+  $('kpis').innerHTML = [[movs.length,'renglones'],[sum(movs.map(m=>m.u)),'unidades'],[sum(deMito.map(m=>m.u)),'unid. MITO → locales'],[sum(aMito.map(m=>m.u)),'unid. locales → MITO']]
     .map(([v,t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join('')
+  $('origen').innerHTML = Object.entries(porLocal).map(([l,u]) => `<span class="chip">desde <b>${l}</b> <span class="sub">${u} unid.</span></span>`).join('')
+  $('motivo').innerHTML += MOTIVOS.map(m => `<option>${m}</option>`).join('')
 
-  // de dónde viene
-  const porLocal = {}
-  aMito.forEach(m => porLocal[m.d] = (porLocal[m.d]||0) + m.u)
-  $('origen').innerHTML = Object.entries(porLocal).map(([l,u]) => `<span class="chip" style="padding-right:10px">desde <b>${l}</b> <span class="sub">${u} unid.</span></span>`).join('')
-  const obsBase = 'VIENE DE LOCALES: ' + Object.entries(porLocal).map(([l,u]) => `${l} ${u}`).join(', ') + ' - REPARTO MANUAL 011226'
-  $('obs').value = obsBase
+  // destino
+  document.querySelectorAll('input[name=dest]').forEach(r => r.addEventListener('change', () => {
+    destino = r.value
+    $('dDepo').classList.toggle('on', destino === 'depo'); $('dCli').classList.toggle('on', destino === 'cli')
+    $('paraCliente').style.display = destino === 'cli' ? '' : 'none'
+    document.querySelectorAll('[data-tagmito]').forEach(t => t.textContent = destino === 'depo' ? 'lote · a MITO depósito' : destino === 'cli' ? `lote · para ${cliente ? cliente.c : 'cliente'}` : 'lote · a definir')
+    pintar()
+  }))
 
-  // buscador de clientes
+  // buscador de un solo cliente
   function pintarLista() {
     const q = $('busca').value.trim().toLowerCase()
-    const xs = CLIENTES.filter(([c,n]) => !elegidos.includes(c) && (!q || c.includes(q) || n.toLowerCase().includes(q)))
-    $('lista').innerHTML = xs.map(([c,n]) => `<div data-c="${c}"><b>${c}</b> · ${n}</div>`).join('') || '<div class="sub">Sin resultados</div>'
+    const xs = CLIENTES.filter(x => !q || x.c.includes(q) || x.n.toLowerCase().includes(q))
+    $('lista').innerHTML = xs.map(x => `<div data-c="${x.c}"><b>${x.c}</b> · ${x.n}</div>`).join('') || '<div class="sub">Sin resultados</div>'
   }
   $('busca').addEventListener('focus', () => { pintarLista(); $('lista').classList.add('on') })
-  $('busca').addEventListener('input', pintarLista)
+  $('busca').addEventListener('input', () => { pintarLista(); $('lista').classList.add('on') })
   document.addEventListener('click', (e) => { if (!e.target.closest('.buscador')) $('lista').classList.remove('on') })
   $('lista').addEventListener('mousedown', (e) => {
     const c = e.target.closest('[data-c]')?.dataset.c; if (!c) return
-    elegidos.push(c)
-    // el primero se lleva todo; los siguientes arrancan en 0
-    aMito.forEach((m,i) => { asig[i] = asig[i] || {}; asig[i][c] = elegidos.length === 1 ? m.u : 0 })
-    $('busca').value = ''; $('lista').classList.remove('on'); render()
+    elegir(c)
   })
-
-  function quitar(c) {
-    elegidos = elegidos.filter(x => x !== c)
-    aMito.forEach((m,i) => { delete asig[i][c] })
-    render()
+  function elegir(c) {
+    cliente = CLIENTES.find(x => x.c === c)
+    $('busca').value = ''; $('lista').classList.remove('on')
+    document.querySelectorAll('[data-tagmito]').forEach(t => t.textContent = `lote · para ${cliente.c}`)
+    pintar()
   }
-  function repartirIgual() {
-    aMito.forEach((m,i) => {
-      const n = elegidos.length, base = Math.floor(m.u / n); let resto = m.u - base*n
-      elegidos.forEach(c => { asig[i][c] = base + (resto-- > 0 ? 1 : 0) })
-    })
-    render()
-  }
-  function todoA(c) { aMito.forEach((m,i) => elegidos.forEach(x => asig[i][x] = x === c ? m.u : 0)); render() }
+  window.quitarCliente = () => { cliente = null; document.querySelectorAll('[data-tagmito]').forEach(t => t.textContent = 'lote · para cliente'); pintar() }
 
-  function render() {
-    $('revision').innerHTML = ''
-    const nombre = (c) => CLIENTES.find(x => x[0]===c)[1]
-    $('clientes').innerHTML = elegidos.map(c => `<span class="chip"><b>${c}</b> ${nombre(c)} <button title="Quitar" onclick="quitar('${c}')">✕</button></span>`).join('')
-    if (!elegidos.length) {
-      $('asigWrap').innerHTML = '<p class="aviso am">Elegí al menos un cliente. El primero que agregues se lleva todo; después lo podés repartir.</p>'
-    } else {
-      const cab = elegidos.map(c => `<th class="r" title="${nombre(c)}">${c}<br><button class="btn sm" style="margin-top:2px" onclick="todoA('${c}')">todo acá</button></th>`).join('')
-      const filas = aMito.map((m,i) => {
-        const tot = sum(elegidos.map(c => asig[i][c]||0)), dif = m.u - tot
-        return `<tr><td>${m.a}</td><td>${m.c}</td><td>${m.t}</td><td><b>${m.d}</b></td><td class="r">${m.u}</td>${
-          elegidos.map(c => `<td class="r"><input type="number" min="0" value="${asig[i][c]||0}" onchange="asig[${i}]['${c}']=Math.max(0,+this.value||0);render()"></td>`).join('')
-        }<td class="r ${dif===0?'ok':'falta'}">${dif===0?'✓':dif>0?`faltan ${dif}`:`sobran ${-dif}`}</td></tr>`
-      }).join('')
-      const totCli = elegidos.map(c => `<td class="r"><b>${sum(aMito.map((m,i)=>asig[i][c]||0))}</b></td>`).join('')
-      $('asigWrap').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <h3>Repartir entre clientes</h3>${elegidos.length>1?'<button class="btn sm" onclick="repartirIgual()">Repartir en partes iguales</button>':''}</div>
-        <table class="asig" style="margin-top:6px"><thead><tr><th>Artículo</th><th>Color</th><th>Talle</th><th>Desde</th><th class="r">Unid.</th>${cab}<th class="r">Control</th></tr></thead>
-        <tbody>${filas}<tr><td colspan="5" class="sub">Total por cliente</td>${totCli}<td></td></tr></tbody></table>`
-    }
-    obsLoteAuto()
-    validar()
-  }
-
-  // Observación del lote: «MERCADERIA URGENTE PARA CLIENTE 01175 FRANQUICIA VILLA CARLOS PAZ».
-  // Si cada local va a clientes distintos, se aclara por local. Si la editás a mano, deja de pisarla.
-  let obsLoteEditada = false
   $('obsLote').addEventListener('input', () => { obsLoteEditada = true; $('obsLote').classList.remove('auto'); $('obsLoteAyuda').textContent = 'La editaste a mano: ya no se completa sola.' })
-  function obsLoteAuto() {
-    if (obsLoteEditada) return
-    const nombre = (c) => CLIENTES.find(x => x[0]===c)[1]
-    const txt = (cs) => cs.map(c => `${c} ${nombre(c)}`).join(' Y ')
-    const porLocalCli = {}
-    aMito.forEach((m,i) => elegidos.forEach(c => { if ((asig[i][c]||0) > 0) (porLocalCli[m.d] = porLocalCli[m.d] || new Set()).add(c) }))
-    const locs = Object.keys(porLocalCli)
-    let t = ''
-    if (locs.length) {
-      const claves = locs.map(l => [...porLocalCli[l]].sort().join(','))
-      t = claves.every(k => k === claves[0])
-        ? `MERCADERIA URGENTE PARA CLIENTE ${txt([...porLocalCli[locs[0]]].sort())}`
-        : 'MERCADERIA URGENTE PARA CLIENTE: ' + locs.map(l => `${l} -> ${txt([...porLocalCli[l]].sort())}`).join(' / ')
+  $('motivo').addEventListener('change', pintar)
+  $('obsPedido').addEventListener('input', pintar)
+
+  function pintar() {
+    $('busca').parentElement.style.display = cliente ? 'none' : ''
+    $('cliElegido').innerHTML = cliente ? `<div class="cli">
+        <b>${cliente.c} · ${cliente.n}</b>
+        <span class="dato">Lista <b>${cliente.lista}</b></span>
+        <span class="dato">CUIT <b>${cliente.cuit}</b></span>
+        <span class="dato">Condición <b>${cliente.cond}</b></span>
+        <span class="small sub" style="width:100%">Datos del cliente en Dragon: el pedido toma su lista de precios y condición.</span>
+        <button class="btn x" style="height:28px" onclick="quitarCliente()">Cambiar</button>
+      </div>` : ''
+    if (destino === 'cli' && cliente && !$('obsPedido').value)
+      $('obsPedido').value = 'VIENE DE LOCALES: ' + Object.entries(porLocal).map(([l,u]) => `${l} ${u}`).join(', ') + ' - REPARTO MANUAL 011226'
+    // observación del lote
+    if (!obsLoteEditada) {
+      const t = destino === 'cli' && cliente ? `MERCADERIA URGENTE PARA CLIENTE ${cliente.c} ${cliente.n}` : ''
+      $('obsLote').value = t; $('obsLote').classList.toggle('auto', !!t)
     }
-    $('obsLote').value = t.slice(0, 300)
-    $('obsLote').classList.toggle('auto', !!t)
+    // qué falta
+    const falta = []
+    if (!destino) falta.push('Elegí si lo de los locales va a MITO depósito o a un cliente.')
+    if (destino === 'cli' && !$('motivo').value) falta.push('Falta el motivo.')
+    if (destino === 'cli' && !cliente) falta.push('Falta el cliente.')
+    $('falta').innerHTML = falta.map(f => `<p class="aviso am">${f}</p>`).join('')
+    $('todo').disabled = falta.length > 0
+    // lo que va a hacer
+    const pasos = [
+      ['Lote en Transferencias', `${lote.length} renglones · ${sum(lote.map(m=>m.u))} unid. (incluye locales → MITO)`, true],
+      ['Pedidos de venta MITO → locales', `${new Set(deMito.map(m=>m.h)).size} pedido · ${sum(deMito.map(m=>m.u))} unid.`, deMito.length > 0],
+      ['Pedido de venta MITO → cliente', destino === 'cli' ? `${cliente ? cliente.c + ' ' + cliente.n : 'cliente sin elegir'} · ${sum(aMito.map(m=>m.u))} unid.` : destino === 'depo' ? 'No va: queda en MITO depósito' : 'A definir', destino === 'cli'],
+    ]
+    $('pasos').innerHTML = pasos.map(([t,d,va],i) => `<li class="${va?'':'skip'}" data-p="${i}"><span class="ic">${i+1}</span><div><b>${t}</b><br><span class="small sub">${d}</span></div><span class="res">${va?'Se carga':'—'}</span></li>`).join('')
   }
 
-  function validar() {
-    const motivo = $('motivo').value
-    const cuadra = elegidos.length && aMito.every((m,i) => sum(elegidos.map(c => asig[i][c]||0)) === m.u)
-    $('revisar').disabled = !(motivo && cuadra && $('obs').value.trim().length >= 3)
-    $('motivoAviso').innerHTML = !motivo ? '<p class="aviso am">Falta el motivo.</p>'
-      : elegidos.length && !cuadra ? '<p class="aviso am">Cada renglón tiene que quedar repartido completo entre los clientes.</p>' : ''
-  }
-  $('motivo').addEventListener('change', validar)
-  $('obs').addEventListener('input', validar)
-
-  $('revisar').addEventListener('click', () => {
-    const nombre = (c) => CLIENTES.find(x => x[0]===c)[1]
-    const filas = elegidos.map(c => {
-      const r = aMito.filter((m,i) => (asig[i][c]||0) > 0)
-      const u = sum(aMito.map((m,i) => asig[i][c]||0))
-      return u ? `<tr><td><b>${c}</b> ${nombre(c)}</td><td>LISTA2</td><td class="r">${r.length}</td><td class="r">${u}</td><td class="sub">Se carga</td></tr>` : ''
-    }).join('')
-    $('revision').innerHTML = `<div class="rev">
-      <p>Revisá antes de cargar · motivo <b>${$('motivo').value}</b> · base <b>DRAGONFISH_MITO</b></p>
-      <p class="obs" style="margin-top:4px">Obs: «${$('obs').value}»</p>
-      <table style="margin-top:6px"><thead><tr><th>Cliente</th><th>Lista</th><th class="r">Renglones</th><th class="r">Unid.</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table>
-      <div class="fila"><button class="btn ok" onclick="confirmar()">➤ Confirmar: cargar ${elegidos.filter(c=>sum(aMito.map((m,i)=>asig[i][c]||0))).length} pedidos</button><button class="btn" onclick="document.getElementById('revision').innerHTML=''">Cancelar</button></div>
-    </div>`
+  $('todo').addEventListener('click', async () => {
+    $('todo').disabled = true
+    const items = [...$('pasos').children]
+    const res = ['✓ Lote 011226 - REPARTO MANUAL BUZOS W26', '✓ Pedido N° 48210', '✓ Pedido N° 48211']
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].classList.contains('skip')) continue
+      items[i].classList.add('run'); items[i].querySelector('.res').textContent = 'Cargando…'
+      await new Promise(r => setTimeout(r, 700))
+      items[i].classList.replace('run','ok'); items[i].querySelector('.res').textContent = res[i]
+    }
+    $('falta').innerHTML = '<p class="aviso ok">Listo: todo cargado. Si algo falla, se reintenta solo eso (no se carga dos veces lo que ya entró).</p>'
   })
-  window.confirmar = () => {
-    let n = 48210
-    $('revision').querySelectorAll('tbody tr').forEach(tr => { tr.lastElementChild.innerHTML = `<span style="color:var(--lime)">✓ Pedido N° ${n++}</span>` })
-    $('revision').querySelector('.fila').innerHTML = '<p class="aviso ok">Carga terminada. Los pedidos quedan en MITO con la observación «VIENE DE LOCALES…».</p>'
-  }
-  render()
+  pintar()
 </script>
 </body>
 </html>
