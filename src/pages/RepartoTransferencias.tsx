@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Download, Loader2, Maximize2, Minimize2, Redo2, Send, Sparkles, Undo2 } from 'lucide-react'
+import { ArrowLeft, Check, Download, Loader2, Maximize2, Minimize2, Redo2, Sparkles, Undo2, X } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import GrillaReparto, { type Cambio, type MarcaRuta } from '@/components/reparto/GrillaReparto'
@@ -13,6 +13,9 @@ import {
   pasaX,
   type FiltroX,
   esDeMito,
+  esAMito,
+  buscarClientesDragon,
+  type ClienteDragon,
   motivosDragon,
   cargaDragon,
   estadoCargaDragon,
@@ -119,16 +122,27 @@ export default function RepartoTransferencias() {
   /* ---------- paso 3: cargar ---------- */
   const [nombreLote, setNombreLote] = useState('')
   const [obs, setObs] = useState('')
-  const [cargando, setCargando] = useState(false)
   const [resultado, setResultado] = useState<string | null>(null)
   // lo que da MITO -> pedidos de venta en Dragon
   const [motivos, setMotivos] = useState<MotivoDragon[] | null>(null)
   const [motivo, setMotivo] = useState('VTD')
   const [obsDragon, setObsDragon] = useState('')
-  const [revDragon, setRevDragon] = useState<CargaDragon | null>(null)
   const [estDragon, setEstDragon] = useState<CargaDragon | null>(null)
-  const [ocupDragon, setOcupDragon] = useState(false)
   const [errDragon, setErrDragon] = useState<string | null>(null)
+  // lo que los locales le dan a MITO: ¿queda en MITO depósito o va a un cliente?
+  const [destinoMito, setDestinoMito] = useState<'' | 'depo' | 'cli'>('')
+  const [clienteSel, setClienteSel] = useState<ClienteDragon | null>(null)
+  const [busqCli, setBusqCli] = useState('')
+  const [resCli, setResCli] = useState<ClienteDragon[]>([])
+  const [buscandoCli, setBuscandoCli] = useState(false)
+  const [listaCliAbierta, setListaCliAbierta] = useState(false)
+  const [motivoCli, setMotivoCli] = useState('')
+  const [obsCli, setObsCli] = useState('')
+  const obsCliEditada = useRef(false)
+  const obsLoteEditada = useRef(false)
+  // «Cargar todo»: lote + pedidos MITO -> locales + pedido MITO -> cliente
+  const [cargandoTodo, setCargandoTodo] = useState(false)
+  const [pasoLote, setPasoLote] = useState<{ estado: 'run' | 'ok' | 'error'; txt: string } | null>(null)
 
   // Mientras está abierta esta pantalla la app no se actualiza sola (se perdería lo repartido);
   // y si hay algo movido, avisa antes de recargar o cerrar la pestaña a mano.
@@ -306,19 +320,51 @@ export default function RepartoTransferencias() {
   // lo que sale de MITO va a Dragon como pedido de venta; el resto es el lote de Transferencias
   const movsLote = useMemo(() => movimientos.filter((m) => !esDeMito(m)), [movimientos])
   const movsMito = useMemo(() => movimientos.filter(esDeMito), [movimientos])
+  // lo que un local le da a MITO: va en el lote (el local lo despacha a MITO) y, si es para un cliente, como pedido de venta
+  const movsAMito = useMemo(() => movimientos.filter(esAMito), [movimientos])
+  const aMitoPorLocal = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const x of movsAMito) m.set(x.desde, (m.get(x.desde) ?? 0) + x.cantidad)
+    return [...m]
+  }, [movsAMito])
   const mitoPorLocal = useMemo(() => {
     const m = new Map<string, number>()
     for (const x of movsMito) m.set(x.hacia, (m.get(x.hacia) ?? 0) + x.cantidad)
     return [...m]
   }, [movsMito])
-  // si cambia lo que da MITO, la revisión anterior ya no vale
-  useEffect(() => setRevDragon(null), [movsMito, motivo, obsDragon])
+  // si cambia lo que se reparte, el resultado de la carga anterior ya no vale
+  useEffect(() => { setEstDragon(null); setPasoLote(null) }, [movimientos])
   useEffect(() => {
     if (movsMito.length && !obsDragon) setObsDragon(`REPARTO MANUAL ${nombreLote}`.trim())
   }, [movsMito.length, obsDragon, nombreLote])
   useEffect(() => {
-    if (movsMito.length && !motivos) motivosDragon().then(setMotivos).catch((e: Error) => setErrDragon(`No se pudieron leer los motivos de Dragon: ${e.message}`))
-  }, [movsMito.length, motivos])
+    if ((movsMito.length || movsAMito.length) && !motivos) motivosDragon().then(setMotivos).catch((e: Error) => setErrDragon(`No se pudieron leer los motivos de Dragon: ${e.message}`))
+  }, [movsMito.length, movsAMito.length, motivos])
+  // observación del pedido al cliente: «VIENE DE LOCALES: CFRA 7, PATIO 7 - <lote>» (hasta que la edite)
+  useEffect(() => {
+    if (obsCliEditada.current) return
+    const t = aMitoPorLocal.length ? `VIENE DE LOCALES: ${aMitoPorLocal.map(([l, u]) => `${CORTO[l] ?? l} ${u}`).join(', ')}${nombreLote.trim() ? ` - ${nombreLote.trim()}` : ''}` : ''
+    setObsCli(t.slice(0, 250))
+  }, [aMitoPorLocal, nombreLote])
+  // observación del lote (la ven los locales y la copian en el remito): a qué cliente va (hasta que la edite)
+  const obsLoteAuto = destinoMito === 'cli' && clienteSel && movsAMito.length ? `MERCADERIA URGENTE PARA CLIENTE ${clienteSel.codigo} ${clienteSel.nombre}`.toUpperCase().slice(0, 300) : ''
+  useEffect(() => {
+    if (!obsLoteEditada.current) setObs(obsLoteAuto)
+  }, [obsLoteAuto])
+  // buscador de clientes de Dragon
+  useEffect(() => {
+    const q = busqCli.trim()
+    if (q.length < 2) { setResCli([]); return }
+    let vale = true
+    setBuscandoCli(true)
+    const t = setTimeout(() => {
+      buscarClientesDragon(q)
+        .then((r) => { if (vale) setResCli(r) })
+        .catch((e: Error) => { if (vale) setErrDragon(`No se pudieron buscar clientes en Dragon: ${e.message}`) })
+        .finally(() => { if (vale) setBuscandoCli(false) })
+    }, 300)
+    return () => { vale = false; clearTimeout(t) }
+  }, [busqCli])
   const obsPedido = obsDragon.replace(/\s+/g, ' ').trim().slice(0, 250)
   const negativos = useMemo(
     () => modelo.current.filter((f) => f.cur.reduce((a, b) => a + b, 0) > f.base.reduce((a, b) => a + b, 0)).length,
@@ -364,25 +410,44 @@ export default function RepartoTransferencias() {
     return () => document.removeEventListener('fullscreenchange', salir)
   }, [])
 
-  /* ---------- MITO -> Dragon ---------- */
-  async function revisarDragon() {
+  /* ---------- cargar todo: lote + pedidos de venta en Dragon ---------- */
+  const obsCliLimpia = obsCli.replace(/\s+/g, ' ').trim().slice(0, 250)
+  const vaPedidoCliente = destinoMito === 'cli' && movsAMito.length > 0
+  const faltaCargar: string[] = []
+  if (!movimientos.length) faltaCargar.push('Todavía no moviste nada.')
+  if (negativos > 0) faltaCargar.push(`${negativos} SKU con Rem. negativo: corregilo antes de cargar.`)
+  if (movsLote.length && !nombreLote.trim()) faltaCargar.push('Falta el nombre del lote.')
+  if (movsMito.length && obsPedido.length < 3) faltaCargar.push('Falta la observación de los pedidos de MITO a los locales.')
+  if (movsAMito.length && !destinoMito) faltaCargar.push('Elegí si lo que los locales le dan a MITO va a MITO depósito o a un cliente.')
+  if (vaPedidoCliente && !motivoCli) faltaCargar.push('Falta el motivo del pedido al cliente.')
+  if (vaPedidoCliente && !clienteSel) faltaCargar.push('Falta elegir el cliente.')
+  if (vaPedidoCliente && obsCliLimpia.length < 3) faltaCargar.push('Falta la observación del pedido al cliente.')
+
+  async function cargarTodo() {
+    setCargandoTodo(true)
     setErrDragon(null)
     setEstDragon(null)
-    setOcupDragon(true)
+    setPasoLote(null)
+    setResultado(null)
     try {
-      setRevDragon(await cargaDragon('revisar', motivo, obsPedido, movsMito))
-    } catch (e) {
-      setErrDragon((e as Error).message)
-    } finally {
-      setOcupDragon(false)
-    }
-  }
-  async function confirmarDragon() {
-    setErrDragon(null)
-    setOcupDragon(true)
-    try {
-      let c: CargaDragon | null = await cargaDragon('cargar', motivo, obsPedido, movsMito)
-      setRevDragon(null)
+      // 1) lote en Transferencias (incluye lo que los locales le mandan a MITO). No se repite: mismo nombre en 7 días.
+      if (movsLote.length) {
+        setPasoLote({ estado: 'run', txt: 'Cargando…' })
+        try {
+          const r = await cargarEnTransferencias(nombreLote.trim(), obs.trim(), movsLote)
+          setPasoLote({ estado: 'ok', txt: r.repetido ? `Ya estaba (${r.renglones} renglones): no se repite` : `✓ ${r.renglones} renglones · ${r.unidades} unid.` })
+        } catch (e) {
+          setPasoLote({ estado: 'error', txt: `✕ ${(e as Error).message}` })
+          return
+        }
+      }
+      // 2 y 3) pedidos de venta en DRAGONFISH_MITO (los que ya están con esa observación se saltean)
+      const cli = vaPedidoCliente && clienteSel ? { codigo: clienteSel.codigo, motivo: motivoCli, obs: obsCliLimpia } : null
+      if (!movsMito.length && !cli) return
+      let c: CargaDragon | null = await cargaDragon('revisar', motivo, obsPedido, movimientos, cli)
+      setEstDragon(c)
+      if (!c.locales.some((l) => l.estado === 'pendiente')) return
+      c = await cargaDragon('cargar', motivo, obsPedido, movimientos, cli, c.confirmacion ?? c.obs)
       setEstDragon(c)
       // carga por detrás en el Puente: se pregunta el avance
       for (let i = 0; c?.en_curso && i < 150; i++) {
@@ -393,25 +458,7 @@ export default function RepartoTransferencias() {
     } catch (e) {
       setErrDragon((e as Error).message)
     } finally {
-      setOcupDragon(false)
-    }
-  }
-
-  /* ---------- cargar ---------- */
-  async function cargar() {
-    setCargando(true)
-    setResultado(null)
-    try {
-      const r = await cargarEnTransferencias(nombreLote.trim(), obs.trim(), movsLote)
-      setResultado(
-        r.repetido
-          ? `Ya había un lote «${nombreLote.trim()}» de los últimos 7 días: no se cargó de nuevo (${r.renglones} renglones, ${r.unidades} unidades). Cambiale el nombre si es otro.`
-          : `✓ Lote «${nombreLote.trim()}» cargado en Transferencias: ${r.renglones} renglones, ${r.unidades} unidades. A los locales origen les suena la campana.`,
-      )
-    } catch (e) {
-      setResultado(`✕ ${(e as Error).message}`)
-    } finally {
-      setCargando(false)
+      setCargandoTodo(false)
     }
   }
 
@@ -688,135 +735,258 @@ export default function RepartoTransferencias() {
 
           {/* ===================== PASO 3 ===================== */}
           <div className="mt-4 grid gap-4 pb-8 xl:grid-cols-[1.2fr_.8fr]">
-            <section className="rounded-2xl border border-line bg-surface p-4">
-              <h2 className="text-[15px] font-bold text-ink">Movimientos que salen del reparto</h2>
-              <p className="text-xs text-sub">Lo que bajó en un local va a donde subió. Lo que sale de MITO va a Dragon como pedido de venta; el resto es el lote de Transferencias.</p>
-              <div className="my-3 flex flex-wrap gap-2">
-                {[
-                  [movimientos.length, 'renglones'],
-                  [movimientos.reduce((a, m) => a + m.cantidad, 0), 'unidades'],
-                  [new Set(movsLote.map((m) => m.desde)).size, 'locales origen'],
-                  [movsMito.reduce((a, m) => a + m.cantidad, 0), 'unid. de MITO (pedido)'],
-                ].map(([v, t]) => (
-                  <div key={t as string} className="min-w-[110px] rounded-xl border border-line px-3 py-2">
-                    <b className="block font-display text-xl text-ink">{v}</b>
-                    <span className="text-[11.5px] text-sub">{t}</span>
-                  </div>
-                ))}
-              </div>
-              {negativos > 0 && <p className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-200">⚠ {negativos} SKU con Rem. negativo (repartiste más de lo que hay). No se puede cargar hasta corregirlo.</p>}
-              <div className="max-h-72 overflow-y-auto">
-                <table className="w-full text-xs">
-                  <thead className="text-left text-[10.5px] uppercase tracking-wider text-sub/70">
-                    <tr><th className="py-1">Artículo</th><th>Color</th><th>Talle</th><th>Origen → destino</th><th className="text-right">Unid.</th></tr>
-                  </thead>
-                  <tbody>
-                    {movimientos.slice(0, 400).map((m, i) => (
-                      <tr key={i} className="border-t border-line text-ink">
-                        <td className="py-1">{m.articulo}</td><td>{m.color}</td><td>{m.talle}</td>
-                        <td>
-                          <b>{CORTO[m.desde] ?? m.desde}</b> <span className="text-sub">→</span> <b>{CORTO[m.hacia] ?? m.hacia}</b>
-                          {esDeMito(m) && <span className="ml-1.5 rounded bg-sky-500/15 px-1 text-[10px] font-semibold text-sky-300">pedido de venta</span>}
-                        </td>
-                        <td className="text-right">{m.cantidad}</td>
-                      </tr>
-                    ))}
-                    {!movimientos.length && <tr><td colSpan={5} className="py-2 text-sub">Todavía no moviste nada. Bajá el número en un local y subilo en otro, o usá la Sugerencia.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-            <section className="rounded-2xl border border-line bg-surface p-4">
+            <div className="space-y-4">
+              <section className="rounded-2xl border border-line bg-surface p-4">
+                <h2 className="text-[15px] font-bold text-ink">Movimientos que salen del reparto</h2>
+                <p className="text-xs text-sub">Lo que bajó en un local va a donde subió. Lo que sale de MITO va a Dragon como pedido de venta al local. Lo que un local le da a MITO va en el lote y, si es para un cliente, también como pedido de venta de MITO a ese cliente.</p>
+                <div className="my-3 flex flex-wrap gap-2">
+                  {[
+                    [movimientos.length, 'renglones'],
+                    [movimientos.reduce((a, m) => a + m.cantidad, 0), 'unidades'],
+                    [movsMito.reduce((a, m) => a + m.cantidad, 0), 'unid. MITO → locales'],
+                    [movsAMito.reduce((a, m) => a + m.cantidad, 0), 'unid. locales → MITO'],
+                  ].map(([v, t]) => (
+                    <div key={t as string} className="min-w-[110px] rounded-xl border border-line px-3 py-2">
+                      <b className="block font-display text-xl text-ink">{v}</b>
+                      <span className="text-[11.5px] text-sub">{t}</span>
+                    </div>
+                  ))}
+                </div>
+                {negativos > 0 && <p className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-200">⚠ {negativos} SKU con Rem. negativo (repartiste más de lo que hay). No se puede cargar hasta corregirlo.</p>}
+                <div className="max-h-72 overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead className="text-left text-[10.5px] uppercase tracking-wider text-sub/70">
+                      <tr><th className="py-1">Artículo</th><th>Color</th><th>Talle</th><th>Origen → destino</th><th className="text-right">Unid.</th></tr>
+                    </thead>
+                    <tbody>
+                      {movimientos.slice(0, 400).map((m, i) => (
+                        <tr key={i} className="border-t border-line text-ink">
+                          <td className="py-1">{m.articulo}</td><td>{m.color}</td><td>{m.talle}</td>
+                          <td>
+                            <b>{CORTO[m.desde] ?? m.desde}</b> <span className="text-sub">→</span> <b>{CORTO[m.hacia] ?? m.hacia}</b>
+                            {esDeMito(m) && <span className="ml-1.5 rounded bg-sky-500/15 px-1 text-[10px] font-semibold text-sky-300">pedido de venta</span>}
+                            {esAMito(m) && (
+                              <span className="ml-1.5 rounded bg-violet-500/15 px-1 text-[10px] font-semibold text-violet-300">
+                                {destinoMito === 'depo' ? 'lote · a MITO depósito' : destinoMito === 'cli' ? `lote · para ${clienteSel?.codigo ?? 'cliente'}` : 'lote · elegí destino'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="text-right">{m.cantidad}</td>
+                        </tr>
+                      ))}
+                      {!movimientos.length && <tr><td colSpan={5} className="py-2 text-sub">Todavía no moviste nada. Bajá el número en un local y subilo en otro, o usá la Sugerencia.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* lo que los locales le dan a MITO */}
+              <section className="rounded-2xl border border-violet-400/40 bg-surface p-4">
+                <h2 className="text-[15px] font-bold text-ink">Lo que los locales le dan a MITO</h2>
+                <p className="text-xs text-sub">Los locales lo despachan a MITO en el lote. Decí para qué es: si es para un cliente, se carga además un pedido de venta de MITO a ese cliente.</p>
+                {!movsAMito.length ? (
+                  <p className="mt-2 rounded-lg border border-line bg-surface2 p-2 text-xs text-sub">Ningún local le da nada a MITO en este reparto. Para eso, bajá unidades en un local y subilas en la columna MITO.</p>
+                ) : (
+                  <>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {aMitoPorLocal.map(([l, u]) => (
+                        <span key={l} className="rounded-lg border border-line px-2.5 py-1 text-xs text-ink">desde <b>{CORTO[l] ?? l}</b> <span className="text-sub">{u} unid.</span></span>
+                      ))}
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {([
+                        ['depo', '🏬 A MITO depósito', 'Queda en el stock de MITO. Solo va en el lote, sin ningún pedido de venta en Dragon.'],
+                        ['cli', '🧾 A un cliente', 'MITO lo recibe y se lo vende a un cliente: se carga un pedido de venta en MITO.'],
+                      ] as const).map(([v, t, d]) => (
+                        <label key={v} className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 ${destinoMito === v ? 'border-violet-400/70 bg-violet-500/10' : 'border-line'}`}>
+                          <input type="radio" name="destino-mito" checked={destinoMito === v} onChange={() => setDestinoMito(v)} className="mt-1 accent-violet-400" />
+                          <span><b className="block text-sm text-ink">{t}</b><span className="text-xs text-sub">{d}</span></span>
+                        </label>
+                      ))}
+                    </div>
+                    {destinoMito === 'cli' && (
+                      <div className="mt-3 space-y-3">
+                        <div className="flex flex-wrap items-end gap-3">
+                          <label className="text-[11px] font-medium uppercase tracking-wider text-sub/80">
+                            Motivo <span className="normal-case tracking-normal">(de Dragon)</span>
+                            <select value={motivoCli} onChange={(e) => setMotivoCli(e.target.value)} className="mt-1 block h-9 rounded-lg border border-line bg-surface2 px-2 text-sm normal-case tracking-normal text-ink">
+                              <option value="">— elegir —</option>
+                              {(motivos ?? []).map((m) => <option key={m.cod} value={m.cod}>{m.cod}</option>)}
+                            </select>
+                          </label>
+                          {!clienteSel && (
+                            <div className="relative min-w-[260px] flex-1">
+                              <span className="text-[11px] font-medium uppercase tracking-wider text-sub/80">Cliente <span className="normal-case tracking-normal">(uno solo)</span></span>
+                              <input
+                                value={busqCli}
+                                onChange={(e) => { setBusqCli(e.target.value); setListaCliAbierta(true) }}
+                                onFocus={() => setListaCliAbierta(true)}
+                                onBlur={() => setTimeout(() => setListaCliAbierta(false), 150)}
+                                placeholder="Buscar cliente de Dragon por código o nombre…"
+                                className="mt-1 block h-9 w-full rounded-lg border border-line bg-surface2 px-2.5 text-sm text-ink"
+                              />
+                              {listaCliAbierta && busqCli.trim().length >= 2 && (
+                                <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-[#14141c] shadow-2xl">
+                                  {buscandoCli && !resCli.length && <p className="px-3 py-2 text-xs text-sub">Buscando…</p>}
+                                  {!buscandoCli && !resCli.length && <p className="px-3 py-2 text-xs text-sub">Sin resultados</p>}
+                                  {resCli.map((c) => (
+                                    <button
+                                      key={c.codigo}
+                                      type="button"
+                                      onMouseDown={(e) => { e.preventDefault(); setClienteSel(c); setBusqCli(''); setListaCliAbierta(false) }}
+                                      className="block w-full border-t border-line px-3 py-2 text-left text-sm text-ink first:border-t-0 hover:bg-violet-500/15"
+                                    >
+                                      <b className="mr-1.5 text-violet-300">{c.codigo}</b>{c.nombre}
+                                      <span className="ml-2 text-xs text-sub">{c.lista || 'sin lista'}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {clienteSel && (
+                          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-violet-400/45 bg-violet-500/10 px-3 py-2 text-[13px]">
+                            <b className="text-ink">{clienteSel.codigo} · {clienteSel.nombre}</b>
+                            <span className="text-sub">Lista <b className="text-ink">{clienteSel.lista || '— (usa la de su último pedido, si no LISTA2)'}</b></span>
+                            {clienteSel.cuit && <span className="text-sub">CUIT <b className="text-ink">{clienteSel.cuit}</b></span>}
+                            {clienteSel.cond && <span className="text-sub">Condición <b className="text-ink">{clienteSel.cond}</b></span>}
+                            <button type="button" onClick={() => setClienteSel(null)} className={btn + ' ml-auto h-7'}>Cambiar</button>
+                            <span className="w-full text-xs text-sub">Datos del cliente en Dragon: el pedido toma su lista de precios.</span>
+                          </div>
+                        )}
+                        <label className="block text-[11px] font-medium uppercase tracking-wider text-sub/80">
+                          Observación del pedido de venta <span className="normal-case tracking-normal">(la ve Dragon · no se carga dos veces la misma)</span>
+                          <input value={obsCli} maxLength={250} onChange={(e) => { obsCliEditada.current = true; setObsCli(e.target.value) }} className="mt-1 block h-9 w-full rounded-lg border border-line bg-surface2 px-2.5 text-sm normal-case tracking-normal text-ink" />
+                        </label>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+
+              {/* lo que MITO le da a los locales */}
+              <section className="rounded-2xl border border-sky-500/30 bg-surface p-4">
+                <h2 className="text-[15px] font-bold text-ink">Pedidos de venta de MITO a los locales</h2>
+                <p className="text-xs text-sub">
+                  Lo que MITO le da a cada local se carga en Dragon como un pedido de venta por local, como la Repo diaria (cliente = el del local, lista = la de su último pedido VTD, el precio lo pone Dragon).
+                </p>
+                {!movsMito.length ? (
+                  <p className="mt-2 rounded-lg border border-line bg-surface2 p-2 text-xs text-sub">Todavía no hay nada que salga de MITO. Subí unidades en un local tomándolas de MITO y acá se arma un pedido de venta por local.</p>
+                ) : (
+                  <>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {mitoPorLocal.map(([l, u]) => (
+                        <span key={l} className="rounded-lg border border-line px-2.5 py-1 text-xs text-ink"><b>{l}</b> <span className="text-sub">{u} unid.</span></span>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-end gap-3">
+                      <label className="text-[11px] font-medium uppercase tracking-wider text-sub/80">
+                        Motivo
+                        <select value={motivo} onChange={(e) => setMotivo(e.target.value)} className="mt-1 block h-9 rounded-lg border border-line bg-surface2 px-2 text-sm normal-case tracking-normal text-ink">
+                          {(motivos ?? [{ cod: 'VTD', pedidos: 0 }]).map((m) => <option key={m.cod} value={m.cod}>{m.cod}</option>)}
+                        </select>
+                      </label>
+                      <label className="min-w-[260px] flex-1 text-[11px] font-medium uppercase tracking-wider text-sub/80">
+                        Observación del pedido <span className="normal-case tracking-normal">(la ve Dragon · no se carga dos veces la misma)</span>
+                        <input value={obsDragon} maxLength={250} onChange={(e) => setObsDragon(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-line bg-surface2 px-2.5 text-sm normal-case tracking-normal text-ink" />
+                      </label>
+                    </div>
+                  </>
+                )}
+              </section>
+            </div>
+
+            <section className="h-fit rounded-2xl border border-lime-400/40 bg-surface p-4">
               <h2 className="text-[15px] font-bold text-ink">Cargar</h2>
               <label className="mt-2 block text-[11px] font-medium uppercase tracking-wider text-sub/80">
                 Nombre del lote
                 <input value={nombreLote} onChange={(e) => setNombreLote(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-line bg-surface2 px-2.5 text-sm normal-case tracking-normal text-ink" />
               </label>
               <label className="mt-3 block text-[11px] font-medium uppercase tracking-wider text-sub/80">
-                Observación <span className="normal-case tracking-normal">(opcional · la ven los locales en el lote)</span>
-                <textarea value={obs} maxLength={300} rows={3} onChange={(e) => setObs(e.target.value)} placeholder="Ej.: buzos W26 para reforzar locales del centro antes del finde" className="mt-1 block w-full rounded-lg border border-line bg-surface2 px-2.5 py-2 text-sm normal-case tracking-normal text-ink" />
+                Observación del lote <span className="normal-case tracking-normal">(opcional · la ven los locales y la copian en el remito)</span>
+                <textarea
+                  value={obs}
+                  maxLength={300}
+                  rows={3}
+                  onChange={(e) => { obsLoteEditada.current = true; setObs(e.target.value) }}
+                  placeholder="Ej.: buzos W26 para reforzar locales del centro antes del finde"
+                  className={`mt-1 block w-full rounded-lg border bg-surface2 px-2.5 py-2 text-sm normal-case tracking-normal text-ink ${obsLoteAuto && obs === obsLoteAuto ? 'border-violet-400/60' : 'border-line'}`}
+                />
               </label>
-              <p className="text-right text-[11px] text-sub">{obs.length}/300</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" disabled={!movsLote.length || negativos > 0 || cargando || !nombreLote.trim()} onClick={() => void cargar()} className="btn-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-lime-400/50 bg-lime-400/15 px-3 text-sm font-semibold text-lime-200 disabled:opacity-40">
-                  {cargando ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Send size={14} aria-hidden />} Cargar en Transferencias
+              <p className="flex justify-between text-[11px] text-sub">
+                <span>{obsLoteEditada.current ? 'La editaste a mano: ya no se completa sola.' : 'Si es para un cliente, se completa sola.'}</span>
+                <span>{obs.length}/300</span>
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={faltaCargar.length > 0 || cargandoTodo}
+                  onClick={() => void cargarTodo()}
+                  className="btn-press inline-flex h-11 items-center gap-2 rounded-lg border border-lime-400/60 bg-lime-400/20 px-4 text-[15px] font-semibold text-lime-100 disabled:opacity-40"
+                >
+                  {cargandoTodo ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />} Cargar todo
                 </button>
-                <button type="button" disabled={!movimientos.length} onClick={() => void bajarExcelRemitos(movimientos, locales)} className={btn + ' h-9'}>
+                <button type="button" disabled={!movimientos.length} onClick={() => void bajarExcelRemitos(movimientos, locales)} className={btn + ' h-11'}>
                   <Download size={13} aria-hidden /> Excel de remitos
                 </button>
               </div>
-              {resultado && <p className={`mt-3 rounded-lg border p-2 text-sm ${resultado.startsWith('✓') ? 'border-lime-400/40 bg-lime-400/10 text-lime-200' : 'border-amber-400/40 bg-amber-400/10 text-amber-200'}`}>{resultado}</p>}
-              <ol className="ml-4 mt-3 list-decimal space-y-1 text-xs text-sub">
-                <li>Crea el lote en Transferencias (origen = el que bajó, destino = el que subió).</li>
-                <li>A los locales origen les suena la campana hasta que marquen el primer renglón.</li>
-                <li>Si sale o llega a DEPO, avisa a Depósito Indo.</li>
-                <li>No se repite: el mismo nombre en 7 días no crea otro lote.</li>
-                {movsMito.length > 0 && <li>Lo que sale de MITO no va en el lote: se carga abajo como pedido de venta en Dragon.</li>}
-              </ol>
-            </section>
+              {movimientos.length > 0 && faltaCargar.map((f) => <p key={f} className="mt-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-xs text-amber-200">{f}</p>)}
+              {resultado && <p className="mt-3 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-sm text-amber-200">{resultado}</p>}
 
-            <section className="rounded-2xl border border-sky-500/30 bg-surface p-4 xl:col-span-2">
-                <h2 className="text-[15px] font-bold text-ink">Pedidos de venta de MITO en Dragon</h2>
-                <p className="text-xs text-sub">
-                  Lo que MITO le da a cada local se carga en Dragon como un pedido de venta por local, como la Repo diaria (cliente = el del local, lista = la de su último pedido VTD, el precio lo pone Dragon).
-                </p>
-                {!movsMito.length && (
-                  <p className="mt-2 rounded-lg border border-line bg-surface2 p-2 text-xs text-sub">Todavía no hay nada que salga de MITO. Subí unidades en un local tomándolas de MITO y acá se arma un pedido de venta por local.</p>
-                )}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {mitoPorLocal.map(([l, u]) => (
-                    <span key={l} className="rounded-lg border border-line px-2.5 py-1 text-xs text-ink"><b>{l}</b> <span className="text-sub">{u} unid.</span></span>
-                  ))}
-                </div>
-                <div className="mt-3 flex flex-wrap items-end gap-3">
-                  <label className="text-[11px] font-medium uppercase tracking-wider text-sub/80">
-                    Motivo
-                    <select value={motivo} onChange={(e) => setMotivo(e.target.value)} className="mt-1 block h-9 rounded-lg border border-line bg-surface2 px-2 text-sm normal-case tracking-normal text-ink">
-                      {(motivos ?? [{ cod: 'VTD', pedidos: 0 }]).map((m) => <option key={m.cod} value={m.cod}>{m.cod}</option>)}
-                    </select>
-                  </label>
-                  <label className="min-w-[260px] flex-1 text-[11px] font-medium uppercase tracking-wider text-sub/80">
-                    Observación del pedido <span className="normal-case tracking-normal">(la ve Dragon · no se carga dos veces la misma)</span>
-                    <input value={obsDragon} maxLength={250} onChange={(e) => setObsDragon(e.target.value)} className="mt-1 block h-9 w-full rounded-lg border border-line bg-surface2 px-2.5 text-sm normal-case tracking-normal text-ink" />
-                  </label>
-                  <button type="button" disabled={!movsMito.length || negativos > 0 || ocupDragon || obsPedido.length < 3 || !!estDragon?.en_curso} onClick={() => void revisarDragon()} className="btn-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-400/15 px-3 text-sm font-semibold text-sky-200 disabled:opacity-40">
-                    {ocupDragon && !revDragon ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Send size={14} aria-hidden />} Cargar pedidos en Dragon
-                  </button>
-                </div>
-                {errDragon && <p className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-200">✕ {errDragon}</p>}
-                {(revDragon || estDragon) && (
-                  <div className="mt-3 rounded-xl border border-line p-3">
-                    <p className="text-sm text-ink">
-                      {revDragon ? 'Revisá antes de cargar' : estDragon?.en_curso ? 'Cargando en Dragon…' : 'Carga terminada'} · motivo <b>{(revDragon ?? estDragon)!.motivo}</b> · «{(revDragon ?? estDragon)!.obs}»
-                      {(revDragon ?? estDragon)!.en_seco && <span className="ml-2 rounded bg-amber-500/20 px-1.5 text-xs text-amber-200">EN SECO: no llama a Dragon</span>}
-                    </p>
-                    <table className="mt-2 w-full text-xs">
-                      <thead className="text-left text-[10.5px] uppercase tracking-wider text-sub/70">
-                        <tr><th className="py-1">Local</th><th>Cliente</th><th>Lista</th><th className="text-right">Renglones</th><th className="text-right">Unid.</th><th className="pl-3">Estado</th></tr>
-                      </thead>
-                      <tbody>
-                        {(revDragon ?? estDragon)!.locales.map((l) => (
-                          <tr key={l.cliente} className="border-t border-line text-ink">
-                            <td className="py-1 font-semibold">{l.local}</td><td>{l.cliente}</td><td>{l.lista}</td>
-                            <td className="text-right">{l.renglones}</td><td className="text-right">{l.unidades}</td>
-                            <td className={`pl-3 ${l.estado === 'error' ? 'text-red-300' : l.estado === 'cargado' || l.estado === 'en_seco' ? 'text-lime-300' : l.estado === 'ya_estaba' ? 'text-amber-200' : 'text-sub'}`}>
-                              {{ pendiente: 'Se carga', ya_estaba: `Ya estaba (N° ${l.numero}): no se repite`, cargando: 'Cargando…', cargado: `✓ Pedido N° ${l.numero}`, en_seco: '✓ Armado (en seco)', error: `✕ ${l.error}` }[l.estado]}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {revDragon && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" disabled={ocupDragon || !revDragon.locales.some((l) => l.estado === 'pendiente')} onClick={() => void confirmarDragon()} className="btn-press inline-flex h-9 items-center gap-1.5 rounded-lg border border-lime-400/50 bg-lime-400/15 px-3 text-sm font-semibold text-lime-200 disabled:opacity-40">
-                          {ocupDragon ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Send size={14} aria-hidden />}
-                          Confirmar: cargar {revDragon.locales.filter((l) => l.estado === 'pendiente').length} pedidos
-                        </button>
-                        <button type="button" onClick={() => setRevDragon(null)} className={btn + ' h-9'}>Cancelar</button>
-                      </div>
-                    )}
-                  </div>
-                )}
+              {/* qué hace y cómo va */}
+              <ul className="mt-3 space-y-1.5">
+                {(() => {
+                  const dl = estDragon?.locales ?? []
+                  const loc = dl.filter((l) => l.tipo !== 'cliente')
+                  const cl = dl.find((l) => l.tipo === 'cliente')
+                  const txtEstado = (l: (typeof dl)[number]) =>
+                    ({ pendiente: 'Se carga', ya_estaba: `Ya estaba (N° ${l.numero})`, cargando: 'Cargando…', cargado: `✓ N° ${l.numero}`, en_seco: '✓ Armado (en seco)', error: `✕ ${l.error}` })[l.estado]
+                  const filas: { t: string; d: string; va: boolean; res: string; est: string }[] = [
+                    {
+                      t: 'Lote en Transferencias',
+                      d: movsLote.length ? `${movsLote.length} renglones · ${movsLote.reduce((a, m) => a + m.cantidad, 0)} unid.${movsAMito.length ? ' (incluye locales → MITO)' : ''}` : 'No hay nada entre locales',
+                      va: movsLote.length > 0,
+                      res: pasoLote?.txt ?? (movsLote.length ? 'Se carga' : '—'),
+                      est: pasoLote?.estado ?? '',
+                    },
+                    {
+                      t: 'Pedidos de venta MITO → locales',
+                      d: movsMito.length ? `${mitoPorLocal.length} pedido${mitoPorLocal.length === 1 ? '' : 's'} · ${movsMito.reduce((a, m) => a + m.cantidad, 0)} unid.` : 'No sale nada de MITO',
+                      va: movsMito.length > 0,
+                      res: loc.length ? loc.map((l) => `${l.local}: ${txtEstado(l)}`).join(' · ') : movsMito.length ? 'Se carga' : '—',
+                      est: loc.some((l) => l.estado === 'error') ? 'error' : loc.some((l) => l.estado === 'cargando' || l.estado === 'pendiente') && estDragon?.en_curso ? 'run' : loc.length && loc.every((l) => ['cargado', 'en_seco', 'ya_estaba'].includes(l.estado)) ? 'ok' : '',
+                    },
+                    {
+                      t: 'Pedido de venta MITO → cliente',
+                      d: vaPedidoCliente
+                        ? `${clienteSel ? `${clienteSel.codigo} ${clienteSel.nombre}` : 'cliente sin elegir'} · ${movsAMito.reduce((a, m) => a + m.cantidad, 0)} unid.`
+                        : destinoMito === 'depo' && movsAMito.length ? 'No se genera ningún pedido de venta: queda en MITO depósito' : 'Ningún local le da nada a un cliente',
+                      va: vaPedidoCliente,
+                      res: cl ? `${txtEstado(cl)}${cl.lista ? ` · ${cl.lista}` : ''}` : vaPedidoCliente ? 'Se carga' : '—',
+                      est: !cl ? '' : cl.estado === 'error' ? 'error' : cl.estado === 'cargando' || (cl.estado === 'pendiente' && estDragon?.en_curso) ? 'run' : ['cargado', 'en_seco', 'ya_estaba'].includes(cl.estado) ? 'ok' : '',
+                    },
+                  ]
+                  return filas.map((f, i) => (
+                    <li key={f.t} className={`flex items-start gap-2.5 rounded-lg border border-line px-2.5 py-2 text-[13px] ${f.va ? '' : 'opacity-50'}`}>
+                      <span className={`grid h-5 w-5 flex-none place-items-center rounded-full text-[11px] font-bold ${f.est === 'ok' ? 'bg-lime-400/20 text-lime-300' : f.est === 'error' ? 'bg-red-500/20 text-red-300' : f.est === 'run' ? 'bg-sky-400/20 text-sky-300' : 'bg-surface2 text-sub'}`}>
+                        {f.est === 'ok' ? <Check size={12} aria-hidden /> : f.est === 'error' ? <X size={12} aria-hidden /> : f.est === 'run' ? <Loader2 size={12} className="animate-spin" aria-hidden /> : i + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <b className="block text-ink">{f.t}</b>
+                        <span className="text-xs text-sub">{f.d}</span>
+                        {f.va && <span className={`block text-xs ${f.est === 'ok' ? 'text-lime-300' : f.est === 'error' ? 'text-red-300' : 'text-sub'}`}>{f.res}</span>}
+                      </span>
+                    </li>
+                  ))
+                })()}
+              </ul>
+              {estDragon?.en_seco && <p className="mt-2 rounded bg-amber-500/20 px-2 py-1 text-xs text-amber-200">EN SECO: no llama a Dragon</p>}
+              {errDragon && <p className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-200">✕ {errDragon}</p>}
+              <ol className="ml-4 mt-3 list-decimal space-y-1 text-xs text-sub">
+                <li>El lote: origen = el que bajó, destino = el que subió (los locales le mandan a MITO). A los locales origen les suena la campana; si sale o llega a DEPO, avisa a Depósito Indo.</li>
+                <li>No se repite nada: el mismo nombre de lote en 7 días no crea otro, y en Dragon no se carga dos veces un pedido con la misma observación. Si algo falla, tocá de nuevo «Cargar todo» y sigue con lo que faltó.</li>
+              </ol>
             </section>
           </div>
         </>

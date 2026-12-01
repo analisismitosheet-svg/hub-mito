@@ -6,7 +6,7 @@
  *     -> { estado: 'calculando', desde }        (el Puente está leyendo el DWH, ~1-2 min)
  *     -> { estado: 'listo', locales, filas, arts, ... }
  *     -> { estado: 'demasiados', articulos, max }
- *   POST /api/sql/reparto  { dragon: true, modo: 'motivos'|'revisar'|'cargar'|'estado', motivo, obs, pedidos, confirmo? }
+ *   POST /api/sql/reparto  { dragon: true, modo: 'motivos'|'revisar'|'cargar'|'estado'|'clientes', motivo, obs, pedidos, cliente?, q?, confirmo? }
  *     -> lo que da MITO se carga como pedido de venta por local en Dragon (puente-sql/reparto-dragon.js)
  *
  * SOLO LECTURA: el Puente (puente-sql/reparto.js + sql/reparto-*.sql) lee stock y venta de cada
@@ -82,8 +82,8 @@ export default async function handler(req: Req, res: Res) {
       // Lo que da MITO -> pedidos de venta en Dragon (puente-sql/reparto-dragon.js valida todo)
       if (JSON.stringify(b).length > 1_000_000) return res.status(400).json({ error: 'Pedido demasiado grande' })
       const modo = String(b.modo ?? '')
-      if (!['motivos', 'revisar', 'cargar', 'estado'].includes(modo)) return res.status(400).json({ error: 'Modo inválido' })
-      cuerpo = { accion: 'reparto_dragon', modo, motivo: b.motivo, obs: b.obs, pedidos: b.pedidos, confirmo: b.confirmo }
+      if (!['motivos', 'revisar', 'cargar', 'estado', 'clientes'].includes(modo)) return res.status(400).json({ error: 'Modo inválido' })
+      cuerpo = { accion: 'reparto_dragon', modo, motivo: b.motivo, obs: b.obs, pedidos: b.pedidos, cliente: b.cliente, q: b.q, confirmo: b.confirmo }
     } else {
       if (JSON.stringify(b).length > 20_000) return res.status(400).json({ error: 'Filtros demasiado grandes' })
       cuerpo = { accion: 'reparto_stock', filtros: b.filtros ?? {}, desde: String(b.desde ?? ''), hasta: String(b.hasta ?? ''), forzar: !!b.forzar }

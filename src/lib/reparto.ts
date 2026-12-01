@@ -647,9 +647,15 @@ export async function cargarStock(
 
 /** Lo que sale de MITO (MAYORD) no va al lote: va a Dragon como pedido de venta por local. */
 export const esDeMito = (m: Movimiento) => m.desde === 'MAYORD'
+/** Lo que un local le da a MITO: va en el lote (el local lo despacha a MITO) y, si es para un cliente, también como pedido de venta de MITO a ese cliente. */
+export const esAMito = (m: Movimiento) => m.hacia === 'MAYORD' && m.desde !== 'MAYORD'
 
 export interface MotivoDragon { cod: string; pedidos: number }
 export interface LocalCargaDragon {
+  /** 'local' = MITO -> local del reparto; 'cliente' = lo que los locales le dan a MITO, vendido a un cliente */
+  tipo?: 'local' | 'cliente'
+  motivo?: string
+  obs?: string
   cliente: string
   local: string
   renglones: number
@@ -659,7 +665,7 @@ export interface LocalCargaDragon {
   estado: 'pendiente' | 'ya_estaba' | 'cargando' | 'cargado' | 'en_seco' | 'error'
   error: string | null
 }
-export interface CargaDragon { motivo: string; obs: string; en_curso: boolean; en_seco: boolean; locales: LocalCargaDragon[] }
+export interface CargaDragon { motivo: string; obs: string; confirmacion?: string; en_curso: boolean; en_seco: boolean; locales: LocalCargaDragon[] }
 
 async function postDragon<T>(cuerpo: Record<string, unknown>): Promise<T> {
   const res = await fetch('/api/sql/reparto', {
@@ -684,8 +690,41 @@ export function pedidosDeMito(movs: Movimiento[]) {
   return [...por].map(([local, items]) => ({ local, items }))
 }
 
-export function cargaDragon(modo: 'revisar' | 'cargar', motivo: string, obs: string, movs: Movimiento[]) {
-  return postDragon<{ carga: CargaDragon }>({ modo, motivo, obs, pedidos: pedidosDeMito(movs), confirmo: modo === 'cargar' ? obs : undefined }).then((r) => r.carga)
+/** Cliente de Dragon (DRAGONFISH_MITO.ZooLogic.CLI, activos). lista = CLLISPREC (puede venir vacía). */
+export interface ClienteDragon { codigo: string; nombre: string; lista: string; cuit: string; cond: string }
+export const buscarClientesDragon = (q: string) => postDragon<{ clientes: ClienteDragon[] }>({ modo: 'clientes', q }).then((r) => r.clientes)
+
+/** Lo que los locales le dan a MITO, sumado por artículo/color/talle (un solo pedido al cliente). */
+export function itemsAMito(movs: Movimiento[]) {
+  const por = new Map<string, { art: string; color: string; talle: string; cantidad: number }>()
+  for (const m of movs.filter(esAMito)) {
+    const k = `${m.articulo}|${m.color}|${m.talle}`
+    const x = por.get(k)
+    if (x) x.cantidad += m.cantidad
+    else por.set(k, { art: m.articulo, color: m.color, talle: m.talle, cantidad: m.cantidad })
+  }
+  return [...por.values()]
+}
+
+export interface PedidoCliente { codigo: string; motivo: string; obs: string }
+
+/**
+ * Pedidos de venta de MITO en Dragon: uno por local (lo que MITO le da) y, si `cliente`, uno a ese
+ * cliente con lo que los locales le dan a MITO. Para cargar hay que repetir `confirmo` = la
+ * `confirmacion` que devolvió la revisión.
+ */
+export function cargaDragon(
+  modo: 'revisar' | 'cargar', motivo: string, obs: string, movs: Movimiento[], cliente: PedidoCliente | null = null, confirmo?: string,
+) {
+  const pedidos = pedidosDeMito(movs)
+  return postDragon<{ carga: CargaDragon }>({
+    modo,
+    motivo: pedidos.length ? motivo : undefined,
+    obs: pedidos.length ? obs : undefined,
+    pedidos,
+    cliente: cliente ? { ...cliente, items: itemsAMito(movs) } : undefined,
+    confirmo: modo === 'cargar' ? confirmo : undefined,
+  }).then((r) => r.carga)
 }
 export const estadoCargaDragon = () => postDragon<{ carga: CargaDragon | null }>({ modo: 'estado' }).then((r) => r.carga)
 

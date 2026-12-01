@@ -38,7 +38,7 @@ http
       else {
         const b = JSON.parse((await leer(req)) || '{}')
         cuerpo = b.dragon
-          ? { accion: 'reparto_dragon', modo: b.modo, motivo: b.motivo, obs: b.obs, pedidos: b.pedidos, confirmo: b.confirmo }
+          ? { accion: 'reparto_dragon', modo: b.modo, motivo: b.motivo, obs: b.obs, pedidos: b.pedidos, cliente: b.cliente, q: b.q, confirmo: b.confirmo }
           : { accion: 'reparto_stock', filtros: b.filtros ?? {}, desde: b.desde ?? '', hasta: b.hasta ?? '', forzar: !!b.forzar }
       }
       const r = await fetch(PUENTE, {
