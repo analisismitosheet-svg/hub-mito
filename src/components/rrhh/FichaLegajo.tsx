@@ -106,7 +106,7 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
 
   // Resumen del mes
   const resumen = useMemo(() => {
-    let plan = 0, marcado = 0, trabajados = 0, ausencias = 0, tarde = 0, temprano = 0, manuales = 0, sinPareja = 0
+    let plan = 0, marcado = 0, trabajados = 0, ausencias = 0, faltas = 0, tarde = 0, temprano = 0, manuales = 0, sinPareja = 0
     for (let f = desde; f <= hasta; f = sumarDias(f, 1)) {
       const c = cargas.get(f), m = marcas.get(f)
       const p = c?.tipo === 'trabajo' ? tramosDe(c.horario) : []
@@ -119,8 +119,9 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
         manuales += (m.marcas ?? '').split(' ').filter((x) => x.endsWith('M')).length
         if (m.incompleta) sinPareja++
       } else if (p.length && f <= ultimoMarcado && !feriados.has(f)) ausencias++
+      else if (c?.tipo === 'falta') faltas++
     }
-    return { plan, marcado, trabajados, ausencias, tarde, temprano, manuales, sinPareja }
+    return { plan, marcado, trabajados, ausencias, faltas, tarde, temprano, manuales, sinPareja }
   }, [cargas, marcas, desde, hasta, ultimoMarcado, feriados])
 
   const dato = (t: string, v: string, clase = 'text-ink') => (
@@ -157,7 +158,7 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
             <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {dato('Horas planificadas', hhmm(resumen.plan * 60))}
               {dato('Horas marcadas', marcas.size ? hhmm(resumen.marcado * 60) : '—', marcas.size && resumen.marcado + 1 < resumen.plan ? 'text-red-400' : 'text-ink')}
-              {dato('Ausencias', marcas.size ? String(resumen.ausencias) : '—', resumen.ausencias ? 'text-red-400' : 'text-ink')}
+              {dato('Ausencias', marcas.size || resumen.faltas ? `${resumen.ausencias}${resumen.faltas ? ` + ${resumen.faltas} avisada${resumen.faltas > 1 ? 's' : ''}` : ''}` : '—', resumen.ausencias || resumen.faltas ? 'text-red-400' : 'text-ink')}
               {dato('Tarde / salió antes', marcas.size ? `${resumen.tarde} / ${resumen.temprano}` : '—', resumen.tarde + resumen.temprano ? 'text-amber-500' : 'text-ink')}
             </div>
             {cargando ? (
@@ -180,7 +181,7 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
                           const temprano = !!(p.length && t.length && aMin(t[t.length - 1][1]) < aMin(p[p.length - 1][1]) - TOLERANCIA)
                           const fer = feriados.get(f)
                           const ausente = !m && p.length > 0 && !!ultimoMarcado && f <= ultimoMarcado && !fer
-                          const fondo = ausente ? 'border-red-500/40 bg-red-500/10' : c?.tipo === 'vacaciones' ? 'border-line bg-teal-500/10'
+                          const fondo = ausente || c?.tipo === 'falta' ? 'border-red-500/40 bg-red-500/10' : c?.tipo === 'vacaciones' ? 'border-line bg-teal-500/10'
                             : c?.tipo === 'licencia' ? 'border-line bg-amber-500/10' : !p.length && !m ? 'border-line bg-sky-500/5' : 'border-line'
                           const manuales = new Set((m?.marcas ?? '').split(' ').filter((x) => x.endsWith('M')).map((x) => x.slice(0, -1)))
                           return (
@@ -190,7 +191,7 @@ export default function FichaLegajo({ emp, desde, hasta, titulo, puedeFoto, feri
                                 {m && <span className="text-[10px] font-semibold tabular-nums text-ink">{hhmm(m.horas * 60)}</span>}
                               </div>
                               <p className="truncate text-[10px] text-sub" title="Planificado">
-                                {c?.tipo === 'vacaciones' ? 'Vacaciones' : c?.tipo === 'licencia' ? 'Licencia' : p.length ? horarioCorto(c?.horario) : 'Franco'}
+                                {c?.tipo === 'vacaciones' ? 'Vacaciones' : c?.tipo === 'licencia' ? 'Licencia' : c?.tipo === 'falta' ? `Falta avisada (${horarioCorto(c.horario)})` : p.length ? horarioCorto(c?.horario) : 'Franco'}
                               </p>
                               {m ? (
                                 <div className="mt-0.5 space-y-px text-[11px] tabular-nums">

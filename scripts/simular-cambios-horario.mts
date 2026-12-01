@@ -11,7 +11,7 @@ import {
 } from '../src/lib/cambiosHorario'
 
 // ---------- datos inventados ----------
-type Tipo = 'trabajo' | 'franco' | 'vacaciones' | 'licencia'
+type Tipo = 'trabajo' | 'franco' | 'vacaciones' | 'licencia' | 'falta'
 const LOCAL = 'NVO CENTRO'
 const CARGA: Record<string, { horario: string | null; tipo: Tipo; local: string }> = {
   ANA: { horario: '10:00-14:00 17:00-21:00', tipo: 'trabajo', local: LOCAL },
@@ -49,7 +49,7 @@ function evaluar(c: Caso) {
     if (de == null || a == null || a <= de) { problemas.push('falta el horario de alguien que cubre'); return null }
     const t: Tramo = [de, a], suPlan = planDe(x.leg)
     if (x.leg === c.quien) { problemas.push('es la misma persona'); return null }
-    if (CARGA[x.leg].tipo === 'vacaciones' || CARGA[x.leg].tipo === 'licencia') { problemas.push(`${x.leg} está de ${CARGA[x.leg].tipo}`); return null }
+    if (['vacaciones', 'licencia', 'falta'].includes(CARGA[x.leg].tipo)) { problemas.push(`${x.leg} está de ${CARGA[x.leg].tipo}`); return null }
     if (suPlan.some((y) => solapa(t, y) > 0)) { problemas.push(`${x.leg} ya trabaja en ese horario`); return null }
     if (largo(hueco.map((h) => [Math.max(h[0], t[0]), Math.min(h[1], t[1])] as Tramo)) < a - de) { problemas.push(`${x.leg}: tramo que no corresponde al hueco`); return null }
     tramosOk.push(t)
@@ -70,7 +70,7 @@ function evaluar(c: Caso) {
   let aprobado: Record<string, string> | null = null
   if (!falta.length && trabaja) {
     aprobado = {}
-    aprobado[c.quien] = aHorario(trabaja) ?? '(borra el día)'
+    aprobado[c.quien] = aHorario(trabaja) ?? `falta (tenía ${aHorario(plan)})`
     const cob = c.evento === 'extra' ? [] : necesita ? filas.filter(Boolean) as { leg: string; t: Tramo }[] : []
     // igual que enviar(): el día del que cubre junta todas sus filas
     for (const k of cob) aprobado[k.leg] = aHorario(unir([...planDe(k.leg), ...cob.filter((y) => y.leg === k.leg).map((y) => y.t)])) ?? ''

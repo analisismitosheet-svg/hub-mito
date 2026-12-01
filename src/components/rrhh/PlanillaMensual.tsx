@@ -36,7 +36,7 @@ function DiaCarga({ emp, fecha, carga, varia, enOtro, apertura, editable, r, d, 
   const tr = carga?.tipo === 'trabajo' ? tramosDe(carga.horario) : []
   const [e0, s0] = tr[0] ?? ['', '']
   const [e1, s1] = tr[1] ?? ['', '']
-  const marca = carga?.tipo === 'vacaciones' ? 'V' : carga?.tipo === 'licencia' ? 'L' : ''
+  const marca = carga?.tipo === 'vacaciones' ? 'V' : carga?.tipo === 'licencia' ? 'L' : carga?.tipo === 'falta' ? 'F' : ''
   const [ent, setEnt] = useState(marca || e0)
   const [sal, setSal] = useState(s0)
   const [ent2, setEnt2] = useState(e1)
@@ -51,6 +51,8 @@ function DiaCarga({ emp, fecha, carga, varia, enOtro, apertura, editable, r, d, 
   async function confirmar() {
     if (!editable) return
     const e = ent.trim().toLowerCase()
+    // la falta la deja la planilla de cambios de horario: si no se tocó, queda como está
+    if (carga?.tipo === 'falta' && e === 'f') { setEstado('ok'); return }
     if (e === 'v' || e === 'l' || e === 'f') {
       setEstado('guardando')
       const ok = await onGuardar(emp, fecha, e === 'f' ? null : { tipo: e === 'v' ? 'vacaciones' : 'licencia', horario: null, horas: 0 })
@@ -94,18 +96,19 @@ function DiaCarga({ emp, fecha, carga, varia, enOtro, apertura, editable, r, d, 
   }
 
   const franco = !carga || carga.tipo === 'franco'
-  const especial = carga?.tipo === 'vacaciones' || carga?.tipo === 'licencia'
+  const especial = carga?.tipo === 'vacaciones' || carga?.tipo === 'licencia' || carga?.tipo === 'falta'
   const fondo = especial
-    ? carga!.tipo === 'vacaciones' ? 'bg-teal-500/15' : 'bg-amber-500/15'
+    ? carga!.tipo === 'vacaciones' ? 'bg-teal-500/15' : carga!.tipo === 'falta' ? 'bg-red-500/15' : 'bg-amber-500/15'
     : franco ? (enOtro ? 'bg-surface2' : emp.plan ? 'bg-emerald-500/10' : 'bg-sky-500/15') : ''
   const pie = especial
-    ? carga!.tipo === 'vacaciones' ? 'Vacac.' : 'Licencia'
+    ? carga!.tipo === 'vacaciones' ? 'Vacac.' : carga!.tipo === 'falta' ? 'Falta' : 'Licencia'
     : franco ? (estado === 'falta' ? 'falta hora' : enOtro ? `en ${enOtro}` : 'Franco') : hhmm(carga!.horas * 60)
   const ultimaSal = tr.length ? tr[tr.length - 1][1] : ''
   const rojoSal = (s: string) => !!s && s === ultimaSal && s < apertura.cierra
   const input = 'h-7 w-full min-w-0 bg-transparent text-center text-[12px] tabular-nums outline-none focus:bg-[var(--surface-solid)] focus:ring-1 focus:ring-sky-500'
   const anillo = estado === 'error' ? 'ring-1 ring-red-500' : estado === 'falta' ? 'ring-1 ring-amber-500' : ''
-  const titulo = estado === 'error' ? 'Hora no válida: probá 10, 10:30 o 17 (o V / L en la entrada)' : estado === 'falta' ? 'Falta la entrada o la salida' : undefined
+  const titulo = carga?.tipo === 'falta' && estado === 'ok' ? `Falta (cambio de horario aprobado). Tenía ${carga.horario ?? 'horario'}. F = franco; V / L o un horario la reemplazan.`
+    : estado === 'error' ? 'Hora no válida: probá 10, 10:30 o 17 (o V / L en la entrada)' : estado === 'falta' ? 'Falta la entrada o la salida' : undefined
   const par = (a: string, b: string, setA: (v: string) => void, setB: (v: string) => void, cA: number | null, rojoA: boolean, rojoB: boolean, segundo = false) => (
     <div className={`grid grid-cols-2 divide-x divide-line ${segundo ? 'border-t border-dashed border-line' : ''}`}>
       <input
@@ -130,7 +133,7 @@ function DiaCarga({ emp, fecha, carga, varia, enOtro, apertura, editable, r, d, 
           value={ent} readOnly={!editable} aria-label={`${emp.nombre} ${fecha}`}
           onChange={(e) => { setEnt(e.target.value); setEstado('ok') }} onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => teclas(e, d * 2)} data-hr={r} data-hc={d * 2}
-          className={`${input} font-bold ${carga!.tipo === 'vacaciones' ? 'text-teal-500' : 'text-amber-500'}`}
+          className={`${input} font-bold ${carga!.tipo === 'vacaciones' ? 'text-teal-500' : carga!.tipo === 'falta' ? 'text-red-400' : 'text-amber-500'}`}
         />
       ) : (
         <>
@@ -168,17 +171,17 @@ function DiaMarcas({ emp, marca, carga, pasado }: { emp: Emp; marca: Marcacion |
     ? <>{h}<sup className="ml-px text-[8px] font-bold text-violet-400" title="Fichada cargada a mano en el reloj">M</sup></>
     : h)
   const planTxt = carga
-    ? carga.tipo === 'trabajo' ? `Planificado: ${carga.horario ?? `${carga.horas} h`}` : `Planificado: ${carga.tipo}`
+    ? carga.tipo === 'trabajo' ? `Planificado: ${carga.horario ?? `${carga.horas} h`}` : carga.tipo === 'falta' ? `Falta avisada (tenía ${carga.horario ?? 'horario'})` : `Planificado: ${carga.tipo}`
     : 'Sin horario planificado'
   const tarde = !!(plan.length && tr.length && aMinSeguro(tr[0][0]) > aMinSeguro(plan[0][0]) + TOLERANCIA)
   const temprano = !!(plan.length && tr.length && aMinSeguro(tr[tr.length - 1][1]) < aMinSeguro(plan[plan.length - 1][1]) - TOLERANCIA)
   const ausente = pasado && plan.length > 0 && !marca
   const sinPlan = !!marca && !plan.length
-  const fondo = ausente ? 'bg-red-500/15' : carga?.tipo === 'vacaciones' ? 'bg-teal-500/15' : carga?.tipo === 'licencia' ? 'bg-amber-500/15'
+  const fondo = ausente || carga?.tipo === 'falta' ? 'bg-red-500/15' : carga?.tipo === 'vacaciones' ? 'bg-teal-500/15' : carga?.tipo === 'licencia' ? 'bg-amber-500/15'
     : !marca ? (emp.plan ? 'bg-emerald-500/10' : 'bg-sky-500/15') : sinPlan ? 'bg-violet-500/10' : ''
   const celda = 'h-7 text-center text-[12px] leading-7 tabular-nums'
   const pie = marca ? hhmm(marca.horas * 60)
-    : ausente ? 'Ausente' : carga?.tipo === 'vacaciones' ? 'Vacac.' : carga?.tipo === 'licencia' ? 'Licencia' : plan.length ? plan.map(([a, b]) => `${a}-${b}`.replace(/:00/g, '')).join(' ') : 'Franco'
+    : ausente ? 'Ausente' : carga?.tipo === 'falta' ? 'Falta avisada' : carga?.tipo === 'vacaciones' ? 'Vacac.' : carga?.tipo === 'licencia' ? 'Licencia' : plan.length ? plan.map(([a, b]) => `${a}-${b}`.replace(/:00/g, '')).join(' ') : 'Franco'
   const detalle = [planTxt, marca?.marcas ? `Fichadas: ${fichadas.map((m) => (m.endsWith('M') ? `${m.slice(0, -1)} (manual)` : m)).join(' ')}` : null, marca?.incompleta ? 'Falta una fichada' : null, tarde ? 'Entró tarde' : null, temprano ? 'Salió temprano' : null]
     .filter(Boolean).join(' · ')
 
@@ -433,7 +436,10 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   }, [cargas])
 
   /** Guarda el horario de un día de la semana en todas sus fechas del mes */
-  const guardarColumna = useCallback(async (emp: Emp, fechas: string[], c: Omit<Carga, 'legajo' | 'fecha' | 'local'> | null): Promise<boolean> => {
+  const guardarColumna = useCallback(async (emp: Emp, todas: string[], c: Omit<Carga, 'legajo' | 'fecha' | 'local'> | null): Promise<boolean> => {
+    // las faltas (cambio de horario aprobado) no se pisan al cambiar la semana tipo; solo si todas las fechas son falta
+    const sinFalta = todas.filter((f) => cargas.get(`${emp.legajo}|${f}`)?.tipo !== 'falta')
+    const fechas = sinFalta.length ? sinFalta : todas
     if (!supabase || !fechas.length) return false
     const { error: e } = c
       ? await supabase.from('rrhh_carga_horaria').upsert(
@@ -452,7 +458,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
       return n
     })
     return true
-  }, [])
+  }, [cargas])
 
   /** Copia el horario semanal del mes anterior a las personas que este mes no tienen nada cargado */
   async function copiarMesAnterior() {

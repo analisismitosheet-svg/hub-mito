@@ -95,7 +95,7 @@ export default function CargarCambio({ local, locales, onLocal, legs, localesDe,
     const suPlan = planDe(p.legajo)
     if (p.legajo === quien) { problemas.push('uno de los que cubre es la misma persona'); return { estado: { cls: T.mal, txt: 'es la misma persona' }, extra: null, t } }
     const suTipo = planes.get(p.legajo)?.tipo
-    if (suTipo === 'vacaciones' || suTipo === 'licencia') { problemas.push(`${p.nombre.split(' ')[0]} está de ${suTipo} ese día`); return { estado: { cls: T.mal, txt: `está de ${suTipo}: no puede cubrir` }, extra: null, t } }
+    if (suTipo === 'vacaciones' || suTipo === 'licencia' || suTipo === 'falta') { const q = suTipo === 'falta' ? 'tiene falta' : `está de ${suTipo}`; problemas.push(`${p.nombre.split(' ')[0]} ${q} ese día`); return { estado: { cls: T.mal, txt: `${q}: no puede cubrir` }, extra: null, t } }
     if (suPlan.some((x) => solapa(t, x) > 0)) { problemas.push(`${p.nombre.split(' ')[0]} ya trabaja en ese horario`); return { estado: { cls: T.mal, txt: `ya trabaja ${tramosTxt(suPlan)}: se pisa` }, extra: null, t } }
     if (largo(hueco.map((h) => [Math.max(h[0], t[0]), Math.min(h[1], t[1])] as Tramo)) < a - de) { problemas.push('hay un tramo que no corresponde al hueco'); return { estado: { cls: T.warn, txt: 'ese horario no está en lo que hay que cubrir' }, extra: null, t } }
     tramosOk.push(t)

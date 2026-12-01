@@ -1,6 +1,7 @@
 /* Utilidades de la planilla horaria de RR. HH. (Carga horaria y Marcaciones). */
 
-export type Tipo = 'trabajo' | 'franco' | 'vacaciones' | 'licencia'
+/** «falta» = no vino (lo deja la planilla de cambios de horario al aprobar un «No viene»; horario = el que tenía, horas 0) */
+export type Tipo = 'trabajo' | 'franco' | 'vacaciones' | 'licencia' | 'falta'
 export interface Carga { legajo: string; fecha: string; local: string | null; horario: string | null; horas: number; tipo: Tipo }
 export interface Marcacion { legajo: string; fecha: string; local: string | null; marcas: string | null; horario: string | null; horas: number; incompleta: boolean }
 export interface Emp { legajo: string; nombre: string; local: string; horasSem: number | null; plan: boolean; puesto: string }
