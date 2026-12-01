@@ -248,7 +248,7 @@
     const pasos = [
       ['Lote en Transferencias', `${lote.length} renglones · ${sum(lote.map(m=>m.u))} unid. (incluye locales → MITO)`, true],
       ['Pedidos de venta MITO → locales', `${new Set(deMito.map(m=>m.h)).size} pedido · ${sum(deMito.map(m=>m.u))} unid.`, deMito.length > 0],
-      ['Pedido de venta MITO → cliente', destino === 'cli' ? `${cliente ? cliente.c + ' ' + cliente.n : 'cliente sin elegir'} · ${sum(aMito.map(m=>m.u))} unid.` : destino === 'depo' ? 'No va: queda en MITO depósito' : 'A definir', destino === 'cli'],
+      ['Pedido de venta MITO → cliente', destino === 'cli' ? `${cliente ? cliente.c + ' ' + cliente.n : 'cliente sin elegir'} · ${sum(aMito.map(m=>m.u))} unid.` : destino === 'depo' ? 'No se genera ningún pedido de venta en Dragon: queda en MITO depósito (solo va en el lote)' : 'A definir', destino === 'cli'],
     ]
     $('pasos').innerHTML = pasos.map(([t,d,va],i) => `<li class="${va?'':'skip'}" data-p="${i}"><span class="ic">${i+1}</span><div><b>${t}</b><br><span class="small sub">${d}</span></div><span class="res">${va?'Se carga':'—'}</span></li>`).join('')
   }
