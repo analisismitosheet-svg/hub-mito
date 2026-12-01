@@ -253,7 +253,7 @@ class ServidorVista:
                 return self.json(200, {"ok": True, "referencias": Uniforme.cantidad()})
 
             def personal(self, url_post) -> None:
-                """Alta/baja de caras del personal (solo vectores; la foto no se guarda)."""
+                """Alta/baja de caras del personal (vector + miniatura 112x112 de la cara; nunca la foto entera)."""
                 import numpy as np
                 from caras import Caras
                 try:
@@ -269,7 +269,13 @@ class ServidorVista:
                     return self.json(401, {"error": "pase invalido o vencido"})
                 caras = Caras.compartida()
                 if url_post.path == "/personal/quitar":
-                    ok = caras.quitar(str(pedido.get("id") or ""))
+                    if pedido.get("cara") is not None:  # una sola cara mal tomada
+                        try:
+                            ok = caras.quitar_cara(str(pedido.get("id") or ""), int(pedido["cara"]))
+                        except (TypeError, ValueError):
+                            ok = False
+                    else:
+                        ok = caras.quitar(str(pedido.get("id") or ""))
                     return self.json(200 if ok else 404, {"ok": ok, "personal": caras.lista()})
                 nombre = str(pedido.get("nombre") or "").strip()
                 if len(nombre) < 2:
@@ -291,10 +297,10 @@ class ServidorVista:
                         return self.json(400, {"error": "volvé a pedir la foto y tocá una persona"})
                     h, w = cuadro.shape[:2]
                     img = cuadro[max(0, int(y1 * h)):int(y2 * h), max(0, int(x1 * w)):int(x2 * w)]
-                vector, motivo = caras.vector_de_foto(img)
+                vector, foto, motivo = caras.vector_de_foto(img)
                 if vector is None:
                     return self.json(400, {"error": motivo})
-                emp = caras.agregar(nombre, str(pedido.get("local") or ""), vector)
+                emp = caras.agregar(nombre, str(pedido.get("local") or ""), vector, foto, str(pedido.get("legajo") or ""))
                 return self.json(200, {"ok": True, "empleado": emp, "personal": caras.lista()})
 
             def do_GET(self):  # noqa: N802

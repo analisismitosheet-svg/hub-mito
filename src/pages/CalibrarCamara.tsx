@@ -704,7 +704,10 @@ function MarcarEmpleado({ base, camara, pase, onCerrar }: { base: string; camara
   )
 }
 
-interface Empleado { id: string; nombre: string; local: string; vectores: number; alta?: string }
+interface Empleado { id: string; nombre: string; local: string; legajo?: string; vectores: number; alta?: string; fotos?: (string | null)[] }
+/** Legajo activo de RR. HH. (función contador_legajos_activos: solo legajo, nombre y lugar). */
+interface Legajo { legajo: string | null; nombre: string; lugar: string | null }
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 /** Achica la foto en el navegador (las de celular pesan varios MB) y la devuelve en base64 JPEG. */
 async function fotoBase64(archivo: File): Promise<string> {
@@ -719,15 +722,22 @@ async function fotoBase64(archivo: File): Promise<string> {
 
 /**
  * Caras del personal (contador-camaras/caras.py): quien coincide no suma entradas ni salidas.
- * La PC contadora guarda solo el vector de cada cara (no la foto). Se cargan subiendo fotos de
- * frente o tocando a la persona en la foto de la cámara. Sirve para todas las cámaras de esa PC.
+ * La PC contadora guarda el vector de cada cara y una miniatura de 112x112 de la cara (nunca la foto
+ * entera), para ver qué quedó cargado y quitar una cara mal tomada. El empleado se elige de los
+ * legajos activos. Se cargan subiendo fotos de frente o tocando a la persona en la foto de la cámara.
  */
 function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: string; camara: string; pase: string; localCam: string; onCerrar: () => void }) {
   const raiz = base.replace(/\/$/, '')
   const k = encodeURIComponent(pase)
   const [personal, setPersonal] = useState<Empleado[] | null>(null)
   const [disponible, setDisponible] = useState(true)
-  const [nombre, setNombre] = useState('')
+  const [legajos, setLegajos] = useState<Legajo[] | null>(null)
+  const [elegido, setElegido] = useState<Legajo | null>(null)
+  const [busca, setBusca] = useState('')
+  const [abierta, setAbierta] = useState(false)
+  const [quitarCara, setQuitarCara] = useState<{ id: string; i: number } | null>(null)
+  const [verCara, setVerCara] = useState<{ foto: string; titulo: string } | null>(null)
+  const nombre = elegido?.nombre ?? ''
   const [local, setLocal] = useState(localCam)
   const [msg, setMsg] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
@@ -748,6 +758,29 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
   }, [raiz, camara, k])
   useEffect(() => { void cargar() }, [cargar])
 
+  useEffect(() => {
+    if (!supabase) { setLegajos([]); return }
+    void supabase.rpc('contador_legajos_activos').then(({ data, error }) => {
+      if (error) setMsg('No se pudo leer la lista de legajos activos.')
+      setLegajos((data as Legajo[] | null) ?? [])
+    })
+  }, [])
+
+  const filtrados = useMemo(() => {
+    if (!legajos) return []
+    const t = sinTildes(busca.trim())
+    const lista = t ? legajos.filter((l) => sinTildes(`${l.nombre} ${l.legajo ?? ''} ${l.lugar ?? ''}`).includes(t)) : legajos
+    return lista.slice(0, 40)
+  }, [legajos, busca])
+
+  const elegir = (l: Legajo) => { setElegido(l); setBusca(''); setAbierta(false); setMsg(null) }
+  /** Tocar a alguien de la tabla: se lo vuelve a elegir para sumarle otra foto. */
+  const elegirDeLaTabla = (e: Empleado) => {
+    const l = legajos?.find((x) => (e.legajo && x.legajo === e.legajo) || sinTildes(x.nombre) === sinTildes(e.nombre))
+    setElegido(l ?? { legajo: e.legajo || null, nombre: e.nombre, lugar: null })
+    setLocal(e.local)
+  }
+
   const enviar = async (ruta: string, cuerpo: Record<string, unknown>) => {
     setEnviando(true)
     try {
@@ -766,12 +799,12 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
 
   const subirFotos = async (archivos: FileList | null) => {
     if (!archivos?.length) return
-    if (nombre.trim().length < 2) return setMsg('Primero poné el nombre del empleado.')
+    if (!elegido) return setMsg('Primero elegí al empleado de la lista.')
     setMsg(null)
     let ok = 0
     const errores: string[] = []
     for (const a of Array.from(archivos)) {
-      const j = await enviar('/personal/foto', { nombre: nombre.trim(), local, imagen: await fotoBase64(a) })
+      const j = await enviar('/personal/foto', { nombre: nombre.trim(), legajo: elegido.legajo ?? '', local, imagen: await fotoBase64(a) })
       if (j.ok) ok++
       else errores.push(`${a.name}: ${j.error ?? 'error'}`)
     }
@@ -779,7 +812,7 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
   }
 
   const pedirFoto = async () => {
-    if (nombre.trim().length < 2) return setMsg('Primero poné el nombre del empleado.')
+    if (!elegido) return setMsg('Primero elegí al empleado de la lista.')
     setMsg(null)
     setFoto(null)
     try {
@@ -791,7 +824,7 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
   }
 
   const marcar = async (i: number) => {
-    const j = await enviar('/personal/marcar', { indice: i, nombre: nombre.trim(), local })
+    const j = await enviar('/personal/marcar', { indice: i, nombre: nombre.trim(), legajo: elegido?.legajo ?? '', local })
     setMsg(j.ok ? `Cara de ${nombre.trim()} guardada desde la cámara.` : j.error ?? 'No se pudo guardar.')
   }
 
@@ -806,7 +839,7 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
         </div>
         <p className="mb-3 text-xs text-sub">
           Si la cámara reconoce la cara de alguien de esta lista, sus entradas y salidas no cuentan como clientes (igual que el uniforme).
-          Sirve para todas las cámaras de la PC contadora. Se guarda solo una huella numérica de la cara, no la foto.
+          Sirve para todas las cámaras de la PC contadora. Se guarda una huella numérica y una miniatura de la cara (nunca la foto entera).
           Conviene cargar 2 o 3 fotos de frente por persona, con buena luz.
         </p>
         {!disponible && (
@@ -816,11 +849,36 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
         )}
 
         <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface2/60 p-3">
-          <label className="block">
-            <span className="mb-0.5 block text-[11px] font-medium text-sub">Nombre</span>
-            <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Laura Gómez"
-              className="h-8 w-48 rounded-lg border border-line bg-surface px-2 text-xs" />
-          </label>
+          <div className="relative block">
+            <span className="mb-0.5 block text-[11px] font-medium text-sub">Empleado (legajos activos)</span>
+            {elegido ? (
+              <div className="flex h-8 w-80 max-w-full items-center gap-1 rounded-lg border border-lime-500/50 bg-lime-500/10 px-2 text-xs text-ink">
+                <span className="truncate font-medium">{elegido.nombre}</span>
+                <span className="shrink-0 text-sub">{[elegido.legajo && `leg. ${elegido.legajo}`, elegido.lugar].filter(Boolean).join(' · ')}</span>
+                <button onClick={() => { setElegido(null); setAbierta(true) }} className="ml-auto shrink-0 rounded p-0.5 text-sub hover:text-ink" aria-label="Elegir otro empleado"><X size={12} /></button>
+              </div>
+            ) : (
+              <input value={busca} onChange={(e) => { setBusca(e.target.value); setAbierta(true) }} onFocus={() => setAbierta(true)}
+                onBlur={() => setTimeout(() => setAbierta(false), 150)}
+                placeholder={legajos ? 'Buscá por nombre, legajo o lugar' : 'Cargando legajos…'} disabled={!legajos}
+                className="h-8 w-80 max-w-full rounded-lg border border-line bg-surface px-2 text-xs" role="combobox" aria-expanded={abierta} />
+            )}
+            {abierta && !elegido && legajos && (
+              <ul className="absolute left-0 top-full z-10 mt-1 max-h-64 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-xl" role="listbox">
+                {filtrados.length === 0 ? (
+                  <li className="px-2 py-2 text-xs text-sub">Nadie coincide con “{busca}”.</li>
+                ) : filtrados.map((l, i) => (
+                  <li key={`${l.legajo ?? ''}-${l.nombre}-${i}`}>
+                    <button onMouseDown={(e) => e.preventDefault()} onClick={() => elegir(l)} role="option" aria-selected={false}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-surface2">
+                      <span className="truncate font-medium text-ink">{l.nombre}</span>
+                      <span className="ml-auto shrink-0 text-sub">{[l.legajo && `leg. ${l.legajo}`, l.lugar].filter(Boolean).join(' · ')}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <label className="block">
             <span className="mb-0.5 block text-[11px] font-medium text-sub">Local</span>
             <input value={local} onChange={(e) => setLocal(e.target.value.toUpperCase())} maxLength={20}
@@ -868,16 +926,34 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
         ) : (
           <table className="w-full text-sm">
             <thead className="text-left text-[11px] uppercase tracking-wider text-sub/70">
-              <tr><th className="py-1.5 pr-3">Nombre</th><th className="py-1.5 pr-3">Local</th><th className="py-1.5 pr-3 text-right">Caras</th><th className="py-1.5" /></tr>
+              <tr><th className="py-1.5 pr-3">Nombre</th><th className="py-1.5 pr-3">Local</th><th className="py-1.5 pr-3">Caras cargadas</th><th className="py-1.5" /></tr>
             </thead>
             <tbody>
               {personal.map((e) => (
                 <tr key={e.id} className="border-t border-line">
                   <td className="py-1.5 pr-3 font-medium text-ink">
-                    <button onClick={() => { setNombre(e.nombre); setLocal(e.local) }} className="hover:underline" title="Sumarle otra foto">{e.nombre}</button>
+                    <button onClick={() => elegirDeLaTabla(e)} className="hover:underline" title="Sumarle otra foto">{e.nombre}</button>
+                    {e.legajo && <span className="ml-1 text-[11px] font-normal text-sub">leg. {e.legajo}</span>}
                   </td>
                   <td className="py-1.5 pr-3 text-sub">{e.local || '—'}</td>
-                  <td className="py-1.5 pr-3 text-right tabular-nums">{e.vectores}</td>
+                  <td className="py-1.5 pr-3">
+                    <div className="flex flex-wrap gap-1">
+                      {(e.fotos ?? Array<string | null>(e.vectores).fill(null)).map((f, i) => (
+                        <div key={i} className="group relative">
+                          {f ? (
+                            <button onClick={() => setVerCara({ foto: f, titulo: `${e.nombre} · cara ${i + 1}` })} title="Ver en grande"
+                              className="block overflow-hidden rounded-md border border-line">
+                              <img src={`data:image/jpeg;base64,${f}`} alt={`Cara ${i + 1} de ${e.nombre}`} className="h-11 w-11 object-cover" />
+                            </button>
+                          ) : (
+                            <div className="flex h-11 w-11 items-center justify-center rounded-md border border-dashed border-line text-center text-[9px] leading-tight text-sub" title="Cargada antes de que se guardaran las miniaturas">sin<br />foto</div>
+                          )}
+                          <button onClick={() => setQuitarCara({ id: e.id, i })} aria-label={`Quitar la cara ${i + 1}`}
+                            className="absolute -right-1 -top-1 rounded-full bg-red-600 p-0.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100"><X size={10} /></button>
+                        </div>
+                      ))}
+                    </div>
+                  </td>
                   <td className="py-1.5 text-right">
                     <button onClick={() => setBorrar(e)} className="inline-flex items-center gap-1 text-xs text-sub hover:text-red-400"><Trash2 size={12} aria-hidden /> Quitar</button>
                   </td>
@@ -885,6 +961,25 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
               ))}
             </tbody>
           </table>
+        )}
+        {quitarCara && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-2 text-xs text-ink">
+            ¿Quitar esa cara? Si era la única, la persona sale de la lista.
+            <button onClick={() => { const q = quitarCara; setQuitarCara(null); void enviar('/personal/quitar', { id: q.id, cara: q.i }) }}
+              className="ml-auto rounded-lg bg-red-600 px-2.5 py-1 font-medium text-white">Quitar</button>
+            <button onClick={() => setQuitarCara(null)} className="rounded-lg border border-line px-2.5 py-1">Cancelar</button>
+          </div>
+        )}
+        {verCara && (
+          <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4" onClick={() => setVerCara(null)} role="dialog" aria-modal="true">
+            <figure className="rounded-2xl border border-line bg-surface p-3" onClick={(ev) => ev.stopPropagation()}>
+              <img src={`data:image/jpeg;base64,${verCara.foto}`} alt={verCara.titulo} className="h-72 w-72 rounded-xl object-cover" />
+              <figcaption className="mt-2 flex items-center gap-2 text-xs text-sub">
+                {verCara.titulo}
+                <button onClick={() => setVerCara(null)} className="ml-auto rounded-lg border border-line px-2 py-1 text-ink">Cerrar</button>
+              </figcaption>
+            </figure>
+          </div>
         )}
         {borrar && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-2 text-xs text-ink">

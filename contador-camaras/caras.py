@@ -7,8 +7,9 @@ Modelos de OpenCV (sin dependencias nuevas), en modelos/ (no van a git):
   - face_recognition_sface_2021dec.onnx vector de 128 números por cara (SFace)
   Se bajan de https://github.com/opencv/opencv_zoo (models/face_detection_yunet y face_recognition_sface).
 
-Personal: caras_personal.json en esta carpeta (no va a git). Por cada empleado se guarda SOLO el
-vector de la cara (no la foto). Se carga desde el hub (IA Cámaras -> Calibrar -> Caras del personal):
+Personal: caras_personal.json en esta carpeta (no va a git). Por cada empleado se guarda el vector
+de la cara y una miniatura de 112x112 (la cara recortada que usa SFace) para que en el hub se vea
+qué cara quedó cargada y se pueda quitar una mal tomada. Se carga desde el hub (IA Cámaras -> Calibrar -> Caras del personal):
 subiendo fotos de frente o tocando a la persona en la foto de la cámara. Las caras de los clientes
 nunca se guardan: se comparan en memoria y se descartan.
 
@@ -18,6 +19,7 @@ error, una pista se marca como personal recién con 2 coincidencias en cuadros d
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import threading
@@ -96,22 +98,50 @@ class Caras:
 
     def lista(self) -> list[dict]:
         with self.lock:
-            return [{"id": e["id"], "nombre": e["nombre"], "local": e.get("local") or "",
-                     "vectores": len(e.get("vectores", [])), "alta": e.get("alta")} for e in self.personal]
+            return [{"id": e["id"], "nombre": e["nombre"], "local": e.get("local") or "", "legajo": e.get("legajo") or "",
+                     "vectores": len(e.get("vectores", [])), "alta": e.get("alta"),
+                     # una miniatura por cara, en el mismo orden que los vectores (None: cargada antes de guardar fotos)
+                     "fotos": self._fotos(e)} for e in self.personal]
 
-    def agregar(self, nombre: str, local: str, vector: np.ndarray) -> dict:
-        """Suma una cara a un empleado (mismo nombre y local = el mismo) o lo crea."""
-        nombre, local = nombre.strip()[:60], local.strip().upper()[:20]
+    @staticmethod
+    def _fotos(emp: dict) -> list:
+        n = len(emp.get("vectores", []))
+        fotos = list(emp.get("fotos") or [])[-n:] if n else []
+        return [None] * (n - len(fotos)) + fotos
+
+    def agregar(self, nombre: str, local: str, vector: np.ndarray, foto: str | None = None, legajo: str = "") -> dict:
+        """Suma una cara a un empleado (mismo legajo, o mismo nombre y local = el mismo) o lo crea."""
+        nombre, local, legajo = nombre.strip()[:60], local.strip().upper()[:20], str(legajo or "").strip()[:20]
         with self.lock:
-            emp = next((e for e in self.personal
-                        if e["nombre"].lower() == nombre.lower() and (e.get("local") or "") == local), None)
+            emp = next((e for e in self.personal if legajo and e.get("legajo") == legajo), None) or next(
+                (e for e in self.personal
+                 if e["nombre"].lower() == nombre.lower() and (e.get("local") or "") == local), None)
             if emp is None:
                 emp = {"id": uuid.uuid4().hex[:12], "nombre": nombre, "local": local, "vectores": [],
                        "alta": time.strftime("%Y-%m-%d %H:%M")}
                 self.personal.append(emp)
+            if legajo:
+                emp["legajo"] = legajo
+            fotos = self._fotos(emp)
             emp["vectores"] = (emp["vectores"] + [[round(float(x), 5) for x in vector]])[-12:]
+            emp["fotos"] = (fotos + [foto])[-12:]
             self.guardar()
             return {"id": emp["id"], "nombre": emp["nombre"], "vectores": len(emp["vectores"])}
+
+    def quitar_cara(self, id_: str, indice: int) -> bool:
+        """Borra UNA cara (vector + miniatura) de un empleado; si era la última, borra al empleado."""
+        with self.lock:
+            emp = next((e for e in self.personal if e["id"] == id_), None)
+            if emp is None or not 0 <= indice < len(emp.get("vectores", [])):
+                return False
+            fotos = self._fotos(emp)
+            del emp["vectores"][indice]
+            del fotos[indice]
+            emp["fotos"] = fotos
+            if not emp["vectores"]:
+                self.personal = [e for e in self.personal if e is not emp]
+            self.guardar()
+            return True
 
     def quitar(self, id_: str) -> bool:
         with self.lock:
@@ -130,18 +160,23 @@ class Caras:
             _, caras = self.detector.detect(img)
         return caras
 
-    def _vector(self, img, cara) -> np.ndarray:
+    def _vector(self, img, cara, con_foto: bool = False):
         with self.lock:
             alineada = self.reconocedor.alignCrop(img, cara)
             v = self.reconocedor.feature(alineada).flatten().astype(np.float32)
-        return v / (np.linalg.norm(v) or 1)
+        v = v / (np.linalg.norm(v) or 1)
+        if not con_foto:
+            return v
+        ok, jpg = cv2.imencode(".jpg", alineada, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return v, (base64.b64encode(jpg.tobytes()).decode() if ok else None)
 
-    def vector_de_foto(self, img) -> tuple[np.ndarray | None, str]:
-        """Foto subida desde el hub o recorte de la cámara: la cara más grande. (vector, motivo si no hay)."""
+    def vector_de_foto(self, img) -> tuple:
+        """Foto subida desde el hub o recorte de la cámara: la cara más grande.
+        (vector, miniatura JPEG en base64, motivo si no hay cara)."""
         if not self.disponible:
-            return None, "la PC contadora no tiene los modelos de caras"
+            return None, None, "la PC contadora no tiene los modelos de caras"
         if img is None or img.size == 0:
-            return None, "imagen vacía"
+            return None, None, "imagen vacía"
         if max(img.shape[:2]) > 1600:  # fotos de celular: achicar
             f = 1600 / max(img.shape[:2])
             img = cv2.resize(img, (int(img.shape[1] * f), int(img.shape[0] * f)))
@@ -150,9 +185,10 @@ class Caras:
             img = cv2.resize(img, (int(img.shape[1] * f), 400), interpolation=cv2.INTER_CUBIC)
         caras = self._caras(img)
         if caras is None or not len(caras):
-            return None, "no se encontró una cara: usá una foto de frente, con la cara bien visible"
+            return None, None, "no se encontró una cara: usá una foto de frente, con la cara bien visible"
         cara = max(caras, key=lambda c: c[2] * c[3])
-        return self._vector(img, cara), ""
+        vector, foto = self._vector(img, cara, con_foto=True)
+        return vector, foto, ""
 
     def en_persona(self, recorte) -> tuple[str, float] | None:
         """Busca la cara en el recorte de una persona de la cámara y la compara con el personal.
