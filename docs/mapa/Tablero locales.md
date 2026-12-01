@@ -1,6 +1,6 @@
 # Tablero locales
 
-Área **Administración** → `/administracion/tablero-locales` (`TableroLocales.tsx`, permiso `tablero_locales.view` de `sql/tablero_locales_permiso.sql`, aplicado; sin rol asignado: entra el admin). Solo lectura. Maqueta aprobada: `mockups/tablero-locales.html`.
+Área **Administración** → `/administracion/tablero-locales` (`TableroLocales.tsx`, permiso `tablero_locales.view` de `sql/tablero_locales_permiso.sql`, aplicado; rol `administracion` desde el 01/12/2026, y el admin). Solo lectura. Maqueta aprobada: `mockups/tablero-locales.html`.
 
 Son las hojas **Caja** y **Errores de caja** del Tablero del local (`TableroLocal.exe`, fuente en `D:\pbi a html\pwa-locales`, `src/consultas/venta.js`), para uno o varios locales a la vez.
 

@@ -5,6 +5,9 @@
  *   GET /api/sql/stock-tienda?prefijos=CF,ZH        -> { filas: [{ a, c, t, s }], en }
  *   GET /api/sql/stock-tienda?articulos=CF264132,…  (hasta 200)
  *   GET /api/sql/stock-tienda?articulos=…&locales=1  -> { filas: [{ l, a, c, t, s }], sin_datos }  (17 locales, hasta 60)
+ *   GET /api/sql/stock-tienda?precios=1               -> { precios: { ART: { p, min, max, c: { color: p } } }, en }
+ *        precio MAYORISTA = lista LISTA2 (MAYOR), la columna PRECIO de vw_ARTICULOS_MITO (la misma del F12),
+ *        solo artículos de Captain Fin y Zimith. Se lee la vista entera una vez y queda 15 min en memoria.
  *
  * Depósito MITO, stock REAL = físico − comprometido (pedido + preparado), por artículo, color y talle; solo s > 0.
  * Es la misma fórmula del Reparto manual (puente: acción `stock_tienda`). SOLO LECTURA.
@@ -31,6 +34,47 @@ type Res = {
 const primero = (q: string | string[] | undefined) => (Array.isArray(q) ? String(q[0] ?? '') : q ?? '')
 const lista = (q: string | string[] | undefined) => primero(q).split(',').map((x) => x.trim().toUpperCase()).filter(Boolean)
 
+const PREFIJOS_TIENDA = ['CF', 'CJ', 'CB', 'TS', 'ZH', 'ZJ', 'ZN', 'FR']
+const VISTA_ARTICULOS = 'DESKTOP-OA4GU6I:VISTAS_CONSOLIDADAS.dbo.vw_ARTICULOS_MITO'
+type PrecioArt = { p: number; min: number; max: number; c: Record<string, number> }
+let cachePrecios: { en: number; precios: Record<string, PrecioArt> } | null = null
+
+/** El valor que más se repite (el precio "normal" del artículo; algún color puede tener otro). */
+function moda(xs: number[]): number {
+  const n = new Map<number, number>()
+  for (const x of xs) n.set(x, (n.get(x) ?? 0) + 1)
+  return [...n].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]
+}
+
+async function preciosTienda(destino: string, tokenPuente: string): Promise<{ en: number; precios: Record<string, PrecioArt> } | string> {
+  if (cachePrecios && Date.now() - cachePrecios.en < 15 * 60_000) return cachePrecios
+  const r0 = await postAlPuente(
+    destino,
+    { headers: { 'Content-Type': 'application/json', 'X-Puente-Token': tokenPuente }, body: JSON.stringify({ vista: VISTA_ARTICULOS, top: 300000 }) },
+    { timeoutMs: 60_000, intentos: 2 },
+  )
+  if (!r0.ok) return 'No se pudo contactar la PC del SQL'
+  const filas = (await r0.res.json().catch(() => null)) as { ID_ARTICULO?: string; COLOR_CODIGO?: string; PRECIO?: number | null }[] | { error?: string } | null
+  if (!r0.res.ok || !Array.isArray(filas)) return `Puente SQL: ${(filas as { error?: string } | null)?.error ?? `respuesta ${r0.res.status}`}`
+  const porArt = new Map<string, { todos: number[]; c: Map<string, number[]> }>()
+  for (const f of filas) {
+    const a = String(f.ID_ARTICULO ?? '').trim().toUpperCase()
+    const p = Number(f.PRECIO)
+    if (!a || !(p > 0) || !PREFIJOS_TIENDA.some((x) => a.startsWith(x))) continue
+    const x = porArt.get(a) ?? { todos: [] as number[], c: new Map<string, number[]>() }
+    const cc = String(f.COLOR_CODIGO ?? '').trim()
+    x.todos.push(Math.round(p))
+    if (cc) x.c.set(cc, [...(x.c.get(cc) ?? []), Math.round(p)])
+    porArt.set(a, x)
+  }
+  const precios: Record<string, PrecioArt> = {}
+  for (const [a, x] of porArt) {
+    precios[a] = { p: moda(x.todos), min: Math.min(...x.todos), max: Math.max(...x.todos), c: Object.fromEntries([...x.c].map(([cc, ps]) => [cc, moda(ps)])) }
+  }
+  cachePrecios = { en: Date.now(), precios }
+  return cachePrecios
+}
+
 async function urlDestino(): Promise<string> {
   return (await urlsDelPuente())[0] ?? process.env.SQL_LOGICAPP_URL ?? ''
 }
@@ -40,6 +84,16 @@ export default async function stockTienda(req: Req, res: Res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' })
   const clave = process.env.STOCK_MAYORISTA_TOKEN ?? ''
   if (!clave || !mismoSecreto(primero(req.headers['x-mayorista-token']), clave)) return res.status(401).json({ error: 'No autorizado' })
+
+  // precios=1: lista MAYOR (LISTA2) de los artículos de la tienda
+  if (primero(req.query.precios) === '1') {
+    const destino = await urlDestino()
+    const tokenPuente = process.env.SQL_BRIDGE_TOKEN ?? ''
+    if (!destino || !tokenPuente) return res.status(500).json({ error: 'Falta configurar el Puente SQL' })
+    const r = await preciosTienda(destino, tokenPuente)
+    if (typeof r === 'string') return res.status(502).json({ error: r })
+    return res.status(200).json({ precios: r.precios, en: new Date(r.en).toISOString() })
+  }
 
   const prefijos = lista(req.query.prefijos)
   const articulos = lista(req.query.articulos)

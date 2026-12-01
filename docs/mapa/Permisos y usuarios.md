@@ -49,8 +49,8 @@
 | `rrhh.marcaciones.view` | RR. HH. → Marcaciones | rr_hh (subir el Excel: solo admin y rr_hh) |
 | `cambios_horario.view` / `.cargar` | RR. HH. / Locales → Planilla cambios de horario | view: rr_hh · cargar: locales (aprueban admin y rr_hh) |
 | `arqueos.view` / `.edit` | Tesorería → Arqueos de locales | tesoreria |
-| `flexxus.view` / `.clasificar` | Administración → [[Flexxus]] | ninguno (individual) |
-| `tablero_locales.view` | Administración → [[Tablero locales]] | ninguno (individual) |
+| `flexxus.view` / `.clasificar` | Administración → [[Flexxus]] | administracion (desde el 01/12/2026) |
+| `tablero_locales.view` | Administración → [[Tablero locales]] | administracion (desde el 01/12/2026) |
 | `stock_valorizado.view` | Administradores → [[Stock valorizado]] | ninguno (individual) |
 | `tareas.view` | WEB → Organizador de tareas | web |
 
