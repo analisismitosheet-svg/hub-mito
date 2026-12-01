@@ -7,6 +7,8 @@
  *     { hoja: 'billetes',  local, arqueo }           -> billetes de un arqueo
  *     { hoja: 'errores',   desde, hasta, locales? }  -> cobros por comprobante de todos los locales pedidos
  *     { hoja: 'articulos', local, codigo }           -> renglones de un comprobante
+ *     { hoja: 'vendedores', desde, hasta, locales? } -> tickets y venta por legajo y local (también con
+ *                                                       'rrhh.horarios.view': rank de Carga horaria)
  *
  * Los datos salen en vivo de la base Dragonfish de cada local por el Puente SQL
  * (accion 'tablero_locales', puente-sql/tablero-locales.js). Solo lectura.
@@ -29,7 +31,7 @@ type Res = {
 }
 
 const PERMISO = 'tablero_locales.view'
-const HOJAS = ['caja', 'billetes', 'errores', 'articulos'] as const
+const HOJAS = ['caja', 'billetes', 'errores', 'articulos', 'vendedores'] as const
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 const COD = /^[A-Za-z0-9 _.-]{1,40}$/
 
@@ -81,7 +83,7 @@ export default async function handler(req: Req, res: Res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
 
   const token = tokenDe(req.headers.authorization as string | undefined)
-  if (!token || !(await autorizado(token, [PERMISO]))) return res.status(401).json({ error: 'No autorizado' })
+  if (!token) return res.status(401).json({ error: 'No autorizado' })
 
   let body: Record<string, unknown> = {}
   try {
@@ -91,10 +93,13 @@ export default async function handler(req: Req, res: Res) {
   }
   const hoja = String(body.hoja ?? '') as (typeof HOJAS)[number]
   if (!HOJAS.includes(hoja)) return res.status(400).json({ error: 'Hoja inválida' })
+  // 'vendedores' (tickets por legajo, sin importes por comprobante) también lo usa RR. HH. → Carga horaria
+  const permisos = hoja === 'vendedores' ? [PERMISO, 'rrhh.horarios.view'] : [PERMISO]
+  if (!(await autorizado(token, permisos))) return res.status(401).json({ error: 'No autorizado' })
 
   // Solo los campos conocidos viajan al puente (el puente los vuelve a validar)
   const pedido: Record<string, unknown> = { accion: 'tablero_locales', hoja }
-  if (hoja === 'caja' || hoja === 'errores') {
+  if (hoja === 'caja' || hoja === 'errores' || hoja === 'vendedores') {
     const desde = String(body.desde ?? '')
     const hasta = String(body.hasta ?? '')
     if (!FECHA.test(desde) || !FECHA.test(hasta)) return res.status(400).json({ error: 'Faltan las fechas desde/hasta (AAAA-MM-DD)' })
@@ -129,7 +134,7 @@ export default async function handler(req: Req, res: Res) {
   const cuerpo = (await r0.res.json().catch(() => null)) as Record<string, unknown> | null
   if (!r0.res.ok || !cuerpo) {
     let detalle = (cuerpo as { error?: string } | null)?.error ?? `respuesta ${r0.res.status}`
-    if (/vista inválida|vista invalida/i.test(detalle)) detalle += ' — Puente SQL desactualizado: hay que reiniciarlo (acción "tablero_locales").'
+    if (/vista inválida|vista invalida|hoja inválida|hoja invalida/i.test(detalle)) detalle += ' — Puente SQL desactualizado: hay que reiniciarlo (acción "tablero_locales").'
     return res.status(502).json({ error: `Puente SQL: ${detalle}` })
   }
   return res.status(200).json(hoja === 'caja' ? { ...cuerpo, objetivos: objs } : cuerpo)

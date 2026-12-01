@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Search, Store, Trash2, User, UserPlus, X } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Copy, GripVertical, Loader2, Pencil, Search, Store, Trash2, User, UserPlus, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import FichaLegajo from '@/components/rrhh/FichaLegajo'
+import SugeridosLocal from '@/components/rrhh/SugeridosLocal'
+import {
+  CARGOS, cargoDe, calcularRank, colorPct, colorPuntaje, detalleRank, leerDatosRank,
+  grupoDe, GRUPOS, type Cargo, type DatosRank, type Grupo,
+} from '@/lib/rankLegajos'
 import {
   dow, ddmm, duracion, hhmm, iso, localDe, lunesDe, parsearHora, sumarDias, tramosDe,
   type Apertura, type Carga, type Emp, type Marcacion,
@@ -237,7 +242,9 @@ function mesDe(d: Date): { anio: number; mes: number } {
   return { anio: x.getFullYear(), mes: x.getMonth() }
 }
 
-const firma = (c: Carga | undefined) => (c ? `${c.tipo}|${c.horario ?? ''}|${c.horas}` : '')
+const ordenCargo = (c: Cargo) => CARGOS.findIndex((x) => x.k === c)
+
+const firma = (c: Carga | undefined) =>(c ? `${c.tipo}|${c.horario ?? ''}|${c.horas}` : '')
 
 export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar = 0, onEmpleados }: Props) {
   const hoy = new Date()
@@ -259,11 +266,19 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const [asig, setAsig] = useState<Asig[]>([])
   const [agregando, setAgregando] = useState(false)
   const [buscaAlta, setBuscaAlta] = useState('')
-  const [eleccion, setEleccion] = useState<{ emp: Emp; otros: string[] } | null>(null)
+  const [eleccion, setEleccion] = useState<{ emp: Emp; otros: string[]; cargo?: Cargo } | null>(null)
+  const [grupoSug, setGrupoSug] = useState<Grupo | ''>('venta')
+  const [verSug, setVerSug] = useState(false)
   const [accion, setAccion] = useState<{ legajo: string; tipo: 'mover' | 'quitar'; destino?: string } | null>(null)
   const [trabajando, setTrabajando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  /** Cargo de cada legajo en cada local (`legajo|local`); sin fila = vendedor o PPP si es plan */
+  const [cargos, setCargos] = useState<Map<string, { cargo: Cargo; orden: number }>>(new Map())
+  const [cargoAlta, setCargoAlta] = useState<Cargo | null>(null)
+  const [datosRank, setDatosRank] = useState<DatosRank | null>(null)
+  const [errorRank, setErrorRank] = useState<string | null>(null)
+  const [arrastre, setArrastre] = useState<{ legajo: string; nombre: string; x: number; y: number; sobre: string | null } | null>(null)
 
   const esCarga = modo === 'carga'
   const editable = esCarga && puedeEditar
@@ -324,10 +339,20 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
 
   async function leerAsig() {
     if (!supabase) return
-    const { data, error: e } = await supabase.from('rrhh_planilla_locales').select('id,legajo,local,desde,hasta').order('id')
-    if (e) { setError(e.message); return }
+    const [{ data, error: e }, { data: cs, error: e2 }] = await Promise.all([
+      supabase.from('rrhh_planilla_locales').select('id,legajo,local,desde,hasta').order('id'),
+      supabase.from('rrhh_planilla_cargos').select('legajo,local,cargo,orden'),
+    ])
+    if (e || e2) { setError((e ?? e2)!.message); return }
     setAsig((data as Asig[] | null) ?? [])
+    setCargos(new Map(((cs as { legajo: string; local: string; cargo: Cargo; orden: number }[] | null) ?? []).map((c) => [`${c.legajo}|${c.local}`, { cargo: c.cargo, orden: c.orden }])))
   }
+
+  // Rank (novedades + tickets por hora): solo para quien puede cambiar la planilla
+  useEffect(() => {
+    if (!esCarga || !puedeEditar) return
+    leerDatosRank().then(setDatosRank, (e: unknown) => setErrorRank(e instanceof Error ? e.message : String(e)))
+  }, [esCarga, puedeEditar])
 
   async function leerTabla<T>(tabla: string, campos: string, ini: string, fin: string): Promise<T[]> {
     const out: T[] = []
@@ -378,20 +403,27 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     if (!rs) return [e.local]
     return [...new Set(rs.filter((a) => a.desde <= mesIni && (!a.hasta || a.hasta >= mesIni)).map((a) => a.local))]
   }, [asigPorLegajo, mesIni])
-  /** Una fila por legajo y local (puede estar en dos), con el puesto LOCAL 1, 2… o PPP */
+  /** Cargo del legajo en un local: el guardado o, si no hay, vendedor (PPP si es plan) */
+  const cargoEn = useCallback((legajo: string, loc: string, plan: boolean): Cargo => cargos.get(`${legajo}|${loc}`)?.cargo ?? (plan ? 'ppp' : 'ven'), [cargos])
+  /** Una fila por legajo y local (puede estar en dos), agrupadas por cargo: encargado → sub → cajeros → vendedores → PPP */
   const filas = useMemo(() => {
-    const out: Emp[] = []
-    for (const e of emps) for (const l of localesDe(e)) out.push({ ...e, local: l })
-    out.sort((a, b) => a.local.localeCompare(b.local) || Number(a.plan) - Number(b.plan) || (b.horasSem ?? 0) - (a.horasSem ?? 0) || a.nombre.localeCompare(b.nombre))
-    const n = new Map<string, number>()
-    for (const e of out) {
-      if (e.plan) { e.puesto = 'PPP'; continue }
-      const k = (n.get(e.local) ?? 0) + 1
-      n.set(e.local, k)
-      e.puesto = `${e.local} ${k}`
-    }
+    const out: (Emp & { cargo: Cargo })[] = []
+    for (const e of emps) for (const l of localesDe(e)) out.push({ ...e, local: l, cargo: cargoEn(e.legajo, l, e.plan) })
+    const orden = (e: Emp) => cargos.get(`${e.legajo}|${e.local}`)?.orden ?? 999
+    out.sort((a, b) => a.local.localeCompare(b.local) || ordenCargo(a.cargo) - ordenCargo(b.cargo) || orden(a) - orden(b)
+      || (b.horasSem ?? 0) - (a.horasSem ?? 0) || a.nombre.localeCompare(b.nombre))
+    for (const e of out) e.puesto = cargoDe(e.cargo).n
     return out
-  }, [emps, localesDe])
+  }, [emps, localesDe, cargoEn, cargos])
+
+  /** Rank de todos los legajos (con el cargo de su primer local) */
+  const rank = useMemo(() => {
+    if (!datosRank) return null
+    const visto = new Set<string>()
+    const lista = filas.filter((e) => !visto.has(e.legajo) && visto.add(e.legajo)).map((e) => ({ legajo: e.legajo, cargo: e.cargo, horasSem: e.horasSem }))
+    for (const e of emps) if (!visto.has(e.legajo)) lista.push({ legajo: e.legajo, cargo: e.plan ? 'ppp' : 'ven', horasSem: e.horasSem })
+    return calcularRank(datosRank, lista)
+  }, [datosRank, filas, emps])
 
   const locales = useMemo(() => {
     const m = new Map<string, number>()
@@ -521,7 +553,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     return true
   }
 
-  async function agregarA(e: Emp, destino: string, mover: string[] = []) {
+  async function agregarA(e: Emp, destino: string, mover: string[] = [], cargoElegido?: Cargo) {
     if (!supabase) return
     setTrabajando(true); setError(null); setAviso(null)
     try {
@@ -535,10 +567,22 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
       }
       const { error: er } = await supabase.from('rrhh_planilla_locales').insert({ legajo: e.legajo, local: destino, desde: mesIni })
       if (er) { setError(er.message); return }
-      setAviso(mover.length
-        ? `${e.nombre} pasó de ${mover.join(' y ')} a ${destino} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`
-        : `${e.nombre} se agregó a ${destino} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`)
-      setEleccion(null); setAgregando(false); setBuscaAlta(''); setAccion(null)
+      // el cargo: el elegido al agregar o el que tenía en el local de donde viene; encargado y sub hay uno solo
+      let cargo: Cargo | undefined = cargoElegido ?? cargoAlta ?? (mover.length ? cargos.get(`${e.legajo}|${mover[0]}`)?.cargo : undefined)
+      let nota = ''
+      if (cargo && cargoDe(cargo).max && filas.some((x) => x.local === destino && x.cargo === cargo && x.legajo !== e.legajo)) {
+        nota = ` En ${destino} ya hay ${cargoDe(cargo).n.toLowerCase()}: entra como vendedor.`
+        cargo = 'ven'
+      }
+      if (cargo) {
+        const { error: ec } = await supabase.from('rrhh_planilla_cargos').upsert({ legajo: e.legajo, local: destino, cargo, orden: 999, actualizado_at: new Date().toISOString() }, { onConflict: 'legajo,local' })
+        if (ec) { setError(ec.message); return }
+      }
+      const comoCargo = cargo ? ` como ${cargoDe(cargo).n.toLowerCase()}` : ''
+      setAviso((mover.length
+        ? `${e.nombre} pasó de ${mover.join(' y ')} a ${destino}${comoCargo} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`
+        : `${e.nombre} se agregó a ${destino}${comoCargo} desde ${MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}.`) + nota)
+      setEleccion(null); setAgregando(false); setBuscaAlta(''); setAccion(null); setCargoAlta(null)
       await leerAsig(); await cargar()
     } finally { setTrabajando(false) }
   }
@@ -557,13 +601,126 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
     } finally { setTrabajando(false) }
   }
 
-  /** Elegir un legajo para el local: si ya está en otro, pregunta mover o agregar */
-  function elegirAlta(e: Emp) {
-    const actuales = localesDe(e)
-    if (actuales.includes(local)) { setAviso(`${e.nombre} ya está en ${local}.`); return }
-    if (!actuales.length) { void agregarA(e, local); return }
-    setEleccion({ emp: e, otros: actuales })
+  /** Guarda cargo y orden de todas las personas del local tal como quedan */
+  async function guardarCargos(lista: { legajo: string; cargo: Cargo }[], loc: string): Promise<boolean> {
+    if (!supabase) return false
+    const ahora = new Date().toISOString()
+    const { error: e } = await supabase.from('rrhh_planilla_cargos').upsert(
+      lista.map((p, i) => ({ legajo: p.legajo, local: loc, cargo: p.cargo, orden: i, actualizado_at: ahora })),
+      { onConflict: 'legajo,local' },
+    )
+    if (e) { setError(e.message); return false }
+    setCargos((prev) => {
+      const n = new Map(prev)
+      lista.forEach((p, i) => n.set(`${p.legajo}|${loc}`, { cargo: p.cargo, orden: i }))
+      return n
+    })
+    return true
   }
+
+  /** Cambia el cargo; si es encargado o sub y ya hay otro, ese otro toma el cargo que tenía este */
+  async function cambiarCargo(e: Emp & { cargo: Cargo }, nuevo: Cargo) {
+    if (nuevo === e.cargo) return
+    setError(null); setAviso(null)
+    const ocupante = cargoDe(nuevo).max ? personas.find((x) => x.cargo === nuevo && x.legajo !== e.legajo) : undefined
+    const lista = personas.map((p) => ({ legajo: p.legajo, cargo: p.legajo === e.legajo ? nuevo : p.legajo === ocupante?.legajo ? e.cargo : p.cargo }))
+    if (await guardarCargos(lista, e.local)) {
+      setAviso(ocupante
+        ? `${e.nombre} pasa a ${cargoDe(nuevo).n.toLowerCase()} y ${ocupante.nombre} a ${cargoDe(e.cargo).n.toLowerCase()}.`
+        : `${e.nombre} ahora es ${cargoDe(nuevo).n.toLowerCase()} en ${e.local}.`)
+    }
+  }
+
+  /** Arrastrar un legajo sobre otro: se cambian de lugar (cada uno toma el cargo y el horario del mes del otro) */
+  async function intercambiar(a: Emp & { cargo: Cargo }, b: Emp & { cargo: Cargo }) {
+    if (!supabase || a.local !== b.local) return
+    const loc = a.local
+    setTrabajando(true); setError(null); setAviso(null)
+    try {
+      // 1) cargo y lugar en la lista
+      const lista = personas.map((p) => ({ legajo: p.legajo, cargo: p.cargo }))
+      const ia = lista.findIndex((p) => p.legajo === a.legajo), ib = lista.findIndex((p) => p.legajo === b.legajo)
+      ;[lista[ia], lista[ib]] = [{ legajo: a.legajo, cargo: b.cargo }, { legajo: b.legajo, cargo: a.cargo }]
+      if (!(await guardarCargos(lista, loc))) return
+      // 2) horario del mes en este local (las faltas aprobadas y lo cargado en otro local no se tocan)
+      const fechas = columnas.flatMap((c) => c.fechas)
+      const movible = (leg: string, f: string) => { const c = cargas.get(`${leg}|${f}`); return c && c.tipo !== 'falta' && (!c.local || c.local === loc) ? c : undefined }
+      const libre = (leg: string, f: string) => { const c = cargas.get(`${leg}|${f}`); return !c || !!movible(leg, f) }
+      const borrarA = fechas.filter((f) => movible(a.legajo, f)), borrarB = fechas.filter((f) => movible(b.legajo, f))
+      const ahora = new Date().toISOString()
+      const nuevas = [
+        ...borrarB.filter((f) => libre(a.legajo, f)).map((f) => { const c = movible(b.legajo, f)!; return { legajo: a.legajo, fecha: f, local: loc, horario: c.horario, horas: c.horas, tipo: c.tipo, actualizado_at: ahora } }),
+        ...borrarA.filter((f) => libre(b.legajo, f)).map((f) => { const c = movible(a.legajo, f)!; return { legajo: b.legajo, fecha: f, local: loc, horario: c.horario, horas: c.horas, tipo: c.tipo, actualizado_at: ahora } }),
+      ]
+      for (const [leg, fs] of [[a.legajo, borrarA], [b.legajo, borrarB]] as const) {
+        if (!fs.length) continue
+        const { error: e } = await supabase.from('rrhh_carga_horaria').delete().eq('legajo', leg).in('fecha', fs)
+        if (e) { setError(e.message); return }
+      }
+      if (nuevas.length) {
+        const { error: e } = await supabase.from('rrhh_carga_horaria').upsert(nuevas, { onConflict: 'legajo,fecha' })
+        if (e) { setError(e.message); return }
+      }
+      setAviso(`${a.nombre} pasa a ${cargoDe(b.cargo).n.toLowerCase()} con el horario de ${b.nombre}, y ${b.nombre} a ${cargoDe(a.cargo).n.toLowerCase()} con el de ${a.nombre} (${periodo}).`)
+      await cargar()
+    } finally { setTrabajando(false) }
+  }
+
+  // Arrastre con el mouse o el dedo (desde el ⠿ de la tarjeta)
+  const arrRef = useRef(arrastre)
+  arrRef.current = arrastre
+  const soltarRef = useRef<(de: string, a: string) => void>(() => {})
+  soltarRef.current = (de, sobre) => {
+    const a = personas.find((p) => p.legajo === de), b = personas.find((p) => p.legajo === sobre)
+    if (a && b) void intercambiar(a, b)
+  }
+  const arrastrando = arrastre?.legajo ?? null
+  useEffect(() => {
+    if (!arrastrando) return
+    const mov = (ev: PointerEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-fila-leg]')
+      const s = el?.dataset.filaLeg ?? null
+      setArrastre((x) => (x ? { ...x, x: ev.clientX, y: ev.clientY, sobre: s && s !== x.legajo ? s : null } : x))
+    }
+    const fin = () => {
+      const x = arrRef.current
+      setArrastre(null)
+      if (x?.sobre) soltarRef.current(x.legajo, x.sobre)
+    }
+    const cancelar = () => setArrastre(null)
+    window.addEventListener('pointermove', mov)
+    window.addEventListener('pointerup', fin)
+    window.addEventListener('pointercancel', cancelar)
+    return () => { window.removeEventListener('pointermove', mov); window.removeEventListener('pointerup', fin); window.removeEventListener('pointercancel', cancelar) }
+  }, [arrastrando])
+
+  /** Elegir un legajo para el local: si ya está en otro, pregunta mover o agregar */
+  function elegirAlta(e: Emp, cargo?: Cargo) {
+    const actuales = localesDe(e).filter((l) => l !== 'SIN LOCAL')
+    if (actuales.includes(local)) { setAviso(`${e.nombre} ya está en ${local}.`); return }
+    if (!actuales.length) { void agregarA(e, local, localesDe(e), cargo); return }
+    setEleccion({ emp: e, otros: actuales, cargo })
+  }
+
+  /* --- Sugeridos: los mejores por rank que no están en este local --- */
+  const cuantosEn = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const e of filas) m.set(e.local, (m.get(e.local) ?? 0) + 1)
+    return m
+  }, [filas])
+  const ventaPorLegajo = useCallback((l: string) => {
+    const v = datosRank?.ventaLocal.get(l)
+    return v == null ? null : v / Math.max(1, cuantosEn.get(l) ?? 0)
+  }, [datosRank, cuantosEn])
+  const candidatosBase = useMemo(() => emps.map((e) => {
+    const ls = localesDe(e).filter((l) => l !== 'SIN LOCAL')
+    return { emp: e, locales: ls, cargo: ls.length ? cargoEn(e.legajo, ls[0], e.plan) : (e.plan ? 'ppp' : 'ven') as Cargo }
+  }).filter((c) => !c.locales.includes(local)), [emps, localesDe, cargoEn, local])
+  const vDest = ventaPorLegajo(local)
+  /** Para el local que se ve: sin local, o de locales que venden menos por persona */
+  const candidatosSug = useMemo(() => candidatosBase.filter((c) => (!grupoSug || grupoDe(c.cargo) === grupoSug)
+    && (!c.locales.length || vDest == null || c.locales.every((l) => { const v = ventaPorLegajo(l); return v != null && v < vDest }))),
+  [candidatosBase, grupoSug, vDest, ventaPorLegajo])
   const candidatosAlta = useMemo(() => {
     const q = buscaAlta.trim().toLowerCase()
     if (!q) return []
@@ -646,19 +803,80 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                     const arriba = esCarga ? e.horasSem : horasCarga(e.legajo, cols)
                     const abajo = esCarga ? horasSemanaTipo(e) : horasMarcas(e.legajo, cols)
                     const ok = arriba != null && Math.abs(abajo - arriba) < 0.5
+                    // Carga horaria: color según lo cargado contra el contrato (< 80 % · le faltan · justo · se pasa)
+                    const colorHoras = arriba == null ? 'text-sub'
+                      : ok ? 'bg-emerald-500/20 text-emerald-500'
+                      : !esCarga ? 'bg-red-500/20 text-red-400'
+                      : abajo < arriba * 0.8 ? 'bg-red-500/20 text-red-400'
+                      : abajo < arriba ? 'bg-amber-500/20 text-amber-500' : 'bg-orange-500/20 text-orange-500'
+                    const tituloHoras = arriba == null || !esCarga ? undefined
+                      : ok ? 'Justo el contrato' : abajo < arriba * 0.8 ? 'Muy por debajo del contrato (menos del 80 %)' : abajo < arriba ? 'Le faltan horas' : 'Se pasa del contrato'
+                    const c = cargoDe(e.cargo)
+                    const nuevoGrupo = vista === 'local' && (r === 0 || personas[r - 1].cargo !== e.cargo)
+                    const enGrupo = personas.filter((p) => p.cargo === e.cargo).length
+                    const rk = rank?.get(e.legajo)
+                    const puedeArrastrar = editable && vista === 'local'
                     return (
-                      <tr key={`${e.legajo}|${e.local}`}>
+                      <Fragment key={`${e.legajo}|${e.local}`}>
+                      {nuevoGrupo && (
+                        <tr>
+                          <td colSpan={cols.length + 1} className="px-1 pt-2">
+                            <div className="sticky left-0 flex w-max items-center gap-2 text-[11px] font-bold uppercase tracking-wider" style={{ color: c.color }}>
+                              {enGrupo > 1 ? c.plural : c.n} <span className="font-normal normal-case text-sub">· {enGrupo}</span>
+                              {c.max && enGrupo > c.max && <span className="font-normal normal-case text-red-400">· tiene que haber uno solo</span>}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      <tr
+                        data-fila-leg={puedeArrastrar ? e.legajo : undefined}
+                        className={`${arrastre?.sobre === e.legajo ? 'outline outline-2 outline-sky-500' : ''} ${arrastre?.legajo === e.legajo ? 'opacity-40' : ''}`}
+                      >
                         <td className="sticky left-0 z-10 bg-[var(--surface-solid)] px-1 align-top">
                           <div className="flex gap-1">
-                            <button
-                              onClick={() => { setLegajo(e.legajo); setVista('legajo'); setAviso(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-                              className={`min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left leading-tight hover:underline ${e.plan ? 'bg-emerald-500/10' : 'bg-orange-500/10'}`}
-                              title="Ver el mes completo de esta persona (pestaña Por legajo)"
-                            >
-                              <span className={`block text-[10px] font-bold ${e.plan ? 'text-emerald-500' : 'text-sky-500'}`}>{e.puesto}</span>
-                              <span className="block text-[12px] font-semibold text-ink">{e.nombre}</span>
-                              <span className="block text-[10px] tabular-nums text-sub">{e.legajo}</span>
-                            </button>
+                            {puedeArrastrar && (
+                              <button
+                                type="button" disabled={trabajando}
+                                onPointerDown={(ev) => { ev.preventDefault(); setArrastre({ legajo: e.legajo, nombre: e.nombre, x: ev.clientX, y: ev.clientY, sobre: null }) }}
+                                className="flex w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded text-sub hover:bg-surface2 hover:text-ink active:cursor-grabbing disabled:opacity-40"
+                                title="Arrastrá sobre otro legajo para cambiarlos de lugar (cargo y horario del mes)" aria-label={`Arrastrar ${e.nombre}`}
+                              >
+                                <GripVertical size={14} />
+                              </button>
+                            )}
+                            <div className="relative min-w-0 flex-1 overflow-hidden rounded-lg bg-orange-500/10 py-1.5 pl-3 pr-2 leading-tight">
+                              <i className="absolute inset-y-0 left-0 w-1" style={{ background: c.color }} aria-hidden />
+                              {editable && vista === 'local' ? (
+                                // el texto se ve como etiqueta y el select va invisible encima (en el celular los select van a 16 px)
+                                <span className="relative inline-flex items-center gap-0.5 rounded text-[10px] font-bold uppercase hover:bg-surface2" style={{ color: c.color }} title="Cambiar el cargo">
+                                  {e.puesto} <ChevronRight size={10} className="rotate-90" aria-hidden />
+                                  <select
+                                    value={e.cargo} onChange={(ev) => void cambiarCargo(e, ev.target.value as Cargo)} disabled={trabajando}
+                                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={`Cargo de ${e.nombre}`}
+                                  >
+                                    {CARGOS.map((o) => <option key={o.k} value={o.k}>{o.n}</option>)}
+                                  </select>
+                                </span>
+                              ) : (
+                                <span className="block text-[10px] font-bold uppercase" style={{ color: c.color }}>{e.puesto}</span>
+                              )}
+                              <button
+                                onClick={() => { setLegajo(e.legajo); setVista('legajo'); setAviso(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+                                className="block w-full text-left text-[12px] font-semibold text-ink hover:underline"
+                                title="Ver el mes completo de esta persona (pestaña Por legajo)"
+                              >
+                                {e.nombre}
+                              </button>
+                              <span className="flex flex-wrap items-center gap-1 text-[10px] tabular-nums text-sub">
+                                {e.legajo}
+                                {rk && (
+                                  <>
+                                    <span className={`rounded px-1 font-bold ${colorPuntaje(rk.puntaje)}`} title={detalleRank(rk, e.cargo)}>#{rk.puesto} · {rk.puntaje} pts</span>
+                                    <span className={`rounded px-1 font-bold ${colorPct(rk.pct)}`} title={detalleRank(rk, e.cargo)}>tk/h {rk.pct == null ? '—' : `${rk.pct} %`}</span>
+                                  </>
+                                )}
+                              </span>
+                            </div>
                             {editable && vista === 'local' && (
                               <div className="flex shrink-0 flex-col gap-0.5 self-start">
                                 <button onClick={() => setAccion({ legajo: e.legajo, tipo: 'mover' })} className="rounded p-1 text-sub hover:bg-sky-500/10 hover:text-sky-500" title="Mover a otro local" aria-label={`Mover ${e.nombre} a otro local`}><ArrowRightLeft size={13} /></button>
@@ -670,8 +888,8 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                                 {arriba == null ? '—' : esCarga ? String(arriba).replace('.', ',') : hhmm(arriba * 60)}
                               </div>
                               <div
-                                className={`border-t border-line py-0.5 text-[11px] font-bold ${arriba == null ? 'text-sub' : ok ? 'bg-emerald-500/20 text-emerald-500' : 'bg-red-500/20 text-red-400'}`}
-                                title={esCarga ? 'Horas cargadas en la semana' : 'Horas marcadas en la semana'}
+                                className={`border-t border-line py-0.5 text-[11px] font-bold ${colorHoras}`}
+                                title={esCarga ? `Horas cargadas en la semana${tituloHoras ? ` · ${tituloHoras}` : ''}` : 'Horas marcadas en la semana'}
                               >
                                 {hhmm(abajo * 60)}
                               </div>
@@ -725,6 +943,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                           )
                         })}
                       </tr>
+                      </Fragment>
                     )
                   })}
                 </tbody>
@@ -778,7 +997,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
         )}
         {editable && vista === 'local' && (
           <button
-            onClick={() => { setAgregando((v) => !v); setEleccion(null); setBuscaAlta('') }}
+            onClick={() => { setAgregando((v) => !v); setEleccion(null); setBuscaAlta(''); setCargoAlta(null) }}
             className={`btn-press flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs transition ${agregando ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-500' : 'border-line bg-surface text-ink hover:border-emerald-500/50'}`}
           >
             <UserPlus size={14} className="text-emerald-500" aria-hidden /> Agregar legajo
@@ -827,15 +1046,55 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
       {editable && agregando && vista === 'local' && (
         <div className="mb-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3">
           <p className="mb-2 text-sm text-ink">Agregar un legajo a <b>{local}</b> desde {MESES[Number(mesIni.slice(5, 7)) - 1].toLowerCase()}</p>
+          {!eleccion && (
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-sub">1) Categoría:</span>
+              {CARGOS.map((c) => {
+                const n = personas.filter((p) => p.cargo === c.k).length
+                return (
+                  <button
+                    key={c.k} onClick={() => setCargoAlta(cargoAlta === c.k ? null : c.k)} aria-pressed={cargoAlta === c.k}
+                    className={`btn-press rounded-lg border px-2.5 py-1 text-xs transition ${cargoAlta === c.k ? 'font-bold' : 'border-line bg-surface text-ink'}`}
+                    style={cargoAlta === c.k ? { color: c.color, borderColor: c.color, background: `${c.color}22` } : undefined}
+                  >
+                    {c.n} <span className="font-normal text-sub">· hay {n}{c.max && n >= c.max ? ' (cubierto)' : ''}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {!eleccion && cargoAlta && (() => {
+            const mismos = candidatosBase.filter((c) => c.cargo === cargoAlta)
+            // si todavía nadie tiene ese cargo cargado, los mejores de su grupo (encargados/sub/cajeros o vendedores/PPP)
+            const grupo = candidatosBase.filter((c) => grupoDe(c.cargo) === grupoDe(cargoAlta))
+            const lista = mismos.length ? mismos : grupo.length ? grupo : candidatosBase
+            return (
+            <div className="mb-3">
+              <p className="mb-1.5 text-xs text-sub">
+                2) Los mejores <b style={{ color: cargoDe(cargoAlta).color }}>{cargoDe(cargoAlta).plural.toLowerCase()}</b> por rank (conducta + tickets por hora), sin local o de otros locales. O buscá a cualquiera abajo.
+                {!mismos.length && <span className="text-amber-500"> Todavía nadie tiene ese cargo cargado en otro local: se muestran los mejores de {grupo.length ? GRUPOS[grupoDe(cargoAlta)] : 'todos'}.</span>}
+              </p>
+              {rank ? (
+                <SugeridosLocal
+                  candidatos={lista} rank={rank} ventaPorLegajo={ventaPorLegajo} deshabilitado={trabajando}
+                  textoBoton={() => `Sumar como ${cargoDe(cargoAlta).n.toLowerCase()}`} onSumar={(c) => elegirAlta(c.emp, cargoAlta)}
+                  vacio="No hay legajos de esa categoría para sugerir." cuantos={6}
+                />
+              ) : (
+                <p className="flex items-center gap-2 text-xs text-sub">{errorRank ? `No se pudo armar el rank: ${errorRank}` : <><Loader2 size={13} className="animate-spin" /> Armando el rank…</>}</p>
+              )}
+            </div>
+            )
+          })()}
           {eleccion ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-ink">
                 <b>{eleccion.emp.legajo} · {eleccion.emp.nombre}</b> está en <b className="text-amber-500">{eleccion.otros.join(' y ')}</b>.
               </span>
-              <button disabled={trabajando} onClick={() => void agregarA(eleccion.emp, local, eleccion.otros)} className="btn-press flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+              <button disabled={trabajando} onClick={() => void agregarA(eleccion.emp, local, eleccion.otros, eleccion.cargo)} className="btn-press flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
                 <ArrowRightLeft size={13} /> Mover a {local}
               </button>
-              <button disabled={trabajando} onClick={() => void agregarA(eleccion.emp, local)} className="btn-press flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+              <button disabled={trabajando} onClick={() => void agregarA(eleccion.emp, local, [], eleccion.cargo)} className="btn-press flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
                 <UserPlus size={13} /> Agregar (queda en los dos)
               </button>
               <button onClick={() => setEleccion(null)} className="text-xs text-sub hover:text-ink">Cancelar</button>
@@ -862,6 +1121,51 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
                     )
                   })}
                 </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {editable && vista === 'local' && local && (
+        <div className="mb-3 rounded-2xl border border-indigo-500/30 bg-surface p-3">
+          <button onClick={() => setVerSug((v) => !v)} className="flex w-full items-center justify-between gap-2 text-left" aria-expanded={verSug}>
+            <span className="text-sm font-semibold text-ink">✨ Sugeridos para sumar a {local}</span>
+            <ChevronRight size={16} className={`text-sub transition ${verSug ? 'rotate-90' : ''}`} aria-hidden />
+          </button>
+          {verSug && (
+            <div className="mt-2">
+              <p className="mb-2 text-xs text-sub">
+                Los legajos con mejor rank (conducta + tickets por hora trabajada) que están sin local o en locales que venden menos por persona que {local}.
+                {vDest != null && <> {local} vende <b className="text-ink">$ {((datosRank?.ventaLocal.get(local) ?? 0) / 1e6).toFixed(1).replace('.', ',')} M</b> en el mes · <b className="text-ink">$ {(vDest / 1e6).toFixed(1).replace('.', ',')} M</b> por legajo ({cuantosEn.get(local) ?? 0} legajos).</>}
+                {datosRank && vDest == null && <> No hay venta de {local} en Dragon: se muestran todos.</>}
+              </p>
+              <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-sub">Grupo:</span>
+                {([['venta', 'Vendedores y PPP'], ['caja', 'Encargados, sub y cajeros'], ['', 'Todos']] as const).map(([g, t]) => (
+                  <button
+                    key={g || 'todos'} onClick={() => setGrupoSug(g)} aria-pressed={grupoSug === g}
+                    className={`btn-press rounded-lg border px-2.5 py-1 transition ${grupoSug === g ? 'border-indigo-500/60 bg-indigo-500/15 font-semibold text-indigo-400' : 'border-line bg-surface2 text-sub hover:text-ink'}`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              {rank ? (
+                <SugeridosLocal
+                  candidatos={candidatosSug} rank={rank} ventaPorLegajo={ventaPorLegajo} deshabilitado={trabajando}
+                  textoBoton={() => `Sumar a ${local}`}
+                  onSumar={(c) => { setAgregando(true); setCargoAlta(c.cargo); elegirAlta(c.emp, c.cargo); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+                  vacio={`No hay legajos sin local ni de locales que vendan menos por persona que ${local}${grupoSug ? ` (${GRUPOS[grupoSug]})` : ''}.`}
+                  pie={datosRank?.errorTickets && <p className="mt-2 text-[11px] text-amber-500">Tickets: {datosRank.errorTickets}. El rank de los que no tienen dato es solo la conducta.</p>}
+                />
+              ) : (
+                <p className="flex items-center gap-2 text-xs text-sub">{errorRank ? `No se pudo armar el rank: ${errorRank}` : <><Loader2 size={13} className="animate-spin" /> Armando el rank…</>}</p>
+              )}
+              {datosRank && (
+                <p className="mt-2 text-[11px] text-sub">
+                  Rank = 50 % conducta (100 puntos menos novedades de los últimos 6 meses: tardanza −2, ausente −6, carpeta médica −1, apercibimiento −10, suspensión −20)
+                  + 50 % tickets por hora del {ddmm(datosRank.periodo.desde)} al {ddmm(datosRank.periodo.hasta)}, en % del mejor de su grupo.
+                </p>
               )}
             </div>
           )}
@@ -944,6 +1248,14 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
         </div>
       )}
 
+      {arrastre && (
+        <div className="pointer-events-none fixed z-50 rounded-xl border-2 border-sky-500 bg-[var(--surface-solid)] px-3 py-1.5 text-xs font-semibold text-ink shadow-xl" style={{ left: arrastre.x + 14, top: arrastre.y + 14 }}>
+          {arrastre.nombre}
+          <span className="block font-normal text-sky-500">
+            {arrastre.sobre ? `↔ cambiar de lugar con ${personas.find((p) => p.legajo === arrastre.sobre)?.nombre ?? ''}` : 'soltalo sobre otro legajo'}
+          </span>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-sub">
         <span><i className="mr-1 inline-block size-2.5 rounded-sm bg-sky-500/40 align-[-1px]" />franco</span>
         <span><i className="mr-1 inline-block size-2.5 rounded-sm bg-teal-500/40 align-[-1px]" />vacaciones</span>
@@ -951,7 +1263,10 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
         <span><i className="mr-1 inline-block size-2.5 rounded-sm bg-emerald-500/40 align-[-1px]" />PPP / plan</span>
         {esCarga ? (
           <>
-            <span><b className="text-emerald-500">verde</b>: cargadas = contrato semanal · <b className="text-red-400">rojo</b>: no coincide</span>
+            <span>
+              Horas: <b className="text-red-400">rojo</b> menos del 80 % del contrato · <b className="text-amber-500">amarillo</b> le faltan · <b className="text-emerald-500">verde</b> justo · <b className="text-orange-500">naranja</b> se pasa
+            </span>
+            {editable && <span><b className="text-ink">⠿</b>: arrastrá un legajo sobre otro para cambiarlos de lugar (cargo y horario del mes)</span>}
             <span><b className="text-red-400">hora en rojo</b>: entra después de abrir o sale antes de cerrar</span>
             <span><b className="text-amber-500">•</b>: alguna semana del mes es distinta (pasá el mouse)</span>
             {!puedeEditar && <span>Solo el admin y RR. HH. pueden modificarla.</span>}

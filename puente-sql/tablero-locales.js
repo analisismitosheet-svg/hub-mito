@@ -12,6 +12,8 @@
  *     { hoja: 'billetes',  local, arqueo }               -> { billetes }
  *     { hoja: 'errores',   desde, hasta, locales: [cod] } -> { filas, fallidos }
  *     { hoja: 'articulos', local, codigo }               -> { articulos }
+ *     { hoja: 'vendedores', desde, hasta, locales? }     -> { locales: [{ local, ok, monto, vendedores: [{ legajo, tickets, monto }] }] }
+ *         (rank de legajos de RR. HH. → Carga horaria; FVEN es el legajo)
  *
  * Criterios (los del tablero / PBI):
  *   venta   = renglones de comprobantes no anulados, sin remitos ni vendedores web (999, 992);
@@ -59,9 +61,9 @@ function crear({ locales, servidor, asegurarConexion, conTope }) {
     return r.recordsets ?? []
   }
 
-  async function conCache(clave, fn) {
+  async function conCache(clave, fn, ms = CACHE_MS) {
     const c = cache.get(clave)
-    if (c && Date.now() - c.en < CACHE_MS) return c.datos
+    if (c && Date.now() - c.en < ms) return c.datos
     const datos = await fn()
     cache.set(clave, { en: Date.now(), datos })
     if (cache.size > 300) cache.clear()
@@ -220,8 +222,42 @@ SELECT CONVERT(char(10), cc.FECHA, 23) AS fecha, MIN(RTRIM(cc.HALTAFW)) AS hora 
     return { articulos: filas.map((f) => ({ ...f, unidades: num(f.unidades), precio: num(f.precio), monto: num(f.monto), dtoPromo: num(f.dtoPromo) })) }
   }
 
+  /* ---------------- VENDEDORES (todos los locales, liviano) ----------------
+   * Para el rank de RR. HH. (Carga horaria): tickets y venta por vendedor (FVEN = legajo)
+   * y la venta total de cada local. Mismo criterio de venta que el tablero. Cache 10 min. */
+  async function vendedoresLocal(l, desde, hasta) {
+    const Z = `[${l.base}].[ZooLogic]`
+    const [filas = []] = await consultar(
+      l,
+      `DECLARE @d date = CONVERT(date, @desde, 23), @h date = DATEADD(day, 1, CONVERT(date, @hasta, 23));
+       SELECT RTRIM(c.FVEN) AS legajo,
+              COUNT(DISTINCT CASE WHEN c.DESCFW NOT LIKE '%NOTADECREDITO%' THEN c.CODIGO END) AS tickets,
+              SUM(d.MNTPTOT * ${SIGNO}) AS monto
+         FROM ${Z}.COMPROBANTEVDET d JOIN ${Z}.COMPROBANTEV c ON c.CODIGO = d.CODIGO
+        WHERE c.FFCH >= @d AND c.FFCH < @h AND c.ANULADO = 0 AND c.DESCFW NOT LIKE '%REMITO%' AND RTRIM(c.FVEN) NOT IN ('999','992')
+        GROUP BY RTRIM(c.FVEN);`,
+      { desde, hasta },
+    )
+    const vendedores = filas.map((f) => ({ legajo: f.legajo, tickets: num(f.tickets), monto: num(f.monto) }))
+    return { local: l.cod, ok: true, monto: vendedores.reduce((s, v) => s + v.monto, 0), vendedores }
+  }
+
+  async function vendedores(body) {
+    const { desde, hasta } = rango(body)
+    const ls = listaLocales(body?.locales)
+    const res = await Promise.allSettled(
+      ls.map((l) => conCache(`ven|${l.cod}|${desde}|${hasta}`, () => vendedoresLocal(l, desde, hasta), 600_000)),
+    )
+    return {
+      desde,
+      hasta,
+      locales: res.map((r, i) => (r.status === 'fulfilled' ? r.value : { local: ls[i].cod, ok: false, error: String(r.reason?.message ?? r.reason).slice(0, 300) })),
+    }
+  }
+
   async function accion(body) {
     const hoja = String(body?.hoja ?? '')
+    if (hoja === 'vendedores') return vendedores(body)
     if (hoja === 'caja') return caja(body)
     if (hoja === 'billetes') return billetes(body)
     if (hoja === 'errores') return errores(body)

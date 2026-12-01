@@ -52,7 +52,10 @@ async function pedir<T>(cuerpo: Record<string, unknown>): Promise<T> {
 export const cargarCaja = (desde: string, hasta: string, locales: string[]) => pedir<RespCaja>({ hoja: 'caja', desde, hasta, locales })
 export const cargarBilletes = (local: string, arqueo: string) => pedir<{ billetes: Billete[] }>({ hoja: 'billetes', local, arqueo })
 export const cargarErrores = (desde: string, hasta: string, locales: string[]) => pedir<RespErrores>({ hoja: 'errores', desde, hasta, locales })
-export const cargarArticulos = (local: string, codigo: string) => pedir<{ articulos: ArticuloComp[] }>({ hoja: 'articulos', local, codigo })
+export interface VentaLocal { local: string; ok: boolean; error?: string; monto: number; vendedores: Array<{ legajo: string; tickets: number; monto: number }> }
+/** Tickets y venta por legajo (FVEN) en cada local: rank de RR. HH. → Carga horaria */
+export const cargarVendedores = (desde: string, hasta: string) => pedir<{ locales: VentaLocal[] }>({ hoja: 'vendedores', desde, hasta, locales: [] })
+export const cargarArticulos =(local: string, codigo: string) => pedir<{ articulos: ArticuloComp[] }>({ hoja: 'articulos', local, codigo })
 
 /** Captain Fin = códigos que empiezan con CF; el resto son locales Mito. */
 export const esCaptain = (cod: string) => /^CF/i.test(cod)
