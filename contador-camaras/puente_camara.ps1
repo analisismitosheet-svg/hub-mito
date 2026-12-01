@@ -69,11 +69,16 @@ if (-not $Camara) {
 
 Write-Host "Probando la cámara $Camara ..."
 # Puertos de la cámara -> puerto por el que sale en Tailscale (37778/5541/8081 para la cámara 1)
-$mapa = [ordered]@{ $PuertoSdk = (37777 + $Numero); 554 = (5540 + $Numero); 80 = (8080 + $Numero) }
-$abiertos = @($mapa.Keys | Where-Object { Abierto $Camara $_ 3000 })
-foreach ($k in $mapa.Keys) { Write-Host ("  puerto {0}: {1}" -f $k, $(if ($abiertos -contains $k) { 'abierto' } else { 'cerrado' })) }
+# (lista de pares y no [ordered]@{}: un diccionario ordenado indexado con un número toma la POSICIÓN, no la clave)
+$mapa = @(
+  [pscustomobject]@{ Camara = $PuertoSdk; Sale = 37777 + $Numero },
+  [pscustomobject]@{ Camara = 554;        Sale = 5540 + $Numero },
+  [pscustomobject]@{ Camara = 80;         Sale = 8080 + $Numero }
+)
+$abiertos = @($mapa | Where-Object { Abierto $Camara $_.Camara 3000 })
+foreach ($m in $mapa) { Write-Host ("  puerto {0}: {1}" -f $m.Camara, $(if ($abiertos -contains $m) { "abierto -> sale por el $($m.Sale)" } else { 'cerrado' })) }
 if ($abiertos.Count -eq 0) {
-  Write-Host "La cámara no responde en $Camara (ni 37777, ni 554, ni 80). Revisá que la IP sea la de la cámara y que esta PC la vea (ping $Camara)." -ForegroundColor Red
+  Write-Host "La cámara no responde en $Camara (ni $PuertoSdk, ni 554, ni 80). Revisá que la IP sea la de la cámara y que esta PC la vea (ping $Camara)." -ForegroundColor Red
   Read-Host 'Enter para cerrar'; exit 1
 }
 
@@ -81,10 +86,10 @@ Set-Service iphlpsvc -StartupType Automatic
 Start-Service iphlpsvc
 
 $puertos = @()
-foreach ($k in $abiertos) {
-  $e = $mapa[$k]; $puertos += $e
-  netsh interface portproxy delete v4tov4 listenport=$e listenaddress=0.0.0.0 2>$null | Out-Null
-  netsh interface portproxy add v4tov4 listenport=$e listenaddress=0.0.0.0 connectport=$k connectaddress=$Camara | Out-Null
+foreach ($m in $abiertos) {
+  $puertos += [string]$m.Sale
+  netsh interface portproxy delete v4tov4 listenport=$($m.Sale) listenaddress=0.0.0.0 2>$null | Out-Null
+  netsh interface portproxy add v4tov4 listenport=$($m.Sale) listenaddress=0.0.0.0 connectport=$($m.Camara) connectaddress=$Camara | Out-Null
 }
 
 Remove-NetFirewallRule -DisplayName $regla -ErrorAction SilentlyContinue
