@@ -212,7 +212,7 @@ const puesto=p=>[...gente].sort((a,b)=>puntaje(b)-puntaje(a)).findIndex(x=>x.id=
 /* venta del mes por local (inventada, en millones) */
 const VENTAS={'9 DE JULIO':38,'BUSTOS':21,'CF BUSTOS':17,'CF OLMOS':29,'RUTA 9':44,'WALMART':52,'WEB':12};
 const ventaPorLegajo=l=>{const n=gente.filter(p=>p.local===l).length;return n?VENTAS[l]/n:VENTAS[l]};
-let destinoSug=null, cargoSug='';
+let destinoSug=null, cargoSug='vendedores y PPP';
 
 const fmt=x=>{const h=Math.floor(x),m=Math.round((x-h)*60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')};
 const durDia=d=>d?d[1]-d[0]:0;
@@ -261,7 +261,7 @@ function renderSug(){
   const orden=[...LOCALES].sort((a,b)=>ventaPorLegajo(b)-ventaPorLegajo(a));
   const dest=destinoSug||orden[0];
   const vDest=ventaPorLegajo(dest);
-  const cands=gente.filter(p=>p.local!==dest&&ventaPorLegajo(p.local)<vDest&&(cargoSug?p.cargo===cargoSug:!['enc','sub'].includes(p.cargo)))
+  const cands=gente.filter(p=>p.local!==dest&&ventaPorLegajo(p.local)<vDest&&(!cargoSug||GRUPO_TK[p.cargo]===cargoSug))
     .sort((a,b)=>puntaje(b)-puntaje(a)).slice(0,6);
   document.getElementById('sug').innerHTML=`
     <h2>✨ Sugerencias de traslado</h2>
@@ -269,7 +269,7 @@ function renderSug(){
     <div class="ctrl">Llevar gente a
       <select id="selDest">${orden.map(l=>`<option ${l===dest?'selected':''}>${l}</option>`).join('')}</select>
       <span>vende <b style="color:var(--txt)">${$m(VENTAS[dest])}</b> en el mes · <b style="color:var(--txt)">${$m(vDest)}</b> por legajo (${gente.filter(p=>p.local===dest).length} legajos)</span>
-      · cargo <select id="selCargo"><option value="">Cajeros, vendedores y PPP</option>${CARGOS.map(c=>`<option value="${c.k}" ${c.k===cargoSug?'selected':''}>${c.n}</option>`).join('')}</select>
+      · grupo <select id="selCargo">${[['vendedores y PPP','Vendedores y PPP'],['enc, sub y cajeros','Encargados, sub encargados y cajeros'],['','Todos']].map(([v,t])=>`<option value="${v}" ${v===cargoSug?'selected':''}>${t}</option>`).join('')}</select>
     </div>
     <div class="cands">${cands.length?cands.map((p,i)=>{const s=puntaje(p),nv=nivel(s);return `
       <div class="cand ${i===0?'top':''}" style="--n:${nv.c}">
