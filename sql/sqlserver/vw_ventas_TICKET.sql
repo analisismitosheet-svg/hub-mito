@@ -17,6 +17,7 @@
 --   DRAGONFISH_ESPINOD -> ESPINOD
 --   DRAGONFISH_RIVERAD -> RIVERAD   (sumado 2026-10-30; replicada aca desde el 23/10)
 --   DRAGONFISH_RUTA9D2 -> RUTA9D2   (de la replica desde el 30/11/2026)
+--   [MITO] DRAGONFISH_CFRA -> CFRA  (sin replica: servidor principal, desde 01/12/2026)
 -- DRAGONFISH_CFU es una FRANQUICIA (CF Ushuaia): no va nunca en ventas/conversion.
 --
 -- Criterio (2026-11-02, igual que Objetivos / ventas_locales_dia de sync-ventas-locales.js):
@@ -149,6 +150,21 @@ FROM (
          C.DESCFW COLLATE DATABASE_DEFAULT, C.FTOTAL * C.SIGNOMOV
   FROM DRAGONFISH_RUTA9D2.ZooLogic.COMPROBANTEV AS C
   WHERE C.ANULADO = 0 AND (C.DESCFW LIKE 'TICKET%' OR C.DESCFW LIKE 'FACTURAELECTRONICA%' OR C.DESCFW LIKE 'NOTADECREDITOELECTRONICA%') AND C.FFCH >= DATEADD(day, -180, CONVERT(date, GETDATE()))
+
+  UNION ALL
+
+  -- CF Paseo Rivera (2026-12-01): sin replica en esta PC, sale del servidor principal.
+  -- Cuando el Replicador copie DRAGONFISH_CFRA aca, pasarlo a lectura local como los demas.
+  SELECT 'CFRA', Q.FECHA,
+         TRY_CAST(LEFT(LTRIM(COALESCE(NULLIF(LTRIM(RTRIM(Q.HALTAFW)), ''), Q.FHORA)), 2) AS int),
+         Q.DESCFW COLLATE DATABASE_DEFAULT, Q.FTOTAL * Q.SIGNOMOV
+  FROM OPENQUERY([MITO], '
+    SELECT CAST(C.FFCH AS date) AS FECHA, C.HALTAFW, C.FHORA, C.DESCFW, C.FTOTAL, C.SIGNOMOV
+    FROM DRAGONFISH_CFRA.ZooLogic.COMPROBANTEV AS C
+    WHERE C.ANULADO = 0
+      AND (C.DESCFW LIKE ''TICKET%'' OR C.DESCFW LIKE ''FACTURAELECTRONICA%'' OR C.DESCFW LIKE ''NOTADECREDITOELECTRONICA%'')
+      AND C.FFCH >= DATEADD(day, -180, CONVERT(date, GETDATE()))
+  ') AS Q
 ) AS T
 GROUP BY T.LOCAL, T.FECHA, CASE WHEN T.FECHA >= DATEADD(day, -7, CONVERT(date, GETDATE())) THEN T.HORA END;
 GO
