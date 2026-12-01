@@ -46,6 +46,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -423,6 +424,7 @@ class Persona:
     ultima_entrada: float = -1e12
     registro: tuple[float, int, tuple[str, ...]] | None = None  # (cuándo, tramo, campos) de su última entrada de cliente
     empleado: bool = False          # reconocida por el uniforme: sus entradas no cuentan como clientes
+    nombre_personal: str | None = None  # si la cara la reconoció: su nombre (para la etiqueta del video)
     tid: int | None = None          # pista que la está siguiendo ahora
     visto: float = -1e12
     x: float = 0.0                  # última posición vista (0..1)
@@ -887,6 +889,7 @@ class Camara(threading.Thread):
                     p.cara_nombre = r[0]
                     if p.persona is not None:
                         p.persona.empleado = True
+                        p.persona.nombre_personal = r[0]
                     log.info("[%s] id %s es del personal por la cara: %s (parecido %.2f)", self.nombre, p.tid, r[0], r[1])
                     self.corregir_entrada(p, ahora)
         if not self.reid:
@@ -1068,13 +1071,27 @@ class Camara(threading.Thread):
                 cv2.polylines(img, [z.pixeles(ancho, alto)], True, color, 1)
         self.anotar_grupos(img)
         ahora = self.reloj()
-        for p in self.pistas.values():  # personal reconocido por la cara: no cuenta
-            if p.cara_nombre and p.caja and ahora - p.visto < 1.0:
+        for p in self.pistas.values():  # personal (cara o uniforme): no cuenta; con la cara, su nombre
+            persona_emp = p.persona is not None and p.persona.empleado
+            if (p.cara_nombre or persona_emp) and p.caja and ahora - p.visto < 1.0:
                 x1, y1, x2, y2 = p.caja
+                nombre = p.cara_nombre or (p.persona.nombre_personal if p.persona is not None else None)
+                texto = self.etiqueta_personal(nombre)
+                (tw, th), _ = cv2.getTextSize(texto, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+                y_txt = max(th + 6, y1 - 6)
                 cv2.rectangle(img, (x1, y1), (x2, y2), (255, 255, 255), 3)
-                cv2.rectangle(img, (x1, max(0, y1 - 24)), (x1 + 86, max(24, y1)), (255, 255, 255), -1)
-                cv2.putText(img, "Personal", (x1 + 4, max(18, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2, cv2.LINE_AA)
+                cv2.rectangle(img, (x1, y_txt - th - 6), (x1 + tw + 8, y_txt + 4), (255, 255, 255), -1)
+                cv2.putText(img, texto, (x1 + 4, y_txt), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2, cv2.LINE_AA)
         return img
+
+    @staticmethod
+    def etiqueta_personal(nombre: str | None) -> str:
+        """Nombre del empleado para escribir arriba de su caja (OpenCV no dibuja tildes ni ñ)."""
+        if not nombre:
+            return "Personal"
+        limpio = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode()
+        limpio = " ".join(limpio.split()).title()
+        return limpio if len(limpio) <= 24 else limpio[:23] + "."
 
     # Colores (BGR) para distinguir grupos que están en pantalla a la vez
     COLORES_GRUPO = ((0, 140, 255), (255, 0, 255), (0, 255, 0), (255, 255, 0), (80, 80, 255), (255, 120, 0))
