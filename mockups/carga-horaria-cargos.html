@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carga horaria por cargos</title>
+<style>
+  :root{
+    --bg:#0b1120; --card:#131c2e; --card2:#1a2438; --borde:#2a3650; --txt:#e2e8f0; --sub:#8b9ab3; --acento:#0ea5e9;
+    --c-enc:#f59e0b; --c-sub:#a855f7; --c-caj:#06b6d4; --c-ven:#3b82f6; --c-ppp:#22c55e;
+    --falta:#ef4444; --justo:#10b981; --pasa:#f97316; --poco:#eab308;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px system-ui,'Segoe UI',sans-serif;padding:16px}
+  h1{font-size:22px;margin:0 0 2px;display:flex;align-items:center;gap:8px}
+  .nota{color:var(--sub);font-size:13px;margin:0 0 12px}
+  .maqueta{font-size:12px;color:#fbbf24;border:1px dashed #fbbf2466;border-radius:10px;padding:8px 12px;margin-bottom:14px;line-height:1.5}
+  .barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+  .pill{background:var(--card);border:1px solid var(--borde);border-radius:12px;padding:6px 12px;font-size:13px}
+  .pill b{color:var(--acento)}
+  .leyenda{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--sub);margin-bottom:12px}
+  .leyenda span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:12px;height:12px;border-radius:4px;display:inline-block}
+
+  .tabla{background:var(--card);border:1px solid var(--borde);border-radius:16px;padding:10px;overflow-x:auto}
+  .grid{min-width:1180px}
+  .fila{display:grid;grid-template-columns:28px 230px 92px repeat(7,1fr);gap:6px;align-items:stretch;margin-bottom:6px}
+  .cab{font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em}
+  .cab .d{background:#3b1d2a;color:#fda4af;border-radius:10px;text-align:center;padding:6px 0;font-weight:700;text-transform:none;font-size:13px}
+  .cab .d small{display:block;font-weight:400;color:#fb7185aa;font-size:10px}
+
+  .grupo{display:flex;align-items:center;gap:8px;margin:14px 0 6px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+  .grupo .linea{flex:1;height:1px;background:var(--borde)}
+  .grupo .cnt{font-weight:500;color:var(--sub);text-transform:none;letter-spacing:0}
+
+  .asa{display:flex;align-items:center;justify-content:center;color:var(--sub);cursor:grab;border-radius:8px;touch-action:none;user-select:none}
+  .asa:hover{background:var(--card2);color:var(--txt)}
+  .leg{position:relative;background:var(--card2);border-radius:10px;padding:7px 10px 7px 14px;overflow:hidden;cursor:grab;touch-action:none;user-select:none}
+  .leg::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--cargo)}
+  .leg .cargo{font-size:10.5px;font-weight:700;color:var(--cargo);text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:6px}
+  .leg select{background:transparent;border:1px solid transparent;color:var(--cargo);font:inherit;font-weight:700;text-transform:uppercase;border-radius:6px;padding:0 2px;cursor:pointer}
+  .leg select:hover{border-color:var(--borde)}
+  .leg select option{background:var(--card);color:var(--txt)}
+  .leg .nom{font-weight:700;font-size:13px;line-height:1.2;margin-top:2px}
+  .leg .num{font-size:11px;color:var(--sub)}
+
+  .hs{border-radius:10px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--carga);text-align:center}
+  .hs .c{background:#0b1120;padding:5px 0;font-weight:700}
+  .hs .r{background:color-mix(in srgb,var(--carga) 28%,transparent);color:var(--carga);font-weight:800;padding:5px 0;font-size:13px}
+  .hs .bar{height:4px;background:#0b1120}
+  .hs .bar i{display:block;height:100%;background:var(--carga)}
+
+  .cel{border-radius:10px;border:1px solid #1f4250;background:#0f2530;display:flex;flex-direction:column;justify-content:center;text-align:center;font-size:12.5px;transition:background .3s}
+  .cel .t{display:flex}
+  .cel .t span{flex:1;padding:6px 0}
+  .cel .t span+span{border-left:1px solid #1f4250}
+  .cel .tot{font-size:11px;color:var(--sub);border-top:1px solid #1f4250;padding:3px 0}
+  .cel.franco{background:#0f1a24;border-style:dashed;color:var(--sub)}
+  .cel.franco .t span{color:#475569}
+
+  .fila.persona{border-radius:12px;transition:transform .25s, box-shadow .2s, background .2s}
+  .fila.persona.destino{background:#0ea5e91f;box-shadow:0 0 0 2px var(--acento)}
+  .fila.persona.origen{opacity:.35}
+  .fila.persona.flash .cel{background:#0ea5e933}
+  .fantasma{position:fixed;pointer-events:none;z-index:50;background:var(--card2);border:2px solid var(--acento);border-radius:12px;padding:8px 12px;font-weight:700;box-shadow:0 12px 30px #0009;font-size:13px}
+  .fantasma small{display:block;color:var(--acento);font-weight:500;font-size:11px}
+
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(80px);background:#052e2b;border:1px solid var(--justo);color:#a7f3d0;padding:10px 16px;border-radius:12px;font-size:13px;transition:transform .3s;z-index:60;display:flex;gap:12px;align-items:center}
+  .toast.on{transform:translateX(-50%) translateY(0)}
+  .toast button{background:none;border:1px solid #10b98188;color:#a7f3d0;border-radius:8px;padding:3px 10px;cursor:pointer}
+  .tip{font-size:12px;color:var(--sub);margin-top:10px}
+  .resumen{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .resumen .pill{display:flex;align-items:center;gap:6px}
+</style>
+</head>
+<body>
+<h1>🗓️ Carga horaria</h1>
+<p class="nota">Un horario semanal por mes: lo que cargás en un día se repite todas las semanas del mes.</p>
+<div class="maqueta"><b>MAQUETA</b> — probalo acá mismo:<br>
+  1) <b>Arrastrá</b> un legajo (de la tarjeta con el nombre o del ⠿) y soltalo sobre otro: <b>se intercambian los horarios</b> de toda la semana (cada uno conserva su cargo y sus horas de contrato).<br>
+  2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado y sub encargado: uno solo; cajeros, vendedores y PPP: varios).<br>
+  3) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
+
+<div class="barra">
+  <div class="pill">Local <b>RUTA 9</b></div>
+  <div class="pill">Diciembre 2026 · del 26/11 al 25/12</div>
+  <div class="pill">Apertura lunes a domingos · <b>9 a 21 hs</b></div>
+</div>
+<div class="resumen" id="resumen"></div>
+<div class="leyenda">
+  <span><i class="dot" style="background:var(--falta)"></i>Muy por debajo (&lt; 80 %)</span>
+  <span><i class="dot" style="background:var(--poco)"></i>Le faltan horas (80–99 %)</span>
+  <span><i class="dot" style="background:var(--justo)"></i>Justo el contrato</span>
+  <span><i class="dot" style="background:var(--pasa)"></i>Se pasa del contrato</span>
+</div>
+
+<div class="tabla"><div class="grid" id="grid"></div></div>
+<p class="tip">En celular/tablet: mantené apretada la tarjeta y arrastrá. Si te equivocás, “Deshacer” en el aviso de abajo.</p>
+<div class="toast" id="toast"><span id="toastTxt"></span><button id="deshacer">Deshacer</button></div>
+
+<script>
+const DIAS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const CARGOS=[
+  {k:'enc',n:'Encargado',max:1,col:'var(--c-enc)',ic:'★'},
+  {k:'sub',n:'Sub encargado',max:1,col:'var(--c-sub)',ic:'☆'},
+  {k:'caj',n:'Cajero',plural:'Cajeros',col:'var(--c-caj)',ic:'$'},
+  {k:'ven',n:'Vendedor',plural:'Vendedores',col:'var(--c-ven)',ic:'●'},
+  {k:'ppp',n:'PPP',plural:'PPP',col:'var(--c-ppp)',ic:'◆'},
+];
+const M=(a,b)=>[a,b];
+let gente=[
+ {id:1,leg:589,nom:'FUNES MATASSINI JOAQUIN IGNACIO',cargo:'enc',con:48,h:[M(9,17),M(9,17),M(9,17),null,M(9,17),M(13,21),M(13,21)]},
+ {id:2,leg:592,nom:'GUZMAN MICAELA ANAHI',cargo:'sub',con:48,h:[M(13,21),M(13,21),null,M(9,17),M(13,21),M(9,17),M(9,17)]},
+ {id:3,leg:935,nom:'ACQUARO CONSTANZA ARIADNA',cargo:'caj',con:31.5,h:[M(9,13.5),M(9,13.5),M(9,13.5),M(9,13.5),null,M(9,13.5),M(9,13.5)]},
+ {id:4,leg:932,nom:'FERNANDEZ MARIA SOL',cargo:'caj',con:31.5,h:[M(16.5,21),null,M(16.5,21),M(16.5,21),M(16.5,21),M(16.5,21),null]},
+ {id:5,leg:1286,nom:'GONZALEZ BECERRA ROMINA ABIGAIL',cargo:'ven',con:31.5,h:[M(9,13.5),M(16.5,21),M(9,13.5),null,M(9,13.5),M(16.5,21),M(16.5,21)]},
+ {id:6,leg:1301,nom:'PEREYRA LUCAS MATIAS',cargo:'ven',con:31.5,h:[null,M(9,13.5),M(16.5,21),M(9,13.5),M(16.5,21),M(9,13.5),M(9,15)]},
+ {id:7,leg:1322,nom:'SOSA CAMILA BELEN',cargo:'ven',con:36,h:[M(13,19),M(13,19),M(13,19),M(13,19),M(15,21),M(15,21),M(15,21)]},
+ {id:8,leg:1340,nom:'RIOS AGUSTIN',cargo:'ppp',con:24,h:[M(9,13),M(9,13),M(9,13),M(9,13),null,null,null]},
+ {id:9,leg:1355,nom:'MOLINA ABRIL',cargo:'ppp',con:24,h:[null,null,null,M(17,21),M(17,21),M(17,21),M(17,21)]},
+];
+const fmt=x=>{const h=Math.floor(x),m=Math.round((x-h)*60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')};
+const durDia=d=>d?d[1]-d[0]:0;
+const total=p=>p.h.reduce((s,d)=>s+durDia(d),0);
+const colorCarga=p=>{const r=total(p)/p.con;return r<.8?'var(--falta)':r<.999?'var(--poco)':r<=1.001?'var(--justo)':'var(--pasa)'};
+const cargo=k=>CARGOS.find(c=>c.k===k);
+
+function render(){
+  const g=document.getElementById('grid');
+  let html='<div class="fila cab"><div></div><div style="align-self:end;padding:0 0 6px 4px">Legajo</div><div style="align-self:end;text-align:center;font-size:10px;text-transform:none">horas semana<br>contrato / cargadas</div>'+
+    DIAS.map(d=>`<div class="d">${d}<small>entrada · salida</small></div>`).join('')+'</div>';
+  for(const c of CARGOS){
+    const lista=gente.filter(p=>p.cargo===c.k);
+    const extra=c.max&&lista.length>c.max?` <span style="color:var(--falta)">· solo puede haber ${c.max}</span>`:'';
+    const vacio=!lista.length?` <span class="cnt">· sin asignar</span>`:'';
+    html+=`<div class="grupo" style="color:${c.col}">${c.ic} ${lista.length>1&&c.plural?c.plural:c.n}<span class="cnt">${lista.length?lista.length:''}</span>${vacio}${extra}<span class="linea"></span></div>`;
+    for(const p of lista){
+      const tot=total(p), pct=Math.min(100,tot/p.con*100);
+      html+=`<div class="fila persona" data-id="${p.id}" style="--cargo:${c.col};--carga:${colorCarga(p)}">
+        <div class="asa" data-drag>⠿</div>
+        <div class="leg" data-drag>
+          <div class="cargo">${c.ic} <select data-cargo="${p.id}">${CARGOS.map(o=>`<option value="${o.k}" ${o.k===p.cargo?'selected':''}>${o.n}</option>`).join('')}</select></div>
+          <div class="nom">${p.nom}</div><div class="num">${p.leg}</div>
+        </div>
+        <div class="hs"><div class="c">${String(p.con).replace('.',',')}</div><div class="r">${fmt(tot)}</div><div class="bar"><i style="width:${pct}%"></i></div></div>
+        ${p.h.map(d=>d?`<div class="cel"><div class="t"><span>${fmt(d[0])}</span><span>${fmt(d[1])}</span></div><div class="tot">${fmt(durDia(d))} hs</div></div>`
+                      :`<div class="cel franco"><div class="t"><span>–</span><span>–</span></div><div class="tot">Franco</div></div>`).join('')}
+      </div>`;
+    }
+  }
+  g.innerHTML=html;
+  // resumen
+  const cnt=k=>gente.filter(p=>p.cargo===k).length;
+  const cub=DIAS.map((_,i)=>gente.filter(p=>p.h[i]).length);
+  document.getElementById('resumen').innerHTML=
+    CARGOS.map(c=>`<div class="pill"><i class="dot" style="background:${c.col}"></i>${c.plural||c.n}: <b style="color:${c.col}">${cnt(c.k)}</b></div>`).join('')+
+    `<div class="pill">Fuera de contrato: <b style="color:var(--falta)">${gente.filter(p=>Math.abs(total(p)-p.con)>.01).length}</b></div>`;
+}
+
+/* ---------- cambiar cargo ---------- */
+document.addEventListener('change',e=>{
+  const id=e.target.dataset.cargo; if(!id)return;
+  const p=gente.find(x=>x.id==id), nuevo=e.target.value, c=cargo(nuevo);
+  const ocupante=c.max?gente.find(x=>x.cargo===nuevo&&x.id!==p.id):null;
+  guardarDeshacer();
+  if(ocupante){ ocupante.cargo=p.cargo; avisar(`${corto(p)} pasa a ${c.n}; ${corto(ocupante)} pasa a ${cargo(ocupante.cargo).n}`); }
+  else avisar(`${corto(p)} ahora es ${c.n}`);
+  p.cargo=nuevo; render(); flash([p.id]);
+});
+document.addEventListener('pointerdown',e=>{ if(e.target.closest('select')) e.stopPropagation(); },true);
+
+/* ---------- arrastrar e intercambiar ---------- */
+let drag=null;
+document.addEventListener('pointerdown',e=>{
+  if(e.target.closest('select'))return;
+  const h=e.target.closest('[data-drag]'); if(!h)return;
+  const fila=h.closest('.persona'); const p=gente.find(x=>x.id==fila.dataset.id);
+  drag={id:p.id,fila,x0:e.clientX,y0:e.clientY,activo:false,dest:null};
+  h.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  if(!drag.activo){
+    if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<6)return;
+    drag.activo=true; drag.fila.classList.add('origen');
+    const p=gente.find(x=>x.id===drag.id);
+    drag.ghost=Object.assign(document.createElement('div'),{className:'fantasma',innerHTML:`${p.nom}<small>soltalo sobre otro legajo para cambiar horarios</small>`});
+    document.body.appendChild(drag.ghost);
+  }
+  drag.ghost.style.left=(e.clientX+12)+'px'; drag.ghost.style.top=(e.clientY+12)+'px';
+  drag.ghost.style.display='none';
+  const bajo=document.elementFromPoint(e.clientX,e.clientY)?.closest('.persona');
+  drag.ghost.style.display='';
+  document.querySelectorAll('.destino').forEach(x=>x.classList.remove('destino'));
+  drag.dest=null;
+  if(bajo&&bajo!==drag.fila){bajo.classList.add('destino');drag.dest=+bajo.dataset.id;
+    drag.ghost.querySelector('small').textContent='↔ intercambiar con '+corto(gente.find(x=>x.id===drag.dest));}
+  else if(drag.ghost) drag.ghost.querySelector('small').textContent='soltalo sobre otro legajo para cambiar horarios';
+});
+document.addEventListener('pointerup',()=>{
+  if(!drag)return;
+  const d=drag; drag=null;
+  d.ghost?.remove(); d.fila.classList.remove('origen');
+  document.querySelectorAll('.destino').forEach(x=>x.classList.remove('destino'));
+  if(!d.activo||!d.dest)return;
+  const a=gente.find(x=>x.id===d.id), b=gente.find(x=>x.id===d.dest);
+  guardarDeshacer();
+  [a.h,b.h]=[b.h,a.h];
+  render(); flash([a.id,b.id]);
+  avisar(`Horarios intercambiados: ${corto(a)} ↔ ${corto(b)}`);
+});
+
+/* ---------- utilidades ---------- */
+const corto=p=>{const w=p.nom.split(' ');return w[w.length-1].charAt(0)+w[w.length-1].slice(1).toLowerCase()+' '+w[0].charAt(0)+w[0].slice(1).toLowerCase()};
+let pila=[];
+function guardarDeshacer(){pila.push(JSON.stringify(gente))}
+document.getElementById('deshacer').onclick=()=>{if(!pila.length)return;gente=JSON.parse(pila.pop());render();avisar('Listo, se deshizo el último cambio')};
+let tt;function avisar(t){const el=document.getElementById('toast');document.getElementById('toastTxt').textContent=t;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),4000)}
+function flash(ids){ids.forEach(id=>{const f=document.querySelector(`.persona[data-id="${id}"]`);if(!f)return;f.classList.add('flash');setTimeout(()=>f.classList.remove('flash'),700)})}
+render();
+</script>
+</body>
+</html>
