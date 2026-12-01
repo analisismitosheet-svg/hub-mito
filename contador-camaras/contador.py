@@ -41,6 +41,7 @@ import itertools
 import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -83,7 +84,11 @@ def cargar_config(ruta: Path = BASE / "config.json") -> dict:
 def url_rtsp(cfg: dict, cam: dict) -> str:
     """URL RTSP de Dahua: rtsp://usuario:clave@ip:554/cam/realmonitor?channel=N&subtype=S"""
     if cam.get("rtsp"):
-        return cam["rtsp"]
+        # URL propia (cámara IP por puente): la calidad elegida en el hub (substream) igual manda
+        url = cam["rtsp"]
+        if "substream" in cam and re.search(r"[?&]subtype=\d+", url):
+            url = re.sub(r"([?&]subtype=)\d+", rf"\g<1>{int(cam['substream'])}", url)
+        return url
     dvr = cfg["dvr"]
     usuario = urllib.parse.quote(dvr["usuario"], safe="")
     clave = urllib.parse.quote(dvr["clave"], safe="")
