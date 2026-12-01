@@ -126,7 +126,7 @@
   1) <b>Arrastrá</b> un legajo (de la tarjeta con el nombre o del ⠿) y soltalo sobre otro: <b>los legajos se cambian de lugar</b>. Cada uno toma el lugar del otro con su cargo y su horario de la semana; las horas de contrato viajan con la persona.<br>
   2) <b>Cargo</b>: tocá el cargo arriba del nombre y elegí Encargado / Sub encargado / Cajero / Vendedor / PPP. La fila se ordena sola en su grupo (encargado y sub encargado: uno solo; cajeros, vendedores y PPP: varios).<br>
   3) <b>Cambiar de local</b>: botón <b>⇄ Local</b> en la tarjeta → elegís el local y el legajo pasa allá con su horario (si allá ya hay encargado o sub encargado, entra como vendedor).<br>
-  4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses; eso se combina con los <b>tickets por hora trabajada</b> (tickets del mes ÷ horas semanales cargadas × 4,33), en % contra el mejor de su grupo en la empresa: <b>encargados, sub encargados y cajeros</b> por un lado y <b>vendedores y PPP</b> por el otro (el mejor de cada grupo es el 100 %, el resto de ahí para abajo). Por defecto mitad y mitad; los pesos se editan abajo del panel. Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugerencias de traslado</b> propone a los mejores de locales que venden menos para el local que más vende por legajo.<br>
+  4) <b>Rank por novedades</b>: cada legajo arranca con 100 puntos y resta por tardanzas, ausentes, carpeta médica, apercibimientos y suspensiones de los últimos 6 meses; eso se combina con los <b>tickets por hora trabajada</b> (tickets del mes ÷ horas semanales cargadas × 4,33), en % contra el mejor de su grupo en la empresa: <b>encargados, sub encargados y cajeros</b> por un lado y <b>vendedores y PPP</b> por el otro (el mejor de cada grupo es el 100 %, el resto de ahí para abajo). Por defecto mitad y mitad; los pesos se editan abajo del panel. Pasá el mouse por el <b>#puesto</b> para ver el detalle. El panel <b>Sugeridos para sumar</b> propone, para el local que estás viendo, a los mejores que están sin local o en locales que venden menos por persona.<br>
   5) <b>＋ Agregar legajo</b>: elegís la categoría y te sugiere los mejores de esa categoría por rank (los sin local y los de otros locales); también podés buscar cualquier legajo por nombre o número.<br>
   6) <b>Color por carga</b>: el cuadro de horas cambia de color según lo cargado en la semana contra el contrato.</div>
 
@@ -279,26 +279,25 @@ function render(){
 /* ---------- sugerencias de traslado ---------- */
 const $m=x=>'$ '+x.toFixed(1).replace('.',',')+' M';
 function renderSug(){
-  const orden=[...LOCALES].sort((a,b)=>ventaPorLegajo(b)-ventaPorLegajo(a));
-  const dest=destinoSug||orden[0];
+  const dest=localActual;   // siempre el local que estás viendo
   const vDest=ventaPorLegajo(dest);
-  const cands=gente.filter(p=>p.local!==dest&&ventaPorLegajo(p.local)<vDest&&(!cargoSug||GRUPO_TK[p.cargo]===cargoSug))
+  // libres (sin local) + los de locales que venden menos por persona que este
+  const cands=gente.filter(p=>p.local!==dest&&(p.local===''||ventaPorLegajo(p.local)<vDest)&&(!cargoSug||GRUPO_TK[p.cargo]===cargoSug))
     .sort((a,b)=>puntaje(b)-puntaje(a)).slice(0,6);
   document.getElementById('sug').innerHTML=`
-    <h2>✨ Sugerencias de traslado</h2>
-    <p class="sub">Los legajos con mejor rank (conducta + tickets por hora trabajada) de locales que venden menos por persona, para el local que más vende por persona.</p>
-    <div class="ctrl">Llevar gente a
-      <select id="selDest">${orden.map(l=>`<option ${l===dest?'selected':''}>${l}</option>`).join('')}</select>
-      <span>vende <b style="color:var(--txt)">${$m(VENTAS[dest])}</b> en el mes · <b style="color:var(--txt)">${$m(vDest)}</b> por legajo (${gente.filter(p=>p.local===dest).length} legajos)</span>
+    <h2>✨ Sugeridos para sumar a ${dest}</h2>
+    <p class="sub">Los legajos con mejor rank (conducta + tickets por hora trabajada) que están sin local o en locales que venden menos por persona que ${dest}.</p>
+    <div class="ctrl">
+      <span>${dest} vende <b style="color:var(--txt)">${$m(VENTAS[dest])}</b> en el mes · <b style="color:var(--txt)">${$m(vDest)}</b> por legajo (${gente.filter(p=>p.local===dest).length} legajos)</span>
       · grupo <select id="selCargo">${[['vendedores y PPP','Vendedores y PPP'],['enc, sub y cajeros','Encargados, sub encargados y cajeros'],['','Todos']].map(([v,t])=>`<option value="${v}" ${v===cargoSug?'selected':''}>${t}</option>`).join('')}</select>
     </div>
     <div class="cands">${cands.length?cands.map((p,i)=>{const s=puntaje(p),nv=nivel(s);return `
       <div class="cand ${i===0?'top':''}" style="--n:${nv.c}">
-        <div class="r1"><div><div class="nm">${i===0?'🏆 ':''}${p.nom}</div><div class="meta">${p.leg} · ${cargo(p.cargo).n} · hoy en <b>${p.local}</b> (${$m(ventaPorLegajo(p.local))}/legajo)</div></div><div class="pt">${s}</div></div>
+        <div class="r1"><div><div class="nm">${i===0?'🏆 ':''}${p.nom}</div><div class="meta">${p.leg} · ${cargo(p.cargo).n} · ${p.local?`hoy en <b>${p.local}</b> (${$m(ventaPorLegajo(p.local))}/legajo)`:'<b class="sinloc">sin local</b>'}</div></div><div class="pt">${s}</div></div>
         <div class="meta">Conducta <b style="color:var(--txt)">${conducta(p)}</b> · Tickets/h <b style="color:${colPct(pctVta(p))}">${pctVta(p)} %</b> del mejor de ${GRUPO_TK[p.cargo]} (${tkh(p)})</div>
         <div class="nov">${p.nov.some(Boolean)?NOV.map((n,j)=>p.nov[j]?`<span style="--c:${n.col}">${n.n} ${p.nov[j]}</span>`:'').join(''):'<span style="--c:#34d399">Sin novedades</span>'}</div>
-        <button data-sugmover="${p.id}" data-a="${dest}">Mover a ${dest}</button>
-      </div>`}).join(''):'<div class="meta">No hay candidatos de locales que vendan menos por persona.</div>'}</div>
+        <button data-sugmover="${p.id}" data-a="${dest}">Sumar a ${dest}</button>
+      </div>`}).join(''):`<div class="meta">No hay legajos libres ni de locales que vendan menos por persona que ${dest}.</div>`}</div>
     <div class="pesos"><label><b style="color:var(--txt)">Peso de tickets/hora en el rank</b> <input type="number" min="0" max="100" value="${PESO_VTA}" data-pesovta> %</label> · Puntos que resta cada novedad:${NOV.map((n,i)=>`<label>${n.n} <input type="number" min="0" value="${n.peso}" data-peso="${i}"></label>`).join('')}</div>`;
 }
 document.addEventListener('change',e=>{
@@ -371,7 +370,7 @@ function moverLocal(p,dest){
   if(c.max&&gente.some(x=>x.local===dest&&x.cargo===p.cargo)){p.cargo='ven';extra=` (allá ya hay ${c.n.toLowerCase()}: entra como Vendedor)`}
   const desde=p.local; p.local=dest; cerrarMenu(); render();
   document.querySelector(`[data-local="${dest}"]`)?.classList.add('llega');
-  avisar(`${corto(p)} pasó de ${desde} a ${dest}${extra}`);
+  avisar(desde?`${corto(p)} pasó de ${desde} a ${dest}${extra}`:`${corto(p)} (sin local) se sumó a ${dest}${extra}`);
 }
 let menu=null;
 const cerrarMenu=()=>{menu?.remove();menu=null};
