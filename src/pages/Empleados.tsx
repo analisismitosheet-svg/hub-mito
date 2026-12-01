@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   Loader2, Plus, Trash2, Pencil, Search, SearchX, X, Upload, MapPin,
-  Users, ClipboardList, UserMinus, UserX, Copy, Check, Flag,
+  Users, ClipboardList, UserMinus, UserX, Copy, Check, Flag, Download,
 } from 'lucide-react'
 import Layout from '@/components/Layout'
 import AppCard from '@/components/AppCard'
@@ -400,6 +400,37 @@ export default function Empleados() {
     await cargar()
   }
 
+  /** Baja a Excel lo que se ve: las columnas de esta categoría y solo los legajos filtrados, en el orden de la tabla. */
+  async function exportarExcel() {
+    try {
+      const XLSX = await import('xlsx')
+      const encabezado = columnas.map((c) => COLUMNAS[c].label)
+      const filas = filtrados.map((e) => columnas.map((clave) => {
+        const tipo = COLUMNAS[clave]?.tipo
+        const v = valor(e, clave)
+        if (tipo === 'numero' && v != null && String(v).trim() !== '' && !Number.isNaN(Number(v))) return Number(v)
+        if (tipo === 'fecha') {
+          const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+          if (m) return new Date(+m[1], +m[2] - 1, +m[3])
+        }
+        const t = texto(e, clave)
+        return t === '-' ? '' : t
+      }))
+      const ws = XLSX.utils.aoa_to_sheet([encabezado, ...filas], { cellDates: true, dateNF: 'dd/mm/yyyy' })
+      ws['!cols'] = columnas.map((c, i) => ({
+        wch: Math.min(40, Math.max(COLUMNAS[c].label.length, ...filas.map((f) => (f[i] instanceof Date ? 10 : String(f[i]).length))) + 2),
+      }))
+      ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: columnas.length - 1 } }) }
+      const wb = XLSX.utils.book_new()
+      const cat = CATEGORIAS.find((c) => c.estado === estado)?.titulo ?? estado
+      XLSX.utils.book_append_sheet(wb, ws, cat.slice(0, 31))
+      const hoy = new Date().toISOString().slice(0, 10)
+      XLSX.writeFile(wb, `Empleados - ${cat}${hayFiltros ? ' (filtrado)' : ''} ${hoy}.xlsx`)
+    } catch {
+      setError('No se pudo generar el Excel.')
+    }
+  }
+
   /** Copia los valores de una columna (lo filtrado, en el orden de la tabla), uno por renglón. */
   async function copiarColumna(clave: string) {
     const vals = filtrados.map((e) => { const t = texto(e, clave); return t === '-' ? '' : t })
@@ -621,8 +652,16 @@ export default function Empleados() {
         {hayFiltros && (
           <button onClick={() => { setBusqueda(''); setFiltros({}) }} className="btn-press rounded-lg border border-line bg-surface2 px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-line">Limpiar filtros</button>
         )}
+        <button
+          onClick={() => void exportarExcel()}
+          disabled={cargando || filtrados.length === 0}
+          title={`Bajar a Excel lo filtrado (${filtrados.length} legajos)`}
+          className="btn-press ml-auto inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50"
+        >
+          <Download size={15} aria-hidden /> Exportar Excel
+        </button>
         {puedeCrear && (
-          <button onClick={() => fileRef.current?.click()} disabled={importando} className="btn-press ml-auto inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface2 px-3 py-2 text-sm font-medium text-ink hover:bg-line disabled:opacity-50">
+          <button onClick={() => fileRef.current?.click()} disabled={importando} className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface2 px-3 py-2 text-sm font-medium text-ink hover:bg-line disabled:opacity-50">
             <Upload size={15} aria-hidden /> {importando ? 'Importando…' : 'Importar listado'}
           </button>
         )}
