@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Loader2, RefreshCw, Save, Undo2, Trash2, ArrowLeftRight, CheckCircle2, AlertTriangle, Crosshair, LayoutGrid, X, ZoomIn, ZoomOut, ScanFace, Upload } from 'lucide-react'
+import { Loader2, RefreshCw, Save, Undo2, Trash2, ArrowLeftRight, CheckCircle2, AlertTriangle, Crosshair, LayoutGrid, X, ZoomIn, ZoomOut, ScanFace, Upload, Pencil, Check } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import { supabase } from '@/lib/supabase'
@@ -733,8 +733,7 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
   const [disponible, setDisponible] = useState(true)
   const [legajos, setLegajos] = useState<Legajo[] | null>(null)
   const [elegido, setElegido] = useState<Legajo | null>(null)
-  const [busca, setBusca] = useState('')
-  const [abierta, setAbierta] = useState(false)
+  const [editando, setEditando] = useState<{ id: string; legajo: Legajo | null; local: string } | null>(null)
   const [quitarCara, setQuitarCara] = useState<{ id: string; i: number } | null>(null)
   const [verCara, setVerCara] = useState<{ foto: string; titulo: string } | null>(null)
   const nombre = elegido?.nombre ?? ''
@@ -766,19 +765,19 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
     })
   }, [])
 
-  const filtrados = useMemo(() => {
-    if (!legajos) return []
-    const t = sinTildes(busca.trim())
-    const lista = t ? legajos.filter((l) => sinTildes(`${l.nombre} ${l.legajo ?? ''} ${l.lugar ?? ''}`).includes(t)) : legajos
-    return lista.slice(0, 40)
-  }, [legajos, busca])
-
-  const elegir = (l: Legajo) => { setElegido(l); setBusca(''); setAbierta(false); setMsg(null) }
+  /** El legajo de una persona ya cargada (por legajo o, si no tiene, por nombre). */
+  const legajoDe = (e: Empleado): Legajo =>
+    legajos?.find((x) => (e.legajo ? x.legajo === e.legajo : sinTildes(x.nombre) === sinTildes(e.nombre)))
+    ?? { legajo: e.legajo || null, nombre: e.nombre, lugar: null }
   /** Tocar a alguien de la tabla: se lo vuelve a elegir para sumarle otra foto. */
-  const elegirDeLaTabla = (e: Empleado) => {
-    const l = legajos?.find((x) => (e.legajo && x.legajo === e.legajo) || sinTildes(x.nombre) === sinTildes(e.nombre))
-    setElegido(l ?? { legajo: e.legajo || null, nombre: e.nombre, lugar: null })
-    setLocal(e.local)
+  const elegirDeLaTabla = (e: Empleado) => { setElegido(legajoDe(e)); setLocal(e.local) }
+
+  const guardarEdicion = async () => {
+    if (!editando?.legajo) return setMsg('Elegí el legajo de la persona.')
+    const { id, legajo: l, local: loc } = editando
+    const j = await enviar('/personal/editar', { id, nombre: l.nombre, legajo: l.legajo ?? '', local: loc })
+    if (j.ok) { setEditando(null); setMsg(`Datos de ${l.nombre} guardados.`) }
+    else setMsg(j.error ?? 'No se pudo guardar (¿la PC contadora está actualizada?).')
   }
 
   const enviar = async (ruta: string, cuerpo: Record<string, unknown>) => {
@@ -849,35 +848,9 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
         )}
 
         <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface2/60 p-3">
-          <div className="relative block">
+          <div className="block">
             <span className="mb-0.5 block text-[11px] font-medium text-sub">Empleado (legajos activos)</span>
-            {elegido ? (
-              <div className="flex h-8 w-80 max-w-full items-center gap-1 rounded-lg border border-lime-500/50 bg-lime-500/10 px-2 text-xs text-ink">
-                <span className="truncate font-medium">{elegido.nombre}</span>
-                <span className="shrink-0 text-sub">{[elegido.legajo && `leg. ${elegido.legajo}`, elegido.lugar].filter(Boolean).join(' · ')}</span>
-                <button onClick={() => { setElegido(null); setAbierta(true) }} className="ml-auto shrink-0 rounded p-0.5 text-sub hover:text-ink" aria-label="Elegir otro empleado"><X size={12} /></button>
-              </div>
-            ) : (
-              <input value={busca} onChange={(e) => { setBusca(e.target.value); setAbierta(true) }} onFocus={() => setAbierta(true)}
-                onBlur={() => setTimeout(() => setAbierta(false), 150)}
-                placeholder={legajos ? 'Buscá por nombre, legajo o lugar' : 'Cargando legajos…'} disabled={!legajos}
-                className="h-8 w-80 max-w-full rounded-lg border border-line bg-surface px-2 text-xs" role="combobox" aria-expanded={abierta} />
-            )}
-            {abierta && !elegido && legajos && (
-              <ul className="absolute left-0 top-full z-10 mt-1 max-h-64 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-xl" role="listbox">
-                {filtrados.length === 0 ? (
-                  <li className="px-2 py-2 text-xs text-sub">Nadie coincide con “{busca}”.</li>
-                ) : filtrados.map((l, i) => (
-                  <li key={`${l.legajo ?? ''}-${l.nombre}-${i}`}>
-                    <button onMouseDown={(e) => e.preventDefault()} onClick={() => elegir(l)} role="option" aria-selected={false}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-surface2">
-                      <span className="truncate font-medium text-ink">{l.nombre}</span>
-                      <span className="ml-auto shrink-0 text-sub">{[l.legajo && `leg. ${l.legajo}`, l.lugar].filter(Boolean).join(' · ')}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <SelectorLegajo legajos={legajos} valor={elegido} onCambio={(l) => { setElegido(l); setMsg(null) }} />
           </div>
           <label className="block">
             <span className="mb-0.5 block text-[11px] font-medium text-sub">Local</span>
@@ -929,11 +902,15 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
               <tr><th className="py-1.5 pr-3">Nombre</th><th className="py-1.5 pr-3">Local</th><th className="py-1.5 pr-3">Caras cargadas</th><th className="py-1.5" /></tr>
             </thead>
             <tbody>
-              {personal.map((e) => (
-                <tr key={e.id} className="border-t border-line">
+              {personal.map((e) => {
+                const ed = editando?.id === e.id ? editando : null
+                return (
+                <Fragment key={e.id}>
+                <tr className={'border-t border-line align-top ' + (ed ? 'bg-surface2/60' : '')}>
                   <td className="py-1.5 pr-3 font-medium text-ink">
                     <button onClick={() => elegirDeLaTabla(e)} className="hover:underline" title="Sumarle otra foto">{e.nombre}</button>
-                    {e.legajo && <span className="ml-1 text-[11px] font-normal text-sub">leg. {e.legajo}</span>}
+                    {e.legajo ? <span className="ml-1 text-[11px] font-normal text-sub">leg. {e.legajo}</span>
+                      : <span className="ml-1 text-[11px] font-normal text-amber-400">sin legajo</span>}
                   </td>
                   <td className="py-1.5 pr-3 text-sub">{e.local || '—'}</td>
                   <td className="py-1.5 pr-3">
@@ -949,16 +926,45 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
                             <div className="flex h-11 w-11 items-center justify-center rounded-md border border-dashed border-line text-center text-[9px] leading-tight text-sub" title="Cargada antes de que se guardaran las miniaturas">sin<br />foto</div>
                           )}
                           <button onClick={() => setQuitarCara({ id: e.id, i })} aria-label={`Quitar la cara ${i + 1}`}
-                            className="absolute -right-1 -top-1 rounded-full bg-red-600 p-0.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100"><X size={10} /></button>
+                            className={'absolute -right-1 -top-1 rounded-full bg-red-600 p-0.5 text-white group-hover:opacity-100 focus:opacity-100 ' + (ed ? 'opacity-100' : 'opacity-0')}><X size={10} /></button>
                         </div>
                       ))}
                     </div>
                   </td>
-                  <td className="py-1.5 text-right">
-                    <button onClick={() => setBorrar(e)} className="inline-flex items-center gap-1 text-xs text-sub hover:text-red-400"><Trash2 size={12} aria-hidden /> Quitar</button>
+                  <td className="whitespace-nowrap py-1.5 text-right">
+                    {!ed && (
+                      <div className="inline-flex gap-3">
+                        <button onClick={() => setEditando({ id: e.id, legajo: e.legajo || legajos?.some((x) => sinTildes(x.nombre) === sinTildes(e.nombre)) ? legajoDe(e) : null, local: e.local })}
+                          className="inline-flex items-center gap-1 text-xs text-sub hover:text-ink"><Pencil size={12} aria-hidden /> Editar</button>
+                        <button onClick={() => setBorrar(e)} className="inline-flex items-center gap-1 text-xs text-sub hover:text-red-400"><Trash2 size={12} aria-hidden /> Quitar</button>
+                      </div>
+                    )}
                   </td>
                 </tr>
-              ))}
+                {ed && (
+                  <tr className="bg-surface2/60">
+                    <td colSpan={4} className="px-2 pb-3 pt-1">
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div>
+                          <span className="mb-0.5 block text-[11px] font-medium text-sub">Legajo</span>
+                          <SelectorLegajo legajos={legajos} valor={ed.legajo} onCambio={(l) => setEditando({ ...ed, legajo: l })} />
+                        </div>
+                        <label className="block">
+                          <span className="mb-0.5 block text-[11px] font-medium text-sub">Local</span>
+                          <input value={ed.local} onChange={(ev) => setEditando({ ...ed, local: ev.target.value.toUpperCase() })} maxLength={20}
+                            className="h-8 w-28 rounded-lg border border-line bg-surface px-2 text-xs" />
+                        </label>
+                        <button onClick={() => void guardarEdicion()} disabled={enviando || !ed.legajo}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-medium text-white disabled:opacity-50"><Check size={13} aria-hidden /> Guardar</button>
+                        <button onClick={() => setEditando(null)} className="h-8 rounded-lg border border-line px-3 text-xs text-ink">Cancelar</button>
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-sub">Con la ✕ roja quitás una cara mal tomada (de costado, de espalda o de otra persona).</p>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                )
+              })}
             </tbody>
           </table>
         )}
@@ -990,6 +996,52 @@ function CarasPersonal({ base, camara, pase, localCam, onCerrar }: { base: strin
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Buscador de legajos activos: escribís nombre, legajo o lugar y elegís de la lista. */
+function SelectorLegajo({ legajos, valor, onCambio, ancho = 'w-80' }: {
+  legajos: Legajo[] | null; valor: Legajo | null; onCambio: (l: Legajo | null) => void; ancho?: string
+}) {
+  const [busca, setBusca] = useState('')
+  const [abierta, setAbierta] = useState(false)
+  const filtrados = useMemo(() => {
+    if (!legajos) return []
+    const t = sinTildes(busca.trim())
+    return (t ? legajos.filter((l) => sinTildes(`${l.nombre} ${l.legajo ?? ''} ${l.lugar ?? ''}`).includes(t)) : legajos).slice(0, 40)
+  }, [legajos, busca])
+  const detalle = (l: Legajo) => [l.legajo && `leg. ${l.legajo}`, l.lugar].filter(Boolean).join(' · ')
+
+  return (
+    <div className="relative">
+      {valor ? (
+        <div className={`flex h-8 ${ancho} max-w-full items-center gap-1 rounded-lg border border-lime-500/50 bg-lime-500/10 px-2 text-xs text-ink`}>
+          <span className="truncate font-medium">{valor.nombre}</span>
+          <span className="shrink-0 text-sub">{detalle(valor)}</span>
+          <button onClick={() => { onCambio(null); setAbierta(true) }} className="ml-auto shrink-0 rounded p-0.5 text-sub hover:text-ink" aria-label="Elegir otro empleado"><X size={12} /></button>
+        </div>
+      ) : (
+        <input value={busca} onChange={(e) => { setBusca(e.target.value); setAbierta(true) }} onFocus={() => setAbierta(true)}
+          onBlur={() => setTimeout(() => setAbierta(false), 150)}
+          placeholder={legajos ? 'Buscá por nombre, legajo o lugar' : 'Cargando legajos…'} disabled={!legajos}
+          className={`h-8 ${ancho} max-w-full rounded-lg border border-line bg-surface px-2 text-xs`} role="combobox" aria-expanded={abierta} />
+      )}
+      {abierta && !valor && legajos && (
+        <ul className="absolute left-0 top-full z-10 mt-1 max-h-64 w-80 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-xl" role="listbox">
+          {filtrados.length === 0 ? (
+            <li className="px-2 py-2 text-xs text-sub">Nadie coincide con “{busca}”.</li>
+          ) : filtrados.map((l, i) => (
+            <li key={`${l.legajo ?? ''}-${l.nombre}-${i}`}>
+              <button onMouseDown={(e) => e.preventDefault()} onClick={() => { onCambio(l); setBusca(''); setAbierta(false) }} role="option" aria-selected={false}
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-surface2">
+                <span className="truncate font-medium text-ink">{l.nombre}</span>
+                <span className="ml-auto shrink-0 text-sub">{detalle(l)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

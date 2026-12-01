@@ -19,7 +19,8 @@ canales) exige además el permiso contador.gestionar.
     GET  /personal/<camara>?k=<pase>       personal reconocido por la cara (nombre, local, cuántas caras) (gestion)
     POST /personal/foto?k=<pase>           {"camara", "nombre", "local", "imagen": base64 JPEG} -> suma su cara
     POST /personal/marcar?k=<pase>         {"camara", "indice", "nombre", "local"} -> cara de la persona tocada
-    POST /personal/quitar?k=<pase>         {"camara", "id"} -> borra a esa persona y sus vectores
+    POST /personal/quitar?k=<pase>         {"camara", "id"[, "cara"]} -> borra a esa persona (o solo esa cara)
+    POST /personal/editar?k=<pase>         {"camara", "id", "nombre", "legajo", "local"} -> cambia sus datos
     GET  /salud                            {"ok": true}
 
 Config (config.json):
@@ -197,7 +198,7 @@ class ServidorVista:
                 url_post = urllib.parse.urlparse(self.path)
                 if url_post.path == "/empleado":
                     return self.marcar_empleado(url_post)
-                if url_post.path in ("/personal/foto", "/personal/marcar", "/personal/quitar"):
+                if url_post.path in ("/personal/foto", "/personal/marcar", "/personal/quitar", "/personal/editar"):
                     return self.personal(url_post)
                 if url_post.path != "/pase":
                     return self.json(404, {"error": "no existe"})
@@ -280,6 +281,10 @@ class ServidorVista:
                 nombre = str(pedido.get("nombre") or "").strip()
                 if len(nombre) < 2:
                     return self.json(400, {"error": "poné el nombre del empleado"})
+                if url_post.path == "/personal/editar":
+                    ok = caras.editar(str(pedido.get("id") or ""), nombre, str(pedido.get("local") or ""),
+                                      str(pedido.get("legajo") or ""))
+                    return self.json(200 if ok else 404, {"ok": ok, "personal": caras.lista()})
                 if url_post.path == "/personal/foto":
                     try:
                         crudo = base64.b64decode(str(pedido.get("imagen") or "").split(",")[-1])

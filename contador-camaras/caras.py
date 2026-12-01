@@ -128,6 +128,30 @@ class Caras:
             self.guardar()
             return {"id": emp["id"], "nombre": emp["nombre"], "vectores": len(emp["vectores"])}
 
+    def editar(self, id_: str, nombre: str, local: str, legajo: str = "") -> bool:
+        """Cambia nombre, legajo y local de una persona. Si ya había otra con ese legajo (o mismo
+        nombre y local), se juntan en una sola con las caras de las dos (máximo 12, las últimas)."""
+        nombre, local, legajo = nombre.strip()[:60], local.strip().upper()[:20], str(legajo or "").strip()[:20]
+        with self.lock:
+            emp = next((e for e in self.personal if e["id"] == id_), None)
+            if emp is None or len(nombre) < 2:
+                return False
+            otra = next((e for e in self.personal if e is not emp and (
+                (legajo and e.get("legajo") == legajo)
+                or (not e.get("legajo") and e["nombre"].lower() == nombre.lower() and (e.get("local") or "") == local))), None)
+            if otra is not None:
+                fotos = self._fotos(otra) + self._fotos(emp)
+                emp["vectores"] = (otra.get("vectores", []) + emp.get("vectores", []))[-12:]
+                emp["fotos"] = fotos[-12:]
+                self.personal = [e for e in self.personal if e is not otra]
+            emp["nombre"], emp["local"] = nombre, local
+            if legajo:
+                emp["legajo"] = legajo
+            else:
+                emp.pop("legajo", None)
+            self.guardar()
+            return True
+
     def quitar_cara(self, id_: str, indice: int) -> bool:
         """Borra UNA cara (vector + miniatura) de un empleado; si era la última, borra al empleado."""
         with self.lock:
