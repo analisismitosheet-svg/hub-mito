@@ -31,6 +31,8 @@ const APERTURA_DEF = { dias: 'lunes a domingos', abre: '10:00', cierra: '21:00' 
 const TOLERANCIA = 5 // minutos para marcar tarde / temprano
 const LS_LOCAL = 'carga-horaria.local'
 const LS_PESOS = 'carga-horaria.pesos-rank'
+/** Lugares que no van en la planilla (los legajos siguen en la nómina, solo no se muestran) */
+const LOCALES_OCULTOS = new Set(['SOCIO'])
 
 type Guardar = (emp: Emp, fecha: string, c: Omit<Carga, 'legajo' | 'fecha' | 'local'> | null) => Promise<boolean>
 
@@ -423,7 +425,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   /** Una fila por legajo y local (puede estar en dos), agrupadas por cargo: encargado → sub → cajeros → vendedores → PPP */
   const filas = useMemo(() => {
     const out: (Emp & { cargo: Cargo })[] = []
-    for (const e of emps) for (const l of localesDe(e)) out.push({ ...e, local: l, cargo: cargoEn(e.legajo, l, e.plan) })
+    for (const e of emps) for (const l of localesDe(e)) if (!LOCALES_OCULTOS.has(l)) out.push({ ...e, local: l, cargo: cargoEn(e.legajo, l, e.plan) })
     const orden = (e: Emp) => cargos.get(`${e.legajo}|${e.local}`)?.orden ?? 999
     out.sort((a, b) => a.local.localeCompare(b.local) || ordenCargo(a.cargo) - ordenCargo(b.cargo) || orden(a) - orden(b)
       || (b.horasSem ?? 0) - (a.horasSem ?? 0) || a.nombre.localeCompare(b.nombre))
@@ -443,11 +445,11 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const locales = useMemo(() => {
     const m = new Map<string, number>()
     for (const e of filas) m.set(e.local, (m.get(e.local) ?? 0) + 1)
-    if (local && !m.has(local) && emps.length) m.set(local, 0)
+    if (local && !m.has(local) && emps.length && !LOCALES_OCULTOS.has(local)) m.set(local, 0)
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
   }, [filas, local, emps.length])
   useEffect(() => {
-    if (locales.length && !local) setLocal(locales[0][0])
+    if (locales.length && (!local || LOCALES_OCULTOS.has(local))) setLocal(locales[0][0])
   }, [locales, local])
   useEffect(() => { try { if (local) localStorage.setItem(LS_LOCAL, local) } catch { /* sin storage */ } }, [local])
 
@@ -824,8 +826,10 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
   const candidatosBase = useMemo(() => emps.map((e) => {
     const ls = localesDe(e).filter((l) => l !== 'SIN LOCAL')
     return { emp: e, locales: ls, cargo: ls.length ? cargoEn(e.legajo, ls[0], e.plan) : (e.plan ? 'ppp' : 'ven') as Cargo }
-  }).filter((c) => !c.locales.includes(local)), [emps, localesDe, cargoEn, local])
+  }).filter((c) => !c.locales.includes(local) && !c.locales.some((l) => LOCALES_OCULTOS.has(l))), [emps, localesDe, cargoEn, local])
   const vDest = ventaPorLegajo(local)
+  /** Solo los locales que venden en Dragon reciben sugeridos (Fábrica, Polo 52, depósitos… no) */
+  const localDeVenta = !datosRank || datosRank.ventaLocal.has(local)
   /** Para el local que se ve: sin local, o de locales que venden menos por persona */
   const candidatosSug = useMemo(() => candidatosBase.filter((c) => (!grupoSug || grupoDe(c.cargo) === grupoSug)
     && (!c.locales.length || vDest == null || c.locales.every((l) => { const v = ventaPorLegajo(l); return v != null && v < vDest }))),
@@ -1217,7 +1221,10 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
               })}
             </div>
           )}
-          {!eleccion && cargoAlta && (() => {
+          {!eleccion && cargoAlta && !localDeVenta && (
+            <p className="mb-3 text-xs text-sub">{local} no es un local de venta: no hay sugeridos. Buscá el legajo abajo por nombre o número.</p>
+          )}
+          {!eleccion && cargoAlta && localDeVenta && (() => {
             const mismos = candidatosBase.filter((c) => c.cargo === cargoAlta)
             // si todavía nadie tiene ese cargo cargado, los mejores de su grupo (encargados/sub/cajeros o vendedores/PPP)
             const grupo = candidatosBase.filter((c) => grupoDe(c.cargo) === grupoDe(cargoAlta))
@@ -1280,7 +1287,7 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
           )}
         </div>
       )}
-      {editable && vista === 'local' && local && (
+      {editable && vista === 'local' && local && localDeVenta && (
         <div className="mb-3 rounded-2xl border border-indigo-500/30 bg-surface p-3">
           <button onClick={() => setVerSug((v) => !v)} className="flex w-full items-center justify-between gap-2 text-left" aria-expanded={verSug}>
             <span className="text-sm font-semibold text-ink">✨ Sugeridos para sumar a {local}</span>
@@ -1291,7 +1298,6 @@ export default function PlanillaMensual({ modo, puedeEditar, acciones, recargar 
               <p className="mb-2 text-xs text-sub">
                 Los legajos con mejor rank (conducta + tickets por hora trabajada) que están sin local o en locales que venden menos por persona que {local}.
                 {vDest != null && <> {local} vende <b className="text-ink">$ {((datosRank?.ventaLocal.get(local) ?? 0) / 1e6).toFixed(1).replace('.', ',')} M</b> en el mes · <b className="text-ink">$ {(vDest / 1e6).toFixed(1).replace('.', ',')} M</b> por legajo ({cuantosEn.get(local) ?? 0} legajos).</>}
-                {datosRank && vDest == null && <> No hay venta de {local} en Dragon: se muestran todos.</>}
               </p>
               <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="text-sub">Grupo:</span>
