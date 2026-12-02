@@ -1,0 +1,209 @@
+-- =====================================================
+-- VENTAS WEB · Cruce con Dragon: pedido Tiendanube -> remito R 0001 -> factura B/A 0039
+-- Ejecutar con: node scripts/supabase-sql.mjs qwlugajzxrrwckrqlrjp sql/tiendanube_cruce.sql
+-- Idempotente. Requiere sql/tiendanube.sql.
+--
+-- En Dragon (base DRAGONFISH_9DEJUL2, réplica en la PC central) cada pedido de la
+-- tienda entra como operación e-commerce (ZooLogic.OPECOM, NUMERO = número del pedido)
+-- y genera solo un remito R 0001-xxxxx (el texto de ZADSFW lo nombra). La factura del
+-- punto de venta 39 (web) se hace sobre ese remito: su detalle lo apunta en
+-- AFETIPOCOM = 11 / AFEPTOVEN = 1 / AFENUMCOM. En las observaciones de la factura va
+-- además el número de operación de GOcuotas / Mercado Pago (= gateway_id del pedido).
+--
+-- Lo copia puente-sql/scripts/sync-tiendanube.js después de los pedidos (misma tarea,
+-- cada 20 min): tn_dragon_ops + tn_dragon_comprobantes. Solo lectura del SQL Server.
+-- La pantalla (Ventas web → pestaña Cruce con Dragon) lee la RPC tn_cruce_dragon.
+-- =====================================================
+
+BEGIN;
+
+-- Número de operación del medio de pago (gateway_id): une la factura por sus observaciones
+ALTER TABLE public.tn_pedidos ADD COLUMN IF NOT EXISTS pago_id text;
+CREATE INDEX IF NOT EXISTS tn_pedidos_pago_id_idx ON public.tn_pedidos (pago_id) WHERE pago_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS tn_pedidos_numero_idx ON public.tn_pedidos (numero);
+CREATE INDEX IF NOT EXISTS tn_pedidos_pagado_idx ON public.tn_pedidos (pagado_at DESC);
+
+-- Operaciones e-commerce de Dragon (una por pedido de la tienda)
+CREATE TABLE IF NOT EXISTS public.tn_dragon_ops (
+  pedido     integer PRIMARY KEY,           -- número del pedido de Tiendanube
+  fecha      date,                          -- cuándo entró a Dragon
+  hora       text,
+  remito     integer,                       -- remito R 0001 que dice haber generado (null = no generó)
+  sync_at    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Remitos R 0001 de la tienda y facturas / notas de crédito del punto de venta 39
+CREATE TABLE IF NOT EXISTS public.tn_dragon_comprobantes (
+  codigo     text PRIMARY KEY,              -- CODIGO del comprobante en Dragon
+  tipo       text NOT NULL CHECK (tipo IN ('remito', 'factura', 'nc')),
+  letra      text,
+  pv         integer NOT NULL,
+  numero     integer NOT NULL,
+  fecha      date NOT NULL,
+  hora       text,
+  total      numeric NOT NULL DEFAULT 0,    -- siempre positivo (la NC resta en el cruce)
+  unidades   numeric,
+  anulado    boolean NOT NULL DEFAULT false,
+  cliente    text,
+  remito     integer,                       -- factura / NC: remito R 0001 que factura
+  ref_pago   text,                          -- factura / NC: número de operación de las observaciones
+  sync_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tn_dragon_comp_num_idx ON public.tn_dragon_comprobantes (tipo, pv, numero);
+CREATE INDEX IF NOT EXISTS tn_dragon_comp_remito_idx ON public.tn_dragon_comprobantes (remito) WHERE remito IS NOT NULL;
+CREATE INDEX IF NOT EXISTS tn_dragon_comp_ref_idx ON public.tn_dragon_comprobantes (ref_pago) WHERE ref_pago IS NOT NULL;
+CREATE INDEX IF NOT EXISTS tn_dragon_comp_fecha_idx ON public.tn_dragon_comprobantes (fecha);
+
+CREATE TABLE IF NOT EXISTS public.tn_dragon_sync (
+  id         integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  ultima_at  timestamptz,
+  ops        integer,
+  comprobantes integer,
+  desde      date
+);
+
+ALTER TABLE public.tn_dragon_ops ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tn_dragon_comprobantes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tn_dragon_sync ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.tn_dragon_ops, public.tn_dragon_comprobantes, public.tn_dragon_sync FROM anon, authenticated;
+GRANT SELECT ON public.tn_dragon_sync TO authenticated;
+DROP POLICY IF EXISTS tn_dragon_sync_ver ON public.tn_dragon_sync;
+CREATE POLICY tn_dragon_sync_ver ON public.tn_dragon_sync FOR SELECT TO authenticated
+  USING ((SELECT private.tengo_permiso('tiendanube.view')));
+
+-- Carga de la PC central. Reemplaza la ventana [p_desde, hoy] completa: lo que ya no
+-- está en Dragon (remito borrado, comprobante que no llegó) deja de figurar.
+CREATE OR REPLACE FUNCTION public.tn_dragon_sync_lote(p_token text, p_desde date, p_ops jsonb, p_comprobantes jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE v_o integer; v_c integer;
+BEGIN
+  IF NOT private.clave_sync_ok('puente', p_token) THEN
+    RAISE EXCEPTION 'Clave de sincronización inválida' USING ERRCODE = '28000';
+  END IF;
+  IF jsonb_typeof(p_ops) <> 'array' OR jsonb_typeof(p_comprobantes) <> 'array'
+     OR jsonb_array_length(p_ops) > 20000 OR jsonb_array_length(p_comprobantes) > 40000 THEN
+    RAISE EXCEPTION 'Lote inválido' USING ERRCODE = '22023';
+  END IF;
+
+  DELETE FROM public.tn_dragon_ops WHERE fecha >= p_desde;
+  INSERT INTO public.tn_dragon_ops (pedido, fecha, hora, remito, sync_at)
+  SELECT DISTINCT ON ((f->>'pedido')::integer)
+         (f->>'pedido')::integer, (f->>'fecha')::date, f->>'hora', (f->>'remito')::integer, now()
+  FROM jsonb_array_elements(p_ops) f
+  WHERE (f->>'pedido') ~ '^\d{1,9}$'
+  ORDER BY (f->>'pedido')::integer, (f->>'remito') IS NULL, (f->>'fecha') DESC
+  ON CONFLICT (pedido) DO UPDATE SET fecha = excluded.fecha, hora = excluded.hora,
+    remito = coalesce(excluded.remito, tn_dragon_ops.remito), sync_at = now();
+  GET DIAGNOSTICS v_o = ROW_COUNT;
+
+  DELETE FROM public.tn_dragon_comprobantes WHERE fecha >= p_desde;
+  INSERT INTO public.tn_dragon_comprobantes
+    (codigo, tipo, letra, pv, numero, fecha, hora, total, unidades, anulado, cliente, remito, ref_pago, sync_at)
+  SELECT f->>'codigo', f->>'tipo', nullif(f->>'letra', ''), (f->>'pv')::integer, (f->>'numero')::integer,
+         (f->>'fecha')::date, f->>'hora', abs(coalesce((f->>'total')::numeric, 0)), (f->>'unidades')::numeric,
+         coalesce((f->>'anulado')::boolean, false), left(f->>'cliente', 80),
+         (f->>'remito')::integer, nullif(f->>'ref_pago', ''), now()
+  FROM jsonb_array_elements(p_comprobantes) f
+  WHERE (f->>'codigo') IS NOT NULL AND (f->>'tipo') IN ('remito', 'factura', 'nc')
+  ON CONFLICT (codigo) DO UPDATE SET tipo = excluded.tipo, letra = excluded.letra, pv = excluded.pv,
+    numero = excluded.numero, fecha = excluded.fecha, hora = excluded.hora, total = excluded.total,
+    unidades = excluded.unidades, anulado = excluded.anulado, cliente = excluded.cliente,
+    remito = excluded.remito, ref_pago = excluded.ref_pago, sync_at = now();
+  GET DIAGNOSTICS v_c = ROW_COUNT;
+
+  INSERT INTO public.tn_dragon_sync (id, ultima_at, ops, comprobantes, desde)
+  VALUES (1, now(), v_o, v_c, p_desde)
+  ON CONFLICT (id) DO UPDATE SET ultima_at = now(), ops = excluded.ops, comprobantes = excluded.comprobantes, desde = excluded.desde;
+  RETURN jsonb_build_object('ops', v_o, 'comprobantes', v_c);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.tn_dragon_sync_lote(text, date, jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tn_dragon_sync_lote(text, date, jsonb, jsonb) TO anon, authenticated;
+
+-- El lote de pedidos ahora también guarda pago_id
+CREATE OR REPLACE FUNCTION public.tn_pedidos_pago_id_lote(p_token text, p_pedidos jsonb)
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE v_n integer;
+BEGIN
+  IF NOT private.clave_sync_ok('puente', p_token) THEN
+    RAISE EXCEPTION 'Clave de sincronización inválida' USING ERRCODE = '28000';
+  END IF;
+  UPDATE public.tn_pedidos p SET pago_id = nullif(trim(f->>'pago_id'), '')
+  FROM jsonb_array_elements(p_pedidos) f
+  WHERE p.id = (f->>'id')::bigint AND p.pago_id IS DISTINCT FROM nullif(trim(f->>'pago_id'), '');
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.tn_pedidos_pago_id_lote(text, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tn_pedidos_pago_id_lote(text, jsonb) TO anon, authenticated;
+
+-- Cruce para la pantalla. Pedidos pagados (o cancelados) en el rango por fecha de pago
+-- (hora de Córdoba) con sus remitos y comprobantes de Dragon, más las facturas del
+-- rango que no se pudieron unir a ningún pedido. La pantalla clasifica.
+CREATE OR REPLACE FUNCTION public.tn_cruce_dragon(p_desde date, p_hasta date)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE v jsonb;
+BEGIN
+  IF NOT private.tengo_permiso('tiendanube.view') THEN
+    RAISE EXCEPTION 'Sin permiso para ver las ventas web' USING ERRCODE = '42501';
+  END IF;
+  IF p_hasta < p_desde OR p_hasta - p_desde > 120 THEN
+    RAISE EXCEPTION 'Rango inválido (máximo 120 días)' USING ERRCODE = '22023';
+  END IF;
+
+  WITH ped AS (
+    SELECT p.id, p.numero, p.pagado_at, p.creado_at, p.estado, p.estado_pago, p.estado_envio,
+           p.total, p.medio_pago, p.cliente, p.pago_id
+    FROM public.tn_pedidos p
+    WHERE coalesce(p.pagado_at, p.creado_at) >= (p_desde::timestamp AT TIME ZONE 'America/Argentina/Cordoba')
+      AND coalesce(p.pagado_at, p.creado_at) <  ((p_hasta + 1)::timestamp AT TIME ZONE 'America/Argentina/Cordoba')
+      AND (p.estado_pago = 'paid' OR p.estado = 'cancelled')
+  ),
+  -- Comprobante -> pedido: por el remito (operación de Dragon) o por el número de operación del pago
+  fac AS (
+    SELECT c.*, coalesce(o.pedido, pp.numero) AS pedido
+    FROM public.tn_dragon_comprobantes c
+    LEFT JOIN public.tn_dragon_ops o ON o.remito = c.remito
+    LEFT JOIN LATERAL (SELECT numero FROM public.tn_pedidos t WHERE c.ref_pago IS NOT NULL AND t.pago_id = c.ref_pago LIMIT 1) pp ON true
+    WHERE c.tipo IN ('factura', 'nc')
+  )
+  SELECT jsonb_build_object(
+    'pedidos', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', ped.id, 'numero', ped.numero, 'pagado_at', ped.pagado_at, 'creado_at', ped.creado_at,
+        'estado', ped.estado, 'estado_pago', ped.estado_pago, 'estado_envio', ped.estado_envio,
+        'total', ped.total, 'medio_pago', ped.medio_pago, 'cliente', ped.cliente,
+        'op', (SELECT jsonb_build_object('fecha', o.fecha, 'hora', o.hora, 'remito', o.remito)
+                 FROM public.tn_dragon_ops o WHERE o.pedido = ped.numero),
+        'remitos', coalesce((SELECT jsonb_agg(jsonb_build_object('numero', r.numero, 'fecha', r.fecha, 'total', r.total, 'anulado', r.anulado) ORDER BY r.numero)
+                 FROM public.tn_dragon_comprobantes r
+                 WHERE r.tipo = 'remito' AND r.pv = 1
+                   AND r.numero IN (SELECT o.remito FROM public.tn_dragon_ops o WHERE o.pedido = ped.numero)), '[]'::jsonb),
+        'comprobantes', coalesce((SELECT jsonb_agg(jsonb_build_object('tipo', f.tipo, 'letra', f.letra, 'numero', f.numero, 'fecha', f.fecha,
+                   'hora', f.hora, 'total', f.total, 'anulado', f.anulado, 'remito', f.remito) ORDER BY f.fecha, f.numero)
+                 FROM fac f WHERE f.pedido = ped.numero), '[]'::jsonb)
+      ) ORDER BY ped.pagado_at NULLS LAST)
+      FROM ped), '[]'::jsonb),
+    'sin_pedido', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('tipo', f.tipo, 'letra', f.letra, 'numero', f.numero, 'fecha', f.fecha, 'hora', f.hora,
+               'total', f.total, 'anulado', f.anulado, 'cliente', f.cliente, 'remito', f.remito) ORDER BY f.fecha, f.numero)
+      FROM fac f WHERE f.pedido IS NULL AND NOT f.anulado AND f.fecha BETWEEN p_desde AND p_hasta), '[]'::jsonb),
+    'sync', (SELECT jsonb_build_object('ultima_at', s.ultima_at, 'desde', s.desde) FROM public.tn_dragon_sync s WHERE s.id = 1)
+  ) INTO v;
+  RETURN v;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.tn_cruce_dragon(date, date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tn_cruce_dragon(date, date) TO authenticated;
+
+COMMIT;

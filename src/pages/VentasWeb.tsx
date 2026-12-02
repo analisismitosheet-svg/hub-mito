@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarDays, ChevronDown, Loader2, Package, Receipt, RefreshCw, Search, ShoppingBag, Wallet } from 'lucide-react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ArrowLeftRight, BarChart3, CalendarDays, ChevronDown, Loader2, Package, Receipt, RefreshCw, Search, ShoppingBag, Wallet } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import { supabase } from '@/lib/supabase'
@@ -15,6 +16,9 @@ import { coloresUnicos } from '@/lib/coloresUnicos'
  * abrir, al cambiar el rango o con "Recargar".
  * "Vendido" = pago aprobado y pedido no cancelado.
  */
+
+// Pestaña "Cruce con Dragon" (pedido -> remito -> factura), ver ventasWeb/CruceDragon.tsx
+const CruceDragon = lazy(() => import('./ventasWeb/CruceDragon'))
 
 interface Grupo { nombre: string; pedidos: number; facturado: number }
 interface Resumen {
@@ -69,6 +73,36 @@ function rangoDe(p: (typeof PRESETS)[number]['id']): [string, string] {
 }
 
 export default function VentasWeb() {
+  const [params, setParams] = useSearchParams()
+  const vista = params.get('vista') === 'cruce' ? 'cruce' : 'ventas'
+  const elegirVista = (v: 'ventas' | 'cruce') => setParams(v === 'cruce' ? { vista: 'cruce' } : {}, { replace: true })
+  return (
+    <Layout>
+      <BackButton />
+      <div className="mt-2 mb-3 inline-flex gap-1 rounded-xl border border-line bg-surface p-1" role="tablist" aria-label="Vista de Ventas web">
+        {([['ventas', 'Ventas', BarChart3], ['cruce', 'Cruce con Dragon', ArrowLeftRight]] as const).map(([id, texto, Icono]) => (
+          <button key={id} type="button" role="tab" aria-selected={vista === id} onClick={() => elegirVista(id)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${vista === id ? 'bg-violet-600 text-white' : 'text-sub hover:bg-surface2'}`}>
+            <Icono size={15} aria-hidden /> {texto}
+          </button>
+        ))}
+      </div>
+      {vista === 'cruce' ? (
+        <>
+          <header className="mb-3">
+            <h1 className="font-display text-2xl font-semibold text-ink">Cruce con Dragon</h1>
+            <p className="text-sm text-sub">Pedido de Tiendanube → remito R 0001 → factura PV 39</p>
+          </header>
+          <Suspense fallback={<p className="flex items-center gap-2 text-sm text-sub"><Loader2 size={16} className="animate-spin" aria-hidden /> Cargando…</p>}>
+            <CruceDragon />
+          </Suspense>
+        </>
+      ) : <VentasResumen />}
+    </Layout>
+  )
+}
+
+function VentasResumen() {
   const [[desde, hasta], setRango] = useState<[string, string]>(() => rangoDe('mes'))
   const [resumen, setResumen] = useState<Resumen | null>(null)
   const [pedidos, setPedidos] = useState<Pedido[]>([])
@@ -153,9 +187,8 @@ export default function VentasWeb() {
   )
 
   return (
-    <Layout>
-      <BackButton />
-      <header className="mb-3 mt-2 flex flex-wrap items-end justify-between gap-2">
+    <>
+      <header className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="font-display text-2xl font-semibold text-ink">Ventas web</h1>
           <p className="text-sm text-sub">
@@ -323,6 +356,6 @@ export default function VentasWeb() {
           </div>
         </div>
       )}
-    </Layout>
+    </>
   )
 }

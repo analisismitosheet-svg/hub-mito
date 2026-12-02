@@ -23,6 +23,14 @@ Pedidos de la tienda Tiendanube **Indonesiashop** (`indonesiashop.com.ar`, tiend
 - Lista: los últimos 1000 pedidos del rango; tocar uno despliega sus productos.
 - **No sondea**: carga al abrir, al cambiar el rango o con «Recargar» (lee Supabase; los datos nuevos llegan con la tarea de 20 min).
 
+## Pestaña «Cruce con Dragon» (02/12/2026)
+`/web/ventas?vista=cruce` (`src/pages/ventasWeb/CruceDragon.tsx`, mismo permiso `tiendanube.view`). Une cada pedido pagado con Dragon: **pedido → operación e-commerce → remito R 0001 → factura B/A 0039**.
+- **En Dragon** (`DRAGONFISH_9DEJUL2`, réplica en la PC central): el pedido entra a `ZooLogic.OPECOM` (`NUMERO` = número del pedido, `ECOMMERCE` = `TN2`) y genera solo el remito **R 0001** (lo nombra el texto de `ZADSFW`: «Remito de venta N° R 0001-000xxxxx»). La factura del **PV 39** se hace sobre ese remito: su detalle lo apunta en `AFETIPOCOM = 11 / AFEPTOVEN = 1 / AFENUMCOM`. En `FOBS` de la factura va el número de operación de GOcuotas (8 dígitos) / Mercado Pago (12) = `gateway_id` del pedido (`tn_pedidos.pago_id`); las transferencias traen el texto del banco.
+- **Sync**: al final de `sync-tiendanube.js` (misma tarea de 20 min) `copiarDragon()` lee la réplica con usuario de Windows (msnodesqlv8, solo lectura) los últimos 45 días (`--dias-dragon=120` para recargar) y sube todo por `tn_dragon_sync_lote`, que **reemplaza la ventana** (lo que desaparece de Dragon deja de figurar). Base configurable con `TN_DRAGON_BASE`. Si falla Dragon, lo de Tiendanube igual queda copiado (log «ERROR Dragon»).
+- **Tablas** (`sql/tiendanube_cruce.sql`): `tn_dragon_ops` (pedido, fecha, remito que dice haber generado), `tn_dragon_comprobantes` (remitos R 0001 y facturas/NC PV 39; de las observaciones solo se guarda `ref_pago`, nunca el texto de la transferencia ni CUIT), `tn_dragon_sync`. Sin acceso directo del navegador: solo la RPC `tn_cruce_dragon(desde, hasta)` (máx. 120 días, pedidos por fecha de pago) y la pantalla clasifica.
+- **Solapas**: Sin remito (no entró a Dragon / Dragon no generó el remito / el remito que nombra no está en la réplica), Remito sin factura (con días de espera: verde 0-1, ámbar 2, rojo 3+), Diferencias (neto facturado ≠ total del pedido, o cancelado en TN con factura), Refacturados (más de un comprobante), Facturados, Facturas sin pedido. Botón Excel con todo. Rango propio 7/15/30/60 días.
+- Casos vistos el 02/12: #44959 con promo 4x3 sin remito; #45175 cuyo remito R 0001-16938 no está en la réplica; facturas B en $ 0 (73281, 73443).
+
 ## Otras cosas de Tiendanube (fuera del hub)
 - `D:\tiendanube\api tienda nube`: app **SizeOrder AP** (ordena los talles de las variantes; Vercel `sizeorder-ap`, permisos de productos). Es otra app, con otro token.
 - `D:\tiendanube\HANDOFF.md`: landing «Active» y tema de la tienda (FTP / CLI).

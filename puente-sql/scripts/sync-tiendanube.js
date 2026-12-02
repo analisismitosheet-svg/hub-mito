@@ -131,6 +131,8 @@ function aFila(o) {
     utm_source: txt(o.customer_visit?.utm_parameters?.utm_source),
     cupon: txt((o.coupon ?? []).map((c) => c.code).filter(Boolean).join(', ')),
     cliente: txt(o.contact_name ?? o.customer?.name),
+    // número de operación de GOcuotas / Mercado Pago: va en las observaciones de la factura de Dragon
+    pago_id: txt(o.gateway_id),
     provincia: txt(entrega?.province),
     ciudad: txt(entrega?.city),
     items: (o.products ?? []).map((p) => ({
@@ -151,7 +153,9 @@ async function copiar(filtro) {
   for (let pagina = 1; ; pagina++) {
     const { filas, hayMas } = await tn('/orders', { ...filtro, per_page: POR_PAGINA, page: pagina })
     if (filas.length) {
-      await rpc('tn_pedidos_sync_lote', { p_token: cfg('PUENTE_TOKEN'), p_pedidos: filas.map(aFila) })
+      const lote = filas.map(aFila)
+      await rpc('tn_pedidos_sync_lote', { p_token: cfg('PUENTE_TOKEN'), p_pedidos: lote })
+      await rpc('tn_pedidos_pago_id_lote', { p_token: cfg('PUENTE_TOKEN'), p_pedidos: lote.map((f) => ({ id: f.id, pago_id: f.pago_id })) })
       n += filas.length
     }
     if (!hayMas || filas.length < POR_PAGINA) return n
@@ -200,6 +204,79 @@ async function main() {
   fs.writeFileSync(ESTADO, JSON.stringify({ marca: inicio.toISOString() }))
   const total = await rpc('tn_sync_fin', { p_token: cfg('PUENTE_TOKEN'), p_pedidos: n, p_origen: origen })
   anotar(`OK ${n} pedidos (${origen}); ${total} en la tabla; ${((Date.now() - t0) / 1000).toFixed(1)} s`)
+
+  // Cruce con Dragon: si falla no tapa lo de Tiendanube, que ya quedó copiado
+  try {
+    await copiarDragon()
+  } catch (e) {
+    anotar(`ERROR Dragon: ${e.message}`)
+    process.exitCode = 1
+  }
+}
+
+/**
+ * Cruce con Dragon (sql/tiendanube_cruce.sql). De la réplica de 9 de Julio en esta PC
+ * (usuario de Windows, solo lectura) copia las operaciones e-commerce de la tienda
+ * (OPECOM, con el remito R 0001 que generó cada una), los remitos R 0001 y las facturas /
+ * notas de crédito del punto de venta 39 de los últimos DIAS_DRAGON días
+ * (--dias-dragon=120 para la carga inicial).
+ */
+const DIAS_DRAGON = Number(process.argv.find((a) => a.startsWith('--dias-dragon='))?.split('=')[1]) || 45
+
+async function copiarDragon() {
+  const base = cfg('TN_DRAGON_BASE') || 'DRAGONFISH_9DEJUL2'
+  if (!/^[A-Z0-9_]+$/i.test(base)) throw new Error('TN_DRAGON_BASE inválida')
+  const desde = new Date(Date.now() - DIAS_DRAGON * 86400000).toLocaleDateString('sv-SE')
+  const sqlLocal = require('mssql/msnodesqlv8')
+  const [h2, p2] = String(cfg('SQL2_SERVER') || 'localhost').split(':')
+  const pool = await new sqlLocal.ConnectionPool({
+    connectionString:
+      `Driver={${cfg('SQL2_ODBC_DRIVER') || 'ODBC Driver 18 for SQL Server'}};Server=${p2 ? `${h2},${p2}` : h2};` +
+      `Database=${base};Trusted_Connection=yes;TrustServerCertificate=yes;ApplicationIntent=ReadOnly;`,
+    requestTimeout: 120_000,
+  }).connect()
+  let ops, comps
+  try {
+    ops = (await pool.request().input('desde', sqlLocal.Date, desde).query(`
+      SELECT LTRIM(RTRIM(NUMERO)) AS pedido, CONVERT(varchar(10), FECHA, 120) AS fecha, RTRIM(HORA) AS hora,
+             CAST(ZADSFW AS varchar(max)) AS z
+      FROM ZooLogic.OPECOM WITH (NOLOCK)
+      WHERE RTRIM(ECOMMERCE) LIKE 'TN%' AND FECHA >= @desde`)).recordset
+    comps = (await pool.request().input('desde', sqlLocal.Date, desde).query(`
+      SELECT RTRIM(C.CODIGO) AS codigo, C.FACTTIPO AS facttipo, RTRIM(C.FLETRA) AS letra, C.FPTOVEN AS pv, C.FNUMCOMP AS numero,
+             CONVERT(varchar(10), C.FFCH, 120) AS fecha, RTRIM(C.HALTAFW) AS hora, C.FTOTAL AS total, C.TOTALCANT AS unidades,
+             C.ANULADO AS anulado, RTRIM(C.FCLIENTE) AS cliente, RTRIM(CAST(C.FOBS AS varchar(400))) AS obs,
+             (SELECT MIN(D.AFENUMCOM) FROM ZooLogic.COMPROBANTEVDET D WITH (NOLOCK)
+               WHERE D.CODIGO = C.CODIGO AND D.AFETIPOCOM = 11 AND D.AFEPTOVEN = 1) AS remito
+      FROM ZooLogic.COMPROBANTEV C WITH (NOLOCK)
+      WHERE C.FFCH >= @desde AND ((C.FACTTIPO = 11 AND C.FPTOVEN = 1) OR (C.FACTTIPO IN (27, 28) AND C.FPTOVEN = 39))`)).recordset
+  } finally {
+    await pool.close().catch(() => undefined)
+  }
+
+  const filasOps = ops.map((o) => {
+    const m = String(o.z ?? '').match(/R 0001-(\d{8})/)
+    return { pedido: o.pedido, fecha: o.fecha, hora: o.hora || null, remito: m ? Number(m[1]) : null }
+  })
+  const filasComp = comps.map((c) => ({
+    codigo: c.codigo,
+    tipo: c.facttipo === 11 ? 'remito' : c.facttipo === 28 ? 'nc' : 'factura',
+    letra: c.letra || null,
+    pv: c.pv,
+    numero: c.numero,
+    fecha: c.fecha,
+    hora: c.hora || null,
+    total: Number(c.total) || 0,
+    unidades: Number(c.unidades) || 0,
+    anulado: !!c.anulado,
+    cliente: c.facttipo === 11 ? null : (c.cliente || '').slice(0, 80) || null,
+    remito: c.remito == null ? null : Number(c.remito),
+    // Solo el número de operación (8 dígitos GOcuotas, 12 Mercado Pago): el resto de las
+    // observaciones (texto de las transferencias, CUIT) no se copia
+    ref_pago: c.facttipo === 11 ? null : String(c.obs ?? '').split(/\s+/).find((t) => /^(\d{8}|\d{12})$/.test(t)) ?? null,
+  }))
+  const r = await rpc('tn_dragon_sync_lote', { p_token: cfg('PUENTE_TOKEN'), p_desde: desde, p_ops: filasOps, p_comprobantes: filasComp })
+  anotar(`OK Dragon ${base} desde ${desde}: ${r?.ops ?? 0} operaciones, ${r?.comprobantes ?? 0} comprobantes`)
 }
 
 main().catch((e) => {
