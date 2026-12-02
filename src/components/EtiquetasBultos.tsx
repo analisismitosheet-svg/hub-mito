@@ -118,6 +118,17 @@ function leerPredef(): PredefEtiqueta {
   }
 }
 
+/** Medidas del membrete predefinido (tamaño, letra y QR), para otras plantillas como la de pedidos web */
+export function medidasMembrete(): { ancho: number; alto: number; fontSize: number; qrSize: number } {
+  const { ancho, alto, fontSize, qrSize } = leerPredef()
+  return { ancho, alto, fontSize, qrSize }
+}
+
+/** Guarda solo las medidas, sin tocar el origen / destino predefinidos de Facturación y Guías */
+export function guardarMedidasMembrete(m: { ancho: number; alto: number; fontSize: number; qrSize: number }) {
+  localStorage.setItem(ETQ_PRE_KEY, JSON.stringify({ ...leerPredef(), ...m }))
+}
+
 /** Tamaño del membrete predefinido (el mismo de Facturación / Guías), en mm */
 export function tamanoMembrete(): { ancho: number; alto: number } {
   const { ancho, alto } = leerPredef()

@@ -1,7 +1,12 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, RefreshCw, Repeat, Search, Store, Truck } from 'lucide-react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, Printer, RefreshCw, Repeat, Search, Store, Truck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
+import { localRetiro, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
+import type { PedidoMembrete } from './MembretesWeb'
+
+// Plantilla de membretes con QR para Transporte (misma que Facturación fábrica)
+const MembretesWeb = lazy(() => import('./MembretesWeb'))
 
 /**
  * Ventas web > pestaña "Cruce con Dragon".
@@ -59,22 +64,12 @@ const comp = (c: { tipo: string; letra: string | null; numero: number }) => `${c
 
 const RANGOS = [7, 15, 30, 60] as const
 
-/** Locales de retiro: la opción de envío de Tiendanube trae el nombre escrito de varias formas */
-const LOCALES_RETIRO: [RegExp, string][] = [
-  [/9 de julio/i, '9 de Julio'],
-  [/nuevo centro/i, 'Nuevo Centro'],
-  [/lugones/i, 'Libertad Lugones'],
-  [/rivera/i, 'Libertad Rivera'],
-  [/ruta 9/i, 'Libertad Ruta 9'],
-  [/jockey/i, 'Paseo del Jockey'],
-  [/carlos paz/i, 'Villa Carlos Paz'],
-]
-interface Entrega { tipo: 'retiro' | 'punto' | 'envio'; lugar: string }
+interface Entrega { tipo: 'retiro' | 'punto' | 'envio'; lugar: string; local?: LocalRetiro }
 function entregaDe(p: { envio_tipo: string | null; envio_opcion: string | null }): Entrega {
   const op = p.envio_opcion ?? ''
   if (p.envio_tipo === 'pickup') {
-    const l = LOCALES_RETIRO.find(([re]) => re.test(op))
-    return l ? { tipo: 'retiro', lugar: l[1] } : { tipo: 'punto', lugar: op || 'Punto de retiro' }
+    const l = localRetiro(op)
+    return l ? { tipo: 'retiro', lugar: l.nombre, local: l } : { tipo: 'punto', lugar: op || 'Punto de retiro' }
   }
   const lugar = /e-?pick/i.test(op) ? 'E-Pick' : /\boca\b/i.test(op) ? 'OCA' : /mipack/i.test(op) ? 'MiPack' : op || 'Envío'
   return { tipo: 'envio', lugar }
@@ -137,6 +132,7 @@ export default function CruceDragon() {
   const [busqueda, setBusqueda] = useState('')
   const [entrega, setEntrega] = useState<'todas' | 'envio' | 'retiro'>('todas')
   const [local, setLocal] = useState('')
+  const [membretes, setMembretes] = useState<PedidoMembrete[] | null>(null)
   const [abierto, setAbierto] = useState<number | null>(null)
   const [items, setItems] = useState<Item[]>([])
 
@@ -209,6 +205,12 @@ export default function CruceDragon() {
   const coincide = (f: Fila) => !q || [String(f.numero), f.cliente, f.entrega.lugar, rem(f.remito), String(f.remito ?? ''), ...f.comprobantes.flatMap((c) => [comp(c), String(c.numero)])]
     .some((v) => String(v ?? '').toUpperCase().includes(q))
   const lista = pestana === 'sin_pedido' ? [] : grupos[pestana].filter(coincide)
+  // Pedidos con retiro en un local que no es 9 de Julio (de ahí sale el stock web: esos no viajan)
+  const aMembrete = (f: Fila): PedidoMembrete | null => f.entrega.local ? {
+    numero: f.numero, cliente: f.cliente, local: f.entrega.local, remito: f.remito,
+    factura: (() => { const u = f.validos.filter((c) => c.tipo === 'factura').pop(); return u ? comp(u) : null })(),
+  } : null
+  const paraMembrete = lista.map(aMembrete).filter((m): m is PedidoMembrete => !!m && m.local.base !== ORIGEN_WEB)
   const listaSinPedido = sinPedido.filter((c) => !q || [comp(c), String(c.numero), c.cliente, rem(c.remito)].some((v) => String(v ?? '').toUpperCase().includes(q)))
 
   const suma = (xs: Fila[]) => xs.reduce((a, f) => a + Number(f.total ?? 0), 0)
@@ -402,6 +404,12 @@ export default function CruceDragon() {
                   )
                 })}
               </div>
+              {pestana !== 'sin_pedido' && paraMembrete.length > 0 && (
+                <button type="button" onClick={() => setMembretes(paraMembrete)}
+                  className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink shadow-soft transition hover:bg-surface2">
+                  <Printer size={15} aria-hidden /> Membretes ({paraMembrete.length})
+                </button>
+              )}
               <div className="relative w-full sm:w-64">
                 <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sub" />
                 <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Pedido, remito, factura, cliente…" aria-label="Buscar en el cruce"
@@ -450,7 +458,14 @@ export default function CruceDragon() {
                               <p className="mt-2 text-xs text-sub">
                                 {f.medio_pago ?? '—'} · pagado {fechaHora(f.pagado_at)}
                                 {f.op ? ` · entró a Dragon ${diaCorto(f.op.fecha)} ${f.op.hora ?? ''}` : ' · no entró a Dragon'}
+                                {f.entrega.local && ` · retira en ${f.entrega.local.nombre}: ${f.entrega.local.direccion} (base ${f.entrega.local.base})`}
                               </p>
+                              {f.entrega.local && (() => { const m = aMembrete(f); return m && (
+                                <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
+                                  className="btn-press mt-2 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface2">
+                                  <Printer size={13} aria-hidden /> Membrete para Transporte{m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja)' : ''}
+                                </button>
+                              ) })()}
                             </td>
                           </tr>
                         )}
@@ -463,6 +478,11 @@ export default function CruceDragon() {
               )}
             </div>
           </div>
+          {membretes && (
+            <Suspense fallback={null}>
+              <MembretesWeb pedidos={membretes} onClose={() => setMembretes(null)} />
+            </Suspense>
+          )}
           <p className="text-[11px] text-sub/70">
             Espera desde el pago: verde 0-1 día, ámbar 2, rojo 3 o más. La factura se une al pedido por el remito que factura o por el número de operación del pago en sus observaciones.
           </p>
