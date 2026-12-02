@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell, UserCheck, ClipboardList, Truck, CalendarX, FileText, ArrowRightLeft, PackageCheck, X, Pause,
-  ChevronRight, Building2, Wrench, Banknote, ClipboardCheck,
+  ChevronRight, Building2, Wrench, Banknote, ClipboardCheck, AlertTriangle,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
@@ -28,6 +28,7 @@ interface Notificacion {
     | 'requerimientos'
     | 'arqueo'
     | 'control_fisico'
+    | 'sistema'
   titulo: string
   detalle: string
   ruta: string
@@ -67,6 +68,8 @@ const GRUPOS: Record<string, { area: string; seccion: string; color: string; ico
   requerimientos: { area: 'Locales', seccion: 'Arreglos (requerimientos)', color: 'bg-lime-500/15 text-lime-400', icono: Wrench },
   arqueo: { area: 'Locales', seccion: 'Arqueo de caja', color: 'bg-indigo-500/15 text-indigo-400', icono: Banknote },
   control_fisico: { area: 'Depósito', seccion: 'Control físico terminado', color: 'bg-cyan-500/15 text-cyan-400', icono: ClipboardCheck },
+  // Avisos del Puente (sql/avisos_sistema.sql): ej. un local sin venta en la repo automática
+  sistema: { area: 'Sistema', seccion: 'Datos que no llegan', color: 'bg-zinc-500/20 text-zinc-300', icono: AlertTriangle },
 }
 const GRUPO_DE_TIPO: Record<Notificacion['tipo'], keyof typeof GRUPOS> = {
   usuarios: 'usuarios',
@@ -81,6 +84,7 @@ const GRUPO_DE_TIPO: Record<Notificacion['tipo'], keyof typeof GRUPOS> = {
   requerimientos: 'requerimientos',
   arqueo: 'arqueo',
   control_fisico: 'control_fisico',
+  sistema: 'sistema',
 }
 
 /** Ícono de cada aviso dentro del grupo (ej. en Facturación: sin fecha vs sin enviar). */
@@ -97,6 +101,7 @@ const ICONO_TIPO: Record<Notificacion['tipo'], typeof Bell> = {
   requerimientos: Wrench,
   arqueo: Banknote,
   control_fisico: ClipboardCheck,
+  sistema: AlertTriangle,
 }
 
 /**
@@ -116,6 +121,20 @@ function reposicionesNuevas(lotes: { lote_id: string; creado_at: string }[]): st
     localStorage.setItem(CLAVE_INDO_AVISADOS, JSON.stringify([...vistos, ...nuevas.map((l) => l.lote_id)].slice(-200)))
   } catch { /* sin almacenamiento: puede volver a sonar, no rompe */ }
   return nuevas.filter((l) => new Date(l.creado_at).getTime() >= limite).map((l) => l.lote_id)
+}
+
+/** Avisos del sistema ya notificados en este dispositivo: la notificación del navegador sale una sola vez. */
+const CLAVE_SISTEMA_AVISADOS = 'hub-avisos-sistema'
+function avisosSistemaNuevos(ids: string[]): string[] {
+  let vistos: string[] = []
+  try { vistos = JSON.parse(localStorage.getItem(CLAVE_SISTEMA_AVISADOS) ?? '[]') as string[] } catch { vistos = [] }
+  const ya = new Set(vistos)
+  const nuevos = ids.filter((id) => !ya.has(id))
+  if (!nuevos.length) return []
+  try {
+    localStorage.setItem(CLAVE_SISTEMA_AVISADOS, JSON.stringify([...vistos, ...nuevos].slice(-200)))
+  } catch { /* sin almacenamiento: puede volver a notificar, no rompe */ }
+  return nuevos
 }
 
 function fmtFecha(iso: string): string {
@@ -578,6 +597,20 @@ export default function CampanaNotificaciones() {
           }
         }
       }
+      // 9) Avisos del sistema (sql/avisos_sistema.sql, los deja el Puente): solo admin.
+      // Salen hasta que se abren o pasan 15 días; el primero que llega avisa con notificación del navegador.
+      if (isAdmin) {
+        const { data } = await sb.rpc('avisos_sistema_pendientes')
+        if (activo && data) {
+          const avisos = data as { id: string; tipo: string; titulo: string; detalle: string | null; ruta: string | null; creado_at: string }[]
+          for (const a of avisos) {
+            notis.push({ id: `sis-${a.id}`, tipo: 'sistema', titulo: a.titulo, detalle: a.detalle ?? '', ruta: a.ruta || '/', fecha: a.creado_at, destinoId: a.id })
+          }
+          const nuevos = avisosSistemaNuevos(avisos.map((a) => a.id))
+          const primero = avisos.find((a) => nuevos.includes(a.id))
+          if (primero) notificarArmado(`⚠️ ${primero.titulo}`, primero.detalle ?? '', primero.ruta || '/')
+        }
+      }
       // Ordenar de más viejo a más nuevo
       if (activo) {
         notis.sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime())
@@ -696,7 +729,15 @@ export default function CampanaNotificaciones() {
                               return (
                               <li key={n.id}>
                                 <button
-                                  onClick={() => { setAbierto(false); navigate(n.ruta) }}
+                                  onClick={() => {
+                                    setAbierto(false)
+                                    if (n.tipo === 'sistema' && n.destinoId && supabase) {
+                                      const id = n.destinoId
+                                      setItems((xs) => xs.filter((x) => x.id !== n.id))
+                                      void supabase.rpc('aviso_sistema_visto', { p_id: id })
+                                    }
+                                    navigate(n.ruta)
+                                  }}
                                   className="flex w-full items-start gap-2.5 py-2.5 pl-9 pr-4 text-left transition hover:bg-line/30"
                                 >
                                   <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${G.color}`}>

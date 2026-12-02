@@ -205,6 +205,68 @@ async function pendientesLotesFrescos() {
   return refrescarPendientesLotes()
 }
 
+// ---- Locales sin venta (02/12/2026) ----
+// El 01/12 CFD dejó de sincronizar su Dragon con el central: en el DWH no tuvo venta y la
+// repo automática lo salteó sin decir nada (16 pedidos en vez de 17). Ahora, antes de cargar,
+// se mira qué receptor no tiene venta en algún día de la repo y se avisa al admin en la campana.
+
+/** 'YYYY-MM-DD' de 7 días antes (mismo día de la semana anterior). */
+function semanaAntes(dia) {
+  const d = new Date(`${dia}T12:00:00`)
+  d.setDate(d.getDate() - 7)
+  return iso(d)
+}
+
+/**
+ * Receptores sin venta en alguno de `dias` (los demás locales sí vendieron, si no el día no estaría).
+ * Para no avisar por un local que cierra siempre ese día de la semana: solo cuenta si ese mismo día
+ * de la semana anterior vendió (o, si la foto no llega tan atrás, si vendió algún día de la foto).
+ */
+function localesSinVenta(foto, dias) {
+  const { RECEPTORES_ORDEN, baseDeTienda, clienteDeBase } = require('./repo-diaria')
+  const vendio = new Map() // receptor -> Set(días con venta)
+  for (const v of foto.ventas) {
+    if (!(v.cant > 0)) continue
+    const r = clienteDeBase(baseDeTienda(v.tienda))
+    if (!vendio.has(r)) vendio.set(r, new Set())
+    vendio.get(r).add(v.dia)
+  }
+  const diasFoto = new Set(foto.dias.filter((d) => d.unidades > 0).map((d) => d.dia))
+  const out = []
+  for (const local of RECEPTORES_ORDEN) {
+    const v = vendio.get(local) ?? new Set()
+    const faltan = dias.filter((d) => {
+      if (v.has(d)) return false
+      const antes = semanaAntes(d)
+      return diasFoto.has(antes) ? v.has(antes) : v.size > 0
+    })
+    if (faltan.length) out.push({ local, dias: faltan, ultima: [...v].sort().pop() ?? null })
+  }
+  return out
+}
+
+/** Deja el aviso en la campana del admin (uno por local y día; no se repite). */
+async function avisarSinVenta(sinVenta, token) {
+  const dm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
+  for (const s of sinVenta) {
+    const diasTxt = s.dias.map(dm).join(', ')
+    try {
+      const nuevo = await rpc('aviso_sistema_registrar_puente', {
+        p_token: token,
+        p_clave: `sin_venta|${s.local}|${s.dias.join(',')}`,
+        p_tipo: 'sin_venta',
+        p_titulo: `${s.local} sin venta el ${diasTxt}: no se le repuso`,
+        p_detalle: `En el DWH no hay venta de ${s.local}` + (s.ultima ? ` desde el ${dm(s.ultima)}` : '') +
+          '. Si el local abrió, su Dragon no está sincronizando con el central: revisar la PC del local y, cuando lleguen las ventas, correr Repo diaria a mano con esa fecha.',
+        p_ruta: '/transferencias/reposicion-diaria',
+      })
+      if (nuevo) anotar(`aviso: ${s.local} sin venta el ${diasTxt} (última ${s.ultima ?? '—'})`)
+    } catch (e) {
+      anotar(`aviso sin venta ${s.local}: ${e.message}`)
+    }
+  }
+}
+
 // ---- Tareas ----
 async function correrRepo(ctx, pend, token) {
   if (ctx.cargaEnCurso()) throw new Error('Hay una carga a Dragon en curso desde el hub: se reintenta más tarde.')
@@ -217,6 +279,11 @@ async function correrRepo(ctx, pend, token) {
   let dias = maxCubierto ? disponibles.filter((d) => d > maxCubierto).slice(-7) : [disponibles[disponibles.length - 1]]
   const hasta = disponibles[disponibles.length - 1]
   if (!dias.length) return { ok: true, hasta, dias, texto: `Nada nuevo: la venta hasta el ${hasta.slice(8, 10)}/${hasta.slice(5, 7)} ya tiene su repo en Dragon.` }
+
+  // Locales que no aparecen en la venta: aviso al admin (la repo sigue con los demás)
+  const sinVenta = localesSinVenta(foto, dias)
+  if (sinVenta.length) await avisarSinVenta(sinVenta, token)
+  const notaSinVenta = sinVenta.length ? ` · SIN VENTA (no se repuso): ${sinVenta.map((s) => s.local).join(', ')}` : ''
 
   const plan = ctx.armarPlanDragon({ fechas: dias })
   if (!plan.locales.length) return { ok: true, hasta, dias, texto: `Venta ${plan.fecha_str}: sin nada para reponer desde MITO.` }
@@ -250,7 +317,7 @@ async function correrRepo(ctx, pend, token) {
       texto += ` · NO se pudo pedir el armado: ${e.message}`
     }
   }
-  return { ok: errores.length === 0, hasta, dias, texto }
+  return { ok: errores.length === 0, hasta, dias, texto: texto + notaSinVenta }
 }
 
 /**
@@ -379,4 +446,4 @@ function iniciar(contexto) {
   }, CADA_MS).unref?.()
 }
 
-module.exports = { iniciar, estado: () => ({ ...estado }), diasDeObs, diasDeLote, diasParaCascada, nombreLote,feriadosHoy, feriadosHoyFrescos, pendientesLotes }
+module.exports = { iniciar, localesSinVenta, estado: () => ({ ...estado }), diasDeObs, diasDeLote, diasParaCascada, nombreLote,feriadosHoy, feriadosHoyFrescos, pendientesLotes }
