@@ -643,10 +643,15 @@ function enviar(res, status, body) {
   res.end(payload)
 }
 
+// Se lee después de validar el token. 2 MB: los pedidos del Reparto manual a Dragon (15 locales,
+// cientos de renglones) pasaban los 4 KB de antes; la API de Vercel ya los corta en 1 MB.
+const MAX_CUERPO = 2_000_000
 async function leerCuerpo(req) {
   let data = ''
-  for await (const chunk of req) data += chunk
-  if (data.length > 4096) throw new Error('Body demasiado grande')
+  for await (const chunk of req) {
+    data += chunk
+    if (data.length > MAX_CUERPO) throw new Error('Body demasiado grande')
+  }
   return data ? JSON.parse(data) : {}
 }
 
