@@ -46,7 +46,7 @@ export async function fetchClienteEtiqueta(nCl: string, fallback: { razon_social
   return {
     numeroCliente: nCl,
     razonSocial: String(data.razon_social ?? '') || (fallback.razon_social ?? ''),
-    direccion: String(data.direccion_barrio ?? '') || String(data.direccion_entrega ?? '') || '',
+    direccion: String(data.direccion_entrega ?? ''),
     localidad: String(data.localidad ?? '') || local || '',
     provincia: provincia || '',
     telefono: String(data.telefono ?? ''),
