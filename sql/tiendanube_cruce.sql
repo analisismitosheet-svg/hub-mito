@@ -163,7 +163,7 @@ BEGIN
 
   WITH ped AS (
     SELECT p.id, p.numero, p.pagado_at, p.creado_at, p.estado, p.estado_pago, p.estado_envio,
-           p.total, p.medio_pago, p.cliente, p.pago_id
+           p.total, p.medio_pago, p.cliente, p.pago_id, p.envio_tipo, p.envio_opcion
     FROM public.tn_pedidos p
     WHERE coalesce(p.pagado_at, p.creado_at) >= (p_desde::timestamp AT TIME ZONE 'America/Argentina/Cordoba')
       AND coalesce(p.pagado_at, p.creado_at) <  ((p_hasta + 1)::timestamp AT TIME ZONE 'America/Argentina/Cordoba')
@@ -183,6 +183,7 @@ BEGIN
         'id', ped.id, 'numero', ped.numero, 'pagado_at', ped.pagado_at, 'creado_at', ped.creado_at,
         'estado', ped.estado, 'estado_pago', ped.estado_pago, 'estado_envio', ped.estado_envio,
         'total', ped.total, 'medio_pago', ped.medio_pago, 'cliente', ped.cliente,
+        'envio_tipo', ped.envio_tipo, 'envio_opcion', ped.envio_opcion,
         'op', (SELECT jsonb_build_object('fecha', o.fecha, 'hora', o.hora, 'remito', o.remito)
                  FROM public.tn_dragon_ops o WHERE o.pedido = ped.numero),
         'remitos', coalesce((SELECT jsonb_agg(jsonb_build_object('numero', r.numero, 'fecha', r.fecha, 'total', r.total, 'anulado', r.anulado) ORDER BY r.numero)

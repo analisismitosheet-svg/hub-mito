@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, RefreshCw, Repeat, Search, Truck } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, RefreshCw, Repeat, Search, Store, Truck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 
@@ -25,6 +25,8 @@ interface PedidoCruce {
   total: number | null
   medio_pago: string | null
   cliente: string | null
+  envio_tipo: string | null
+  envio_opcion: string | null
   op: { fecha: string; hora: string | null; remito: number | null } | null
   remitos: { numero: number; fecha: string; total: number; anulado: boolean }[]
   comprobantes: Comp[]
@@ -35,6 +37,7 @@ interface Item { linea: number; sku: string | null; nombre: string | null; varia
 
 type Estado = 'sin_remito' | 'remito_sin_factura' | 'facturado' | 'cancelado_facturado' | 'cancelado'
 interface Fila extends PedidoCruce {
+  entrega: Entrega
   est: Estado
   motivo: string
   remito: number | null
@@ -56,13 +59,40 @@ const comp = (c: { tipo: string; letra: string | null; numero: number }) => `${c
 
 const RANGOS = [7, 15, 30, 60] as const
 
+/** Locales de retiro: la opción de envío de Tiendanube trae el nombre escrito de varias formas */
+const LOCALES_RETIRO: [RegExp, string][] = [
+  [/9 de julio/i, '9 de Julio'],
+  [/nuevo centro/i, 'Nuevo Centro'],
+  [/lugones/i, 'Libertad Lugones'],
+  [/rivera/i, 'Libertad Rivera'],
+  [/ruta 9/i, 'Libertad Ruta 9'],
+  [/jockey/i, 'Paseo del Jockey'],
+  [/carlos paz/i, 'Villa Carlos Paz'],
+]
+interface Entrega { tipo: 'retiro' | 'punto' | 'envio'; lugar: string }
+function entregaDe(p: { envio_tipo: string | null; envio_opcion: string | null }): Entrega {
+  const op = p.envio_opcion ?? ''
+  if (p.envio_tipo === 'pickup') {
+    const l = LOCALES_RETIRO.find(([re]) => re.test(op))
+    return l ? { tipo: 'retiro', lugar: l[1] } : { tipo: 'punto', lugar: op || 'Punto de retiro' }
+  }
+  const lugar = /e-?pick/i.test(op) ? 'E-Pick' : /\boca\b/i.test(op) ? 'OCA' : /mipack/i.test(op) ? 'MiPack' : op || 'Envío'
+  return { tipo: 'envio', lugar }
+}
+const ESTADO_ENVIO: Record<string, string> = {
+  unpacked: 'Sin preparar', unshipped: 'Empaquetado', shipped: 'Enviado', delivered: 'Entregado', fulfilled: 'Entregado',
+}
+const estadoEnvio = (p: { estado_envio: string | null; envio_tipo: string | null }) =>
+  p.envio_tipo === 'pickup' && p.estado_envio === 'unshipped' ? 'Listo para retirar' : ESTADO_ENVIO[p.estado_envio ?? ''] ?? p.estado_envio ?? '—'
+
 function clasificar(p: PedidoCruce): Fila {
   const validos = p.comprobantes.filter((c) => !c.anulado)
   const neto = validos.reduce((a, c) => a + (c.tipo === 'nc' ? -c.total : c.total), 0)
   const facturas = validos.filter((c) => c.tipo === 'factura')
   const remitoOk = p.remitos.find((r) => !r.anulado)
   const total = Number(p.total ?? 0)
-  const dias = p.pagado_at ? Math.max(0, Math.floor((Date.now() - new Date(p.pagado_at).getTime()) / 86400000)) : 0
+  // Días de calendario (28/11 a la noche -> 30/11 = 2 días), no bloques de 24 horas
+  const dias = p.pagado_at ? Math.max(0, Math.round((new Date(iso(new Date())).getTime() - new Date(iso(new Date(p.pagado_at))).getTime()) / 86400000)) : 0
   let est: Estado
   let motivo = ''
   if (p.estado === 'cancelled') est = facturas.length && Math.abs(neto) >= 1 ? 'cancelado_facturado' : 'cancelado'
@@ -76,7 +106,7 @@ function clasificar(p: PedidoCruce): Fila {
     else motivo = `${rem(p.op.remito)} no está en la réplica`
   }
   return {
-    ...p, est, motivo, validos, neto, dias,
+    ...p, entrega: entregaDe(p), est, motivo, validos, neto, dias,
     remito: remitoOk?.numero ?? p.op?.remito ?? facturas[0]?.remito ?? null,
     diferencia: facturas.length ? neto - total : 0,
     refacturado: p.comprobantes.length > 1,
@@ -105,6 +135,8 @@ export default function CruceDragon() {
   const [error, setError] = useState<string | null>(null)
   const [pestana, setPestana] = useState<Pestana>('sin_remito')
   const [busqueda, setBusqueda] = useState('')
+  const [entrega, setEntrega] = useState<'todas' | 'envio' | 'retiro'>('todas')
+  const [local, setLocal] = useState('')
   const [abierto, setAbierto] = useState<number | null>(null)
   const [items, setItems] = useState<Item[]>([])
 
@@ -136,7 +168,27 @@ export default function CruceDragon() {
     return () => { vivo = false }
   }, [abierto])
 
-  const filas = useMemo(() => (datos?.pedidos ?? []).map(clasificar), [datos])
+  const todas = useMemo(() => (datos?.pedidos ?? []).map(clasificar), [datos])
+  // Filtro de entrega: envío a domicilio (incluye puntos de retiro del correo) o retiro en un local
+  const filas = useMemo(() => todas.filter((f) =>
+    entrega === 'todas' ? true
+      : entrega === 'envio' ? f.entrega.tipo !== 'retiro'
+        : f.entrega.tipo === 'retiro' && (!local || f.entrega.lugar === local)), [todas, entrega, local])
+  // Retiros por local (sin cancelados): cuántos hay, cuántos faltan facturar y cómo están en Tiendanube
+  const retiros = useMemo(() => {
+    const m = new Map<string, { local: string; pedidos: number; sinFactura: number; sinRemito: number; sinPreparar: number; listos: number }>()
+    for (const f of todas) {
+      if (f.entrega.tipo !== 'retiro' || f.est === 'cancelado') continue
+      const r = m.get(f.entrega.lugar) ?? { local: f.entrega.lugar, pedidos: 0, sinFactura: 0, sinRemito: 0, sinPreparar: 0, listos: 0 }
+      r.pedidos++
+      if (f.est === 'remito_sin_factura') r.sinFactura++
+      if (f.est === 'sin_remito') r.sinRemito++
+      if (f.estado === 'open' && f.estado_envio === 'unpacked') r.sinPreparar++
+      if (f.estado === 'open' && f.estado_envio === 'unshipped') r.listos++
+      m.set(f.entrega.lugar, r)
+    }
+    return [...m.values()].sort((a, b) => b.pedidos - a.pedidos)
+  }, [todas])
   const grupos = useMemo(() => {
     const vivos = filas.filter((f) => f.est !== 'cancelado')
     const porEspera = (a: Fila, b: Fila) => (a.pagado_at ?? '').localeCompare(b.pagado_at ?? '')
@@ -154,15 +206,15 @@ export default function CruceDragon() {
   const sinPedido = datos?.sin_pedido ?? []
 
   const q = busqueda.trim().toUpperCase()
-  const coincide = (f: Fila) => !q || [String(f.numero), f.cliente, rem(f.remito), String(f.remito ?? ''), ...f.comprobantes.flatMap((c) => [comp(c), String(c.numero)])]
+  const coincide = (f: Fila) => !q || [String(f.numero), f.cliente, f.entrega.lugar, rem(f.remito), String(f.remito ?? ''), ...f.comprobantes.flatMap((c) => [comp(c), String(c.numero)])]
     .some((v) => String(v ?? '').toUpperCase().includes(q))
   const lista = pestana === 'sin_pedido' ? [] : grupos[pestana].filter(coincide)
   const listaSinPedido = sinPedido.filter((c) => !q || [comp(c), String(c.numero), c.cliente, rem(c.remito)].some((v) => String(v ?? '').toUpperCase().includes(q)))
 
   const suma = (xs: Fila[]) => xs.reduce((a, f) => a + Number(f.total ?? 0), 0)
   const vivos = filas.filter((f) => f.est !== 'cancelado')
-  // Tarjetas (5) y solapas (6): once colores distintos en la pantalla
-  const colores = coloresUnicos(['#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#f43f5e', '#eab308', '#f97316', '#d946ef', '#22c55e', '#3b82f6'])
+  // Tarjetas (5), solapas (6) y retiros (1): doce colores distintos en la pantalla
+  const colores = coloresUnicos(['#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#f43f5e', '#eab308', '#f97316', '#d946ef', '#22c55e', '#3b82f6', '#14b8a6'])
   const tarjetas = [
     { titulo: 'Pagados', valor: N0.format(vivos.length), pie: pesos(suma(vivos)), color: colores[0] },
     { titulo: 'Facturados', valor: N0.format(grupos.facturados.length), pie: pesos(suma(grupos.facturados)), color: colores[1] },
@@ -184,7 +236,8 @@ export default function CruceDragon() {
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.map((f) => ({
       Pedido: f.numero, Pagado: f.pagado_at ? new Date(f.pagado_at).toLocaleString('es-AR') : '', Cliente: f.cliente ?? '',
-      'Medio de pago': f.medio_pago ?? '', 'Total Tiendanube': Number(f.total ?? 0), Estado: ESTADO[f.est], Motivo: f.motivo,
+      'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío',
+      'Local / transporte': f.entrega.lugar, 'Estado del envío': estadoEnvio(f), 'Total Tiendanube': Number(f.total ?? 0), Estado: ESTADO[f.est], Motivo: f.motivo,
       Remito: f.remito == null ? '' : rem(f.remito), Comprobantes: f.comprobantes.map((c) => `${comp(c)}${c.anulado ? ' (anulado)' : ''}`).join(', '),
       'Neto Dragon': f.validos.length ? f.neto : '', Diferencia: f.validos.length ? Math.round(f.diferencia * 100) / 100 : '',
       'Días de espera': f.est === 'sin_remito' || f.est === 'remito_sin_factura' ? f.dias : '',
@@ -197,17 +250,23 @@ export default function CruceDragon() {
 
   const th = 'px-3 py-2'
   const cabecera: Record<Pestana, string[]> = {
-    sin_remito: ['Pedido', 'Pagado', 'Cliente', 'Medio', 'Motivo', 'Total', 'Espera'],
-    remito_sin_factura: ['Pedido', 'Pagado', 'Cliente', 'Remito', 'Medio', 'Total', 'Espera'],
-    diferencias: ['Pedido', 'Cliente', 'Remito', 'Comprobantes', 'Tiendanube', 'Dragon', 'Diferencia'],
-    refacturados: ['Pedido', 'Cliente', 'Remito', 'Comprobantes', 'Tiendanube', 'Dragon', 'Estado'],
-    facturados: ['Pedido', 'Cliente', 'Remito', 'Factura', 'Facturado', 'Total', 'Cruce'],
+    sin_remito: ['Pedido', 'Pagado', 'Cliente', 'Entrega', 'Medio', 'Motivo', 'Total', 'Espera'],
+    remito_sin_factura: ['Pedido', 'Pagado', 'Cliente', 'Entrega', 'Remito', 'Medio', 'Total', 'Espera'],
+    diferencias: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Comprobantes', 'Tiendanube', 'Dragon', 'Diferencia'],
+    refacturados: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Comprobantes', 'Tiendanube', 'Dragon', 'Estado'],
+    facturados: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Factura', 'Facturado', 'Total', 'Cruce'],
     sin_pedido: ['Comprobante', 'Fecha', 'Cliente', 'Remito', 'Total'],
   }
 
   function celdas(f: Fila) {
     const mono = 'whitespace-nowrap px-3 py-2 font-mono text-xs text-ink'
-    const cli = <td className="max-w-[12rem] truncate px-3 py-2 text-ink">{f.cliente ?? '—'}</td>
+    const cli = <><td className="max-w-[12rem] truncate px-3 py-2 text-ink">{f.cliente ?? '—'}</td>
+      <td className="whitespace-nowrap px-3 py-2">
+        <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${f.entrega.tipo === 'retiro' ? 'bg-violet-500/15 text-violet-400' : f.entrega.tipo === 'punto' ? 'bg-sky-500/15 text-sky-400' : 'bg-surface2 text-sub'}`}>
+          {f.entrega.tipo === 'retiro' ? 'Retira en ' : f.entrega.tipo === 'envio' ? 'Envío ' : ''}{f.entrega.lugar}
+        </span>
+        <span className="block text-[11px] text-sub">{estadoEnvio(f)}</span>
+      </td></>
     const pagado = <td className="whitespace-nowrap px-3 py-2 text-sub">{fechaHora(f.pagado_at)}</td>
     const total = <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-ink">{pesos(f.total)}</td>
     const comps = <td className="max-w-[16rem] px-3 py-2 font-mono text-xs text-ink">{f.comprobantes.map((c) => (
@@ -278,6 +337,55 @@ export default function CruceDragon() {
               </div>
             ))}
           </div>
+
+          {/* Entrega: todas / envíos / retiro en local (y cuál) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1" role="group" aria-label="Tipo de entrega">
+              {([['todas', 'Todas las entregas'], ['envio', 'Envíos'], ['retiro', 'Retiro en local']] as const).map(([id, texto]) => (
+                <button key={id} type="button" onClick={() => { setEntrega(id); if (id !== 'retiro') setLocal('') }}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${entrega === id ? 'bg-violet-600 text-white' : 'text-sub hover:bg-surface2'}`}>
+                  {texto}
+                </button>
+              ))}
+            </div>
+            {entrega === 'retiro' && (
+              <select value={local} onChange={(e) => setLocal(e.target.value)} aria-label="Local de retiro"
+                className="h-10 rounded-xl border border-line bg-surface px-3 text-sm text-ink">
+                <option value="">Todos los locales</option>
+                {retiros.map((r) => <option key={r.local} value={r.local}>{r.local}</option>)}
+              </select>
+            )}
+          </div>
+
+          {entrega !== 'envio' && retiros.length > 0 && (
+            <div className="min-w-0 rounded-2xl border border-line bg-surface p-3">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-sub">
+                <Store size={14} aria-hidden style={{ color: colores[11] }} /> Retiros en locales
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[34rem] text-sm">
+                  <thead className="text-left text-[11px] uppercase tracking-wide text-sub">
+                    <tr><th className="px-2 py-1">Local</th><th className="px-2 py-1 text-right">Pedidos</th><th className="px-2 py-1 text-right">Sin remito</th>
+                      <th className="px-2 py-1 text-right">Sin factura</th><th className="px-2 py-1 text-right">Sin preparar</th><th className="px-2 py-1 text-right">Listos para retirar</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-line/60">
+                    {retiros.map((r) => (
+                      <tr key={r.local} onClick={() => { setEntrega('retiro'); setLocal(local === r.local ? '' : r.local) }}
+                        className={`cursor-pointer hover:bg-surface2 ${local === r.local ? 'bg-violet-500/10' : ''}`}>
+                        <td className="px-2 py-1.5 font-semibold text-ink">{r.local}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-ink">{r.pedidos}</td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums ${r.sinRemito ? 'font-semibold text-red-500' : 'text-sub'}`}>{r.sinRemito}</td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums ${r.sinFactura ? 'font-semibold text-amber-500' : 'text-sub'}`}>{r.sinFactura}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-sub">{r.sinPreparar}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-sub">{r.listos}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-1 text-[11px] text-sub/70">Pedidos pagados del rango con retiro en cada local. Tocá un local para filtrar todo por ese local. «Sin preparar» y «Listos» son pedidos abiertos en Tiendanube.</p>
+            </div>
+          )}
 
           <div className="min-w-0 rounded-2xl border border-line bg-surface">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-3">
