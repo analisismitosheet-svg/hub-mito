@@ -239,7 +239,9 @@ class Linea:
 
     def __init__(self, puntos, invertir: bool, margen: float):
         (self.ax, self.ay), (self.bx, self.by) = puntos
-        self.invertir = invertir
+        # bool(): el hub puede mandar invertir=null; con None, "(lado < 0) != None" da True siempre y
+        # TODO cruce (entrar y salir) contaba como entrada (Ruta 9 desde oct/2026, el doble de entradas)
+        self.invertir = bool(invertir)
         self.margen = margen
 
     def evaluar(self, x: float, y: float) -> tuple[int, bool]:
