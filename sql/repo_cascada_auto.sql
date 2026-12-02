@@ -264,7 +264,9 @@ begin
     if not exists (select 1 from public.pedidos_venta_items i where i.codigo = v_ped.codigo and coalesce(round(i.cantidad), 0) > 0) then
       continue;
     end if;
-    if exists (select 1 from public.mayorista_armados a where a.pedido_codigo = v_ped.codigo and a.estado in ('pendiente', 'aceptado')) then
+    -- Cualquier armado (también 'hecho'): el 02/12 se pidió a mano la repo de CFD con la misma obs
+    -- y se volvieron a armar los 16 pedidos de la mañana, que ya estaban hechos.
+    if exists (select 1 from public.mayorista_armados a where a.pedido_codigo = v_ped.codigo) then
       continue;
     end if;
     insert into public.mayorista_armados (pedido_codigo, pedido_numero, cliente, cliente_nombre, prioridad, obs, creado_por)
