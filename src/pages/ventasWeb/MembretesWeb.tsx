@@ -23,17 +23,17 @@ export interface PedidoMembrete {
 
 const inputCls = 'w-full rounded-xl border border-line bg-surface2 px-3 py-1.5 text-[13px] text-ink outline-none transition duration-250 placeholder:text-sub/70 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500/40'
 const rem = (n: number | null) => (n == null ? '-' : `R 0001-${String(n).padStart(8, '0')}`)
-const unaLinea = { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
 
 function EtiquetaWeb({ p, ancho, alto, fontSize }: { p: PedidoMembrete; ancho: number; alto: number; fontSize: number }) {
   const codigo = codigoMembrete(p.numero, p.local.base)
   // El QR llena el cuarto de arriba a la derecha (deja lugar para el código abajo)
   const qr = Math.max(8, Math.min(ancho / 2, alto / 2) - 3.5)
-  const grande = { fontWeight: 700, fontSize: '1.45em', textTransform: 'uppercase', ...unaLinea } as const
+  // Si se agranda la letra, el texto baja de renglón en vez de cortarse con «…»
+  const grande = { fontWeight: 700, fontSize: '1.45em', textTransform: 'uppercase', overflowWrap: 'anywhere', lineHeight: 1.05 } as const
   return (
     <div className="etiqueta-bulto" style={{ width: `${ancho}mm`, height: `${alto}mm`, fontSize: `${fontSize}px`, gap: '1px' }}>
       <div style={{ display: 'flex', height: `${alto / 2 - 1}mm`, flexShrink: 0, gap: '2px' }}>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '3px' }}>
+        <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '3px' }}>
           <div style={grande}>ORIGEN: 9 DE JULIO</div>
           <div style={grande}>PEDIDO WEB #{p.numero}</div>
         </div>
@@ -42,12 +42,12 @@ function EtiquetaWeb({ p, ancho, alto, fontSize }: { p: PedidoMembrete; ancho: n
           <div className="etq-qr-txt" style={{ fontSize: '0.65em' }}>{codigo}</div>
         </div>
       </div>
-      <div style={{ ...grande, fontSize: '1.6em', borderTop: '0.3mm solid #000', paddingTop: '1px' }}>DESTINO: {p.local.nombre}</div>
-      <div style={{ ...unaLinea, fontSize: '0.95em' }}>{p.local.direccion}</div>
-      <div style={{ ...grande, fontSize: '2.1em', flex: '1 1 auto', display: 'flex', alignItems: 'center' }}>
-        <span style={unaLinea}>{p.cliente || '-'}</span>
+      <div style={{ ...grande, fontSize: '1.6em', flexShrink: 0 }}>DESTINO: {p.local.nombre}</div>
+      <div style={{ fontSize: '0.95em', overflowWrap: 'anywhere', flexShrink: 0 }}>{p.local.direccion}</div>
+      <div style={{ ...grande, fontSize: '2.1em', flex: '1 1 auto', minHeight: 0, overflow: 'hidden', display: 'flex', alignItems: 'center' }}>
+        <span>{p.cliente || '-'}</span>
       </div>
-      <div style={{ ...unaLinea, fontSize: '0.85em', fontWeight: 600 }}>
+      <div style={{ fontSize: '0.85em', fontWeight: 600, overflowWrap: 'anywhere', flexShrink: 0 }}>
         REMITO: {rem(p.remito)}{p.factura ? ` · FACTURA: ${p.factura}` : ''}
       </div>
     </div>
