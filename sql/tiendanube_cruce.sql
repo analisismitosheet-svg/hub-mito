@@ -190,7 +190,7 @@ BEGIN
                  WHERE r.tipo = 'remito' AND r.pv = 1
                    AND r.numero IN (SELECT o.remito FROM public.tn_dragon_ops o WHERE o.pedido = ped.numero)), '[]'::jsonb),
         'comprobantes', coalesce((SELECT jsonb_agg(jsonb_build_object('tipo', f.tipo, 'letra', f.letra, 'numero', f.numero, 'fecha', f.fecha,
-                   'hora', f.hora, 'total', f.total, 'anulado', f.anulado, 'remito', f.remito) ORDER BY f.fecha, f.numero)
+                   'hora', f.hora, 'total', f.total, 'anulado', f.anulado, 'remito', f.remito) ORDER BY f.fecha, f.hora, f.numero)
                  FROM fac f WHERE f.pedido = ped.numero), '[]'::jsonb)
       ) ORDER BY ped.pagado_at NULLS LAST)
       FROM ped), '[]'::jsonb),

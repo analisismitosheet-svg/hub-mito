@@ -215,7 +215,7 @@ export default function CruceDragon() {
     const dif = (v: number) => <span className={`font-semibold tabular-nums ${Math.abs(v) < 1 ? 'text-emerald-500' : 'text-red-500'}`}>{Math.abs(v) < 1 ? 'OK' : `${v > 0 ? '+' : '−'} ${pesos(Math.abs(v))}`}</span>
     switch (pestana) {
       case 'sin_remito':
-        return <>{pagado}{cli}<td className="px-3 py-2 text-sub">{f.medio_pago ?? '—'}</td><td className="px-3 py-2 text-red-500">{f.motivo}</td>{total}<td className="px-3 py-2"><Espera dias={f.dias} /></td></>
+        return <>{pagado}{cli}<td className="px-3 py-2 text-sub">{f.medio_pago ?? '—'}</td><td className="whitespace-nowrap px-3 py-2 text-red-500">{f.motivo}</td>{total}<td className="px-3 py-2"><Espera dias={f.dias} /></td></>
       case 'remito_sin_factura':
         return <>{pagado}{cli}<td className={mono}>{rem(f.remito)}</td><td className="px-3 py-2 text-sub">{f.medio_pago ?? '—'}</td>{total}<td className="px-3 py-2"><Espera dias={f.dias} /></td></>
       case 'diferencias':
