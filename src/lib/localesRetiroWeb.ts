@@ -36,10 +36,9 @@ export const localRetiro = (opcionEnvio: string | null | undefined) =>
 
 /**
  * Código del QR para la app de Transporte: ORIGEN-NRO-DESTINO-SI (SI = pedido web).
- * NRO = WEB + número del pedido, con (bulto/total) si va en más de un bulto
- * (Transporte toma el sufijo como parte del ID: cada bulto es uno distinto).
- * Ej.: 9DEJU2-WEB45221-NCEND2-SI · 9DEJU2-WEB45221(2/3)-NCEND2-SI
+ * NRO = WEB + número del pedido. Siempre un bulto por pedido (pedido del usuario, 02/12/2026).
+ * Ej.: 9DEJU2-WEB45221-NCEND2-SI
  */
-export function codigoMembrete(pedido: number, destino: string, bulto = 1, total = 1) {
-  return `${ORIGEN_WEB}-WEB${pedido}${total > 1 ? `(${bulto}/${total})` : ''}-${destino}-SI`
+export function codigoMembrete(pedido: number, destino: string) {
+  return `${ORIGEN_WEB}-WEB${pedido}-${destino}-SI`
 }

@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { BookmarkPlus, Printer, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { guardarMedidasMembrete, medidasMembrete } from '@/components/EtiquetasBultos'
-import { codigoMembrete, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
+import { codigoMembrete, type LocalRetiro } from '@/lib/localesRetiroWeb'
 
 /**
  * Membretes con QR para mandar pedidos web (retiro en local) por Transporte.
- * Misma plantilla que las etiquetas de Facturación fábrica / Guías: clases .etiqueta-bulto
+ * Misma base que las etiquetas de Facturación fábrica / Guías: clase .etiqueta-bulto
  * (index.css), mismo tamaño predefinido y la misma impresión (página del tamaño del membrete).
- * QR: ORIGEN-WEB<pedido>[(n/total)]-DESTINO-SI, ver codigoMembrete.
+ * Diseño v2 aprobado el 02/12/2026: arriba a la izquierda ORIGEN y PEDIDO WEB (mismo tamaño),
+ * el QR ocupa el cuarto de arriba a la derecha, DESTINO = nombre del local, cliente en grande.
+ * Siempre un bulto por pedido. QR: ORIGEN-WEB<pedido>-DESTINO-SI, ver codigoMembrete.
  */
 
 export interface PedidoMembrete {
@@ -21,30 +23,33 @@ export interface PedidoMembrete {
 
 const inputCls = 'w-full rounded-xl border border-line bg-surface2 px-3 py-1.5 text-[13px] text-ink outline-none transition duration-250 placeholder:text-sub/70 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500/40'
 const rem = (n: number | null) => (n == null ? '-' : `R 0001-${String(n).padStart(8, '0')}`)
+const unaLinea = { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' } as const
 
-function EtiquetaWeb({ p, num, total, ancho, alto, fontSize, qrSize, copia }: {
-  p: PedidoMembrete; num: number; total: number; ancho: number; alto: number; fontSize: number; qrSize: number; copia?: boolean
-}) {
-  const codigo = codigoMembrete(p.numero, p.local.base, num, total)
+function EtiquetaWeb({ p, ancho, alto, fontSize }: { p: PedidoMembrete; ancho: number; alto: number; fontSize: number }) {
+  const codigo = codigoMembrete(p.numero, p.local.base)
+  // El QR llena el cuarto de arriba a la derecha (deja lugar para el código abajo)
+  const qr = Math.max(8, Math.min(ancho / 2, alto / 2) - 3.5)
+  const grande = { fontWeight: 700, fontSize: '1.45em', textTransform: 'uppercase', ...unaLinea } as const
   return (
-    <div className="etiqueta-bulto" style={{ width: `${ancho}mm`, height: `${alto}mm`, fontSize: `${fontSize}px` }}>
-      <div className="etq-top">
-        <div className="etq-lado">
-          <div className="etq-num">PEDIDO WEB #{p.numero}</div>
-          <div className="etq-origen"><span>ORIGEN:</span> 9 DE JULIO ({ORIGEN_WEB})</div>
+    <div className="etiqueta-bulto" style={{ width: `${ancho}mm`, height: `${alto}mm`, fontSize: `${fontSize}px`, gap: '1px' }}>
+      <div style={{ display: 'flex', height: `${alto / 2 - 1}mm`, flexShrink: 0, gap: '2px' }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '3px' }}>
+          <div style={grande}>ORIGEN: 9 DE JULIO</div>
+          <div style={grande}>PEDIDO WEB #{p.numero}</div>
         </div>
-        {!copia && (
-          <div className="etq-qr-col">
-            <QRCodeSVG value={codigo} size={qrSize} level="M" />
-            <div className="etq-qr-txt">{codigo}</div>
-          </div>
-        )}
+        <div style={{ width: `${ancho / 2 - 1}mm`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', flexShrink: 0 }}>
+          <QRCodeSVG value={codigo} size={128} level="M" style={{ width: `${qr}mm`, height: `${qr}mm` }} />
+          <div className="etq-qr-txt" style={{ fontSize: '0.65em' }}>{codigo}</div>
+        </div>
       </div>
-      <div className="etq-razon">RETIRA EN: {p.local.nombre} ({p.local.base})</div>
-      <div className="etq-dir"><b>DIR. LOCAL:</b> {p.local.direccion}</div>
-      <div className="etq-line"><b>CLIENTE:</b> {p.cliente || '-'}</div>
-      <div className="etq-obs">REMITO: {rem(p.remito)}{p.factura ? ` · FACTURA: ${p.factura}` : ''}</div>
-      <div className="etq-transp">TIENDA WEB · RETIRO EN LOCAL{copia ? ' · COPIA' : ` · BULTOS ${num}/${total}`}</div>
+      <div style={{ ...grande, fontSize: '1.6em', borderTop: '0.3mm solid #000', paddingTop: '1px' }}>DESTINO: {p.local.nombre}</div>
+      <div style={{ ...unaLinea, fontSize: '0.95em' }}>{p.local.direccion}</div>
+      <div style={{ ...grande, fontSize: '2.1em', flex: '1 1 auto', display: 'flex', alignItems: 'center' }}>
+        <span style={unaLinea}>{p.cliente || '-'}</span>
+      </div>
+      <div style={{ ...unaLinea, fontSize: '0.85em', fontWeight: 600 }}>
+        REMITO: {rem(p.remito)}{p.factura ? ` · FACTURA: ${p.factura}` : ''}
+      </div>
     </div>
   )
 }
@@ -54,19 +59,8 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
   const [ancho, setAncho] = useState(predef.ancho)
   const [alto, setAlto] = useState(predef.alto)
   const [fontSize, setFontSize] = useState(predef.fontSize)
-  const [qrSize, setQrSize] = useState(predef.qrSize)
-  const [bultos, setBultos] = useState<Record<number, number>>({})
-  const [copia, setCopia] = useState(false)
   const [generadas, setGeneradas] = useState(false)
   const [guardado, setGuardado] = useState(false)
-
-  const total = (n: number) => Math.max(1, bultos[n] ?? 1)
-  const etiquetas = useMemo(() => (generadas
-    ? pedidos.flatMap((p) => [
-      ...Array.from({ length: total(p.numero) }, (_, i) => ({ p, num: i + 1, copia: false })),
-      ...(copia ? [{ p, num: 1, copia: true }] : []),
-    ])
-    : []), [generadas, pedidos, bultos, copia]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function imprimir() {
     const src = document.getElementById('membretes-web-print-area')
@@ -93,7 +87,7 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
     })
   }
 
-  const n = etiquetas.length
+  const etiquetas = generadas ? pedidos : []
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
       <div className="flex w-[95vw] max-w-[1400px] flex-col rounded-2xl border border-line bg-surface shadow-2xl" style={{ maxHeight: '92vh' }} onClick={(e) => e.stopPropagation()}>
@@ -104,9 +98,9 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
           <button onClick={onClose} aria-label="Cerrar" className="rounded-lg border border-line p-1.5 text-sub transition hover:bg-line hover:text-ink"><X size={16} aria-hidden /></button>
         </div>
 
-        {/* Config: medidas (las mismas predefinidas de Facturación) y bultos por pedido */}
+        {/* Config: medidas (las mismas predefinidas de Facturación) */}
         <div className="border-b border-line px-5 py-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-sub">Ancho (mm)</span>
               <input type="number" min={10} value={ancho} onChange={(e) => setAncho(Number(e.target.value) || 80)} className={inputCls} />
@@ -119,16 +113,9 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
               <span className="mb-1 block text-xs font-medium text-sub">Tamaño letra (px)</span>
               <input type="number" min={5} max={20} value={fontSize} onChange={(e) => setFontSize(Math.max(5, Math.min(20, Number(e.target.value) || 8)))} className={inputCls} />
             </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-sub">Tamaño QR (px)</span>
-              <input type="number" min={10} max={80} value={qrSize} onChange={(e) => setQrSize(Math.max(10, Math.min(80, Number(e.target.value) || 30)))} className={inputCls} />
-            </label>
-            <label className="flex items-end gap-2 pb-2 text-sm text-ink">
-              <input type="checkbox" checked={copia} onChange={(e) => setCopia(e.target.checked)} className="h-4 w-4 accent-violet-600" /> Copia sin QR por pedido
-            </label>
             <div className="flex flex-col items-end gap-1">
               <button onClick={() => setGeneradas(true)} className="btn-press w-full rounded-xl bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700">Generar membretes</button>
-              <button onClick={() => { guardarMedidasMembrete({ ancho, alto, fontSize, qrSize }); setGuardado(true) }}
+              <button onClick={() => { guardarMedidasMembrete({ ancho, alto, fontSize, qrSize: predef.qrSize }); setGuardado(true) }}
                 className="btn-press inline-flex w-full items-center justify-center gap-1 rounded-xl border border-line bg-surface2 px-3 py-1.5 text-xs font-medium text-ink hover:bg-line">
                 <BookmarkPlus size={13} aria-hidden /> Guardar como predefinido
               </button>
@@ -138,7 +125,7 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
           <div className="mt-3 max-h-36 overflow-y-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-[11px] uppercase tracking-wide text-sub">
-                <tr><th className="py-1 pr-3">Pedido</th><th className="py-1 pr-3">Cliente</th><th className="py-1 pr-3">Retira en</th><th className="py-1 pr-3">QR</th><th className="w-24 py-1">Bultos</th></tr>
+                <tr><th className="py-1 pr-3">Pedido</th><th className="py-1 pr-3">Cliente</th><th className="py-1 pr-3">Destino</th><th className="py-1 pr-3">QR</th></tr>
               </thead>
               <tbody className="divide-y divide-line/60">
                 {pedidos.map((p) => (
@@ -146,11 +133,7 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
                     <td className="py-1 pr-3 font-semibold text-ink">#{p.numero}</td>
                     <td className="max-w-[12rem] truncate py-1 pr-3 text-ink">{p.cliente ?? '—'}</td>
                     <td className="py-1 pr-3 text-sub">{p.local.nombre}</td>
-                    <td className="py-1 pr-3 font-mono text-xs text-sub">{codigoMembrete(p.numero, p.local.base, 1, total(p.numero))}</td>
-                    <td className="py-1">
-                      <input type="number" min={1} max={20} value={total(p.numero)} aria-label={`Bultos del pedido ${p.numero}`}
-                        onChange={(e) => setBultos((b) => ({ ...b, [p.numero]: Math.max(1, Math.min(20, Number(e.target.value) || 1)) }))} className={inputCls} />
-                    </td>
+                    <td className="py-1 pr-3 font-mono text-xs text-sub">{codigoMembrete(p.numero, p.local.base)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -161,19 +144,19 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
         {/* Previsualización */}
         <div className="flex-1 overflow-auto px-5 py-4">
           {!generadas ? (
-            <p className="py-10 text-center text-sm text-sub">Revisá los bultos de cada pedido y presioná "Generar membretes".</p>
+            <p className="py-10 text-center text-sm text-sub">Revisá las medidas y presioná "Generar membretes".</p>
           ) : (
             <div className="etq-preview flex flex-wrap gap-3">
-              {etiquetas.map((e, i) => <EtiquetaWeb key={i} p={e.p} num={e.num} total={total(e.p.numero)} copia={e.copia} ancho={ancho} alto={alto} fontSize={fontSize} qrSize={qrSize} />)}
+              {etiquetas.map((p) => <EtiquetaWeb key={p.numero} p={p} ancho={ancho} alto={alto} fontSize={fontSize} />)}
             </div>
           )}
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
-          <p className="text-xs text-sub">Tamaño: {ancho} × {alto} mm · {n || pedidos.reduce((a, p) => a + total(p.numero), 0)} membretes</p>
+          <p className="text-xs text-sub">Tamaño: {ancho} × {alto} mm · {pedidos.length} membretes (1 por pedido)</p>
           <div className="flex gap-2">
             <button onClick={onClose} className="btn-press rounded-xl border border-line bg-surface2 px-4 py-2 text-sm font-medium text-ink hover:bg-line">Cerrar</button>
-            <button onClick={imprimir} disabled={!generadas || n === 0} className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+            <button onClick={imprimir} disabled={!generadas || etiquetas.length === 0} className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
               <Printer size={15} aria-hidden /> Imprimir
             </button>
           </div>
@@ -181,7 +164,7 @@ export default function MembretesWeb({ pedidos, onClose }: { pedidos: PedidoMemb
 
         {/* Área de impresión oculta en pantalla */}
         <div id="membretes-web-print-area" className="etiquetas-print-area">
-          {etiquetas.map((e, i) => <EtiquetaWeb key={`p${i}`} p={e.p} num={e.num} total={total(e.p.numero)} copia={e.copia} ancho={ancho} alto={alto} fontSize={fontSize} qrSize={qrSize} />)}
+          {etiquetas.map((p) => <EtiquetaWeb key={`p${p.numero}`} p={p} ancho={ancho} alto={alto} fontSize={fontSize} />)}
         </div>
       </div>
     </div>
