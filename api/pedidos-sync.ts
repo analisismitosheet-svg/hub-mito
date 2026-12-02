@@ -3,6 +3,7 @@
  *
  *   POST /api/pedidos-sync?tipo=compra   (default) -> accion sync_pedidos_compra
  *   POST /api/pedidos-sync?tipo=venta               -> accion sync_pedidos_venta
+ *   POST /api/pedidos-sync?tipo=tiendanube          -> accion sync_tiendanube (Ventas web, en vivo)
  *
  * Flujo:  PWA (JWT Supabase) -> esta función -> Puente SQL (PC con el SQL local)
  *         -> scripts/sync-pedidos-compra.js / sync-pedidos-venta.js -> Supabase
@@ -40,6 +41,8 @@ interface Sync {
 const TIPOS: Record<string, Sync> = {
   compra: { tabla: 'pedidos_compra_sync', accion: 'sync_pedidos_compra' },
   venta: { tabla: 'pedidos_venta_sync', accion: 'sync_pedidos_venta' },
+  // Ventas web > Cruce con Dragon (permiso tiendanube.view por la RLS de tn_sync)
+  tiendanube: { tabla: 'tn_sync', accion: 'sync_tiendanube' },
 }
 
 /** ¿El usuario puede ver esos pedidos? (la RLS de la tabla *_sync lo decide) */
@@ -85,7 +88,8 @@ export default async function handler(req: Req, res: Res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
 
   const q = req.query?.tipo
-  const tipo = (Array.isArray(q) ? q[0] : q) === 'venta' ? 'venta' : 'compra'
+  const pedido = Array.isArray(q) ? q[0] : q
+  const tipo = pedido === 'venta' || pedido === 'tiendanube' ? pedido : 'compra'
   const { tabla, accion } = TIPOS[tipo]
 
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '')

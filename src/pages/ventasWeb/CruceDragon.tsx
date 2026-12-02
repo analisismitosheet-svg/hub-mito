@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, Printer, RefreshCw, Repeat, Search, Store, Truck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
@@ -13,7 +13,8 @@ const MembretesWeb = lazy(() => import('./MembretesWeb'))
  *
  * Pedido de Tiendanube -> operación e-commerce de Dragon -> remito R 0001 -> factura B/A 0039.
  * Los datos de Dragon (réplica de 9 de Julio en la PC central) los copia
- * puente-sql/scripts/sync-tiendanube.js cada 20 minutos (sql/tiendanube_cruce.sql);
+ * puente-sql/scripts/sync-tiendanube.js cada 20 minutos (sql/tiendanube_cruce.sql) y en vivo
+ * desde esta pantalla (/api/pedidos-sync?tipo=tiendanube -> puente, cada minuto con la pestaña a la vista);
  * la RPC tn_cruce_dragon devuelve los pedidos pagados del rango con sus comprobantes
  * y acá se clasifican. No sondea.
  */
@@ -155,6 +156,40 @@ export default function CruceDragon() {
     }
   }, [dias])
   useEffect(() => { void cargar() }, [cargar])
+
+  // En vivo: pide al puente la copia de Tiendanube (+ Dragon de 3 días) en el momento, al abrir,
+  // cada minuto con la pestaña a la vista y con «Actualizar ahora». Tarda 1-2 s.
+  const [trayendo, setTrayendo] = useState(false)
+  const [vivo, setVivo] = useState<{ ok: boolean; at: Date; error?: string } | null>(null)
+  const enCurso = useRef(false)
+  const traer = useCallback(async () => {
+    if (!supabase || enCurso.current) return
+    enCurso.current = true
+    setTrayendo(true)
+    try {
+      const { data } = await supabase.auth.getSession()
+      const r = await fetch('/api/pedidos-sync?tipo=tiendanube', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+      })
+      const cuerpo = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+      if (!r.ok || !cuerpo?.ok) throw new Error(cuerpo?.error ?? `Error ${r.status}`)
+      setVivo({ ok: true, at: new Date() })
+    } catch (e) {
+      setVivo({ ok: false, at: new Date(), error: e instanceof Error ? e.message : 'No se pudo actualizar' })
+    } finally {
+      await cargar()
+      enCurso.current = false
+      setTrayendo(false)
+    }
+  }, [cargar])
+  useEffect(() => {
+    void traer()
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void traer() }, 60_000)
+    const alVolver = () => { if (document.visibilityState === 'visible') void traer() }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', alVolver) }
+  }, [traer])
 
   useEffect(() => {
     if (abierto == null || !supabase) { setItems([]); return }
@@ -307,12 +342,15 @@ export default function CruceDragon() {
           <p className="text-xs text-sub">
             Pedidos pagados en el rango · Dragon 9 de Julio (remitos R 0001, facturas PV 39)
             {datos?.sync?.ultima_at && ` · copiado ${new Date(datos.sync.ultima_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}`}
+            {vivo && (vivo.ok
+              ? <span className="ml-1 font-semibold text-emerald-500">· ● En vivo, actualizado {vivo.at.toLocaleTimeString('es-AR')}</span>
+              : <span className="ml-1 font-semibold text-amber-500">· No se pudo traer en vivo ({vivo.error}); se ve la última copia</span>)}
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => void cargar()} disabled={cargando}
+          <button onClick={() => void traer()} disabled={trayendo}
             className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink shadow-soft transition hover:bg-surface2 disabled:opacity-60">
-            <RefreshCw size={15} aria-hidden className={cargando ? 'animate-spin' : ''} /> Recargar
+            <RefreshCw size={15} aria-hidden className={trayendo || cargando ? 'animate-spin' : ''} /> Actualizar ahora
           </button>
           <button onClick={() => void exportar()} disabled={!datos}
             className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink shadow-soft transition hover:bg-surface2 disabled:opacity-60">

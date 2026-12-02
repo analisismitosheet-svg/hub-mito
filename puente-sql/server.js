@@ -1915,12 +1915,12 @@ function ejecutarCargaDragon(plan) {
 
 /* ---- Pedidos de compra / venta: copia forzada desde el hub (una a la vez por script) ---- */
 const syncEnCurso = new Map()
-function correrSync(script) {
+function correrSync(script, args = []) {
   if (syncEnCurso.has(script)) return syncEnCurso.get(script)
   const promesa = new Promise((resolve) => {
     execFile(
       process.execPath,
-      [path.join(__dirname, 'scripts', script)],
+      [path.join(__dirname, 'scripts', script), ...args],
       { cwd: __dirname, timeout: 120000, windowsHide: true, maxBuffer: 10 * 1024 * 1024 },
       (err, stdout) => {
         // La última línea del log dice "OK: …" o "ERROR: …"
@@ -1962,6 +1962,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (body?.accion === 'sync_pedidos_venta') {
       return enviar(res, 200, await correrSync('sync-pedidos-venta.js'))
+    }
+    // Ventas web > Cruce con Dragon: pedidos de Tiendanube al instante (para imprimir membretes)
+    // + Dragon de los últimos 3 días. La tarea de 20 min sigue con la ventana de 45 días.
+    if (body?.accion === 'sync_tiendanube') {
+      return enviar(res, 200, await correrSync('sync-tiendanube.js', ['--dias-dragon=3']))
     }
 
     // Detalle de un pedido de venta leído en vivo de Dragonfish (Mayorista > Pedidos de venta).
