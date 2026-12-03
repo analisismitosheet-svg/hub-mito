@@ -540,9 +540,10 @@ async function dragonBuscarArticulos(base, texto, listaPrecios) {
   palabras.forEach((w, i) => pedido.input(`w${i}`, srv.sql.VarChar(80), like(w)))
   pedido.input('inicio', srv.sql.VarChar(80), `${palabras[0].replace(/[\\%_[]/g, '\\$&')}%`)
   const r = await pedido.query(
-    `SELECT TOP 30 LTRIM(RTRIM(ARTCOD)) AS articulo, RTRIM(ISNULL(ARTDES, '')) AS descripcion, RTRIM(ISNULL(ARTFAB, '')) AS proveedor
+    // Descripción = la adicional de Dragon (ARTDESADIC); si está vacía, la común (03/12/2026)
+    `SELECT TOP 30 LTRIM(RTRIM(ARTCOD)) AS articulo, COALESCE(NULLIF(RTRIM(ARTDESADIC), ''), RTRIM(ISNULL(ARTDES, ''))) AS descripcion, RTRIM(ISNULL(ARTFAB, '')) AS proveedor
        FROM [DRAGONFISH_${b}].[ZooLogic].[ART]
-      WHERE ${palabras.map((_, i) => `(ARTCOD LIKE @w${i} ESCAPE '\\' OR ARTDES LIKE @w${i} ESCAPE '\\')`).join(' AND ')}
+      WHERE ${palabras.map((_, i) => `(ARTCOD LIKE @w${i} ESCAPE '\\' OR ARTDES LIKE @w${i} ESCAPE '\\' OR ARTDESADIC LIKE @w${i} ESCAPE '\\')`).join(' AND ')}
       ORDER BY CASE WHEN LTRIM(ARTCOD) LIKE @inicio ESCAPE '\\' THEN 0 ELSE 1 END, ARTCOD DESC`,
   )
   const arts = r.recordset ?? []
@@ -564,7 +565,7 @@ async function dragonDatosArticulos(base, codigos, listaPrecios) {
   const cargar = (p) => { lista.forEach((c, i) => p.input(`a${i}`, srv.sql.VarChar(40), c)); return p }
   const params = lista.map((_, i) => `@a${i}`).join(',')
   const arts = await cargar(srv.pool.request()).query(
-    `SELECT LTRIM(RTRIM(ARTCOD)) AS articulo, RTRIM(ISNULL(ARTDES, '')) AS descripcion, RTRIM(ISNULL(ARTFAB, '')) AS proveedor
+    `SELECT LTRIM(RTRIM(ARTCOD)) AS articulo, COALESCE(NULLIF(RTRIM(ARTDESADIC), ''), RTRIM(ISNULL(ARTDES, ''))) AS descripcion, RTRIM(ISNULL(ARTFAB, '')) AS proveedor
        FROM ${db}.[ART] WHERE ARTCOD IN (${params})`,
   )
   const combs = await cargar(srv.pool.request()).query(

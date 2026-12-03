@@ -9,9 +9,10 @@ import { useAuth } from '@/context/AuthContext'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import {
   QUIEN_TXT, pasosDe, requiereCompra, type Sugerido, cancelarOrden, borrarOrden, cargarEventos, cargarOrden, cargarOrdenes, etapaDe, fechaCorta, fechaHora,
-  guardarObsPropias, mandarADragon, nombreCorto, nombresSubtipos, pedirAutorizacion, pesos, sugeridoDe, tildarPaso, urlArchivo, vencida,
+  guardarObsPropias, mandarADragon, nombreCorto, nombresSubtipos, pedirAutorizacion, pesos, sugeridoDe, tildarPaso, urlArchivo, datosArticulosDragon, vencida,
   type EventoOc, type OrdenCompra, type PasoClave,
 } from '@/lib/ordenesCompra'
+import { generarPdfOc } from '@/lib/ocPdf'
 import FormOrdenCompra from '@/components/FormOrdenCompra'
 import AutorizadoresOc from '@/components/AutorizadoresOc'
 
@@ -454,6 +455,34 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
       setOcupado(null)
     }
   }
+  /** PDF del pedido de compra con el formato de Dragon, armado con lo que se mandó (o se va a mandar) a Dragon. */
+  const verPdfDragon = () => {
+    // La pestaña se abre en el clic (si se abre después de esperar, el navegador la bloquea)
+    const pestana = window.open('', '_blank')
+    return hacer('pdf', async () => {
+      try {
+        // Descripción adicional y nombres de color en vivo de Dragon (si el puente no contesta, queda lo guardado en la OC)
+        const arts = [...new Set(oc.dragon_items.map((i) => i.articulo).filter(Boolean))]
+        const vivos = await datosArticulosDragon(arts, oc.dragon_base ?? 'INDOD').catch(() => [])
+        const porArt = new Map(vivos.map((a) => [a.articulo.toUpperCase(), a]))
+        const variantes = Object.fromEntries(vivos.map((a) => [a.articulo, { colores: a.colores, talles: a.talles }]))
+        const items = oc.dragon_items.map((i) => ({ ...i, descripcion: porArt.get(i.articulo.toUpperCase())?.descripcion || i.descripcion }))
+        const blob = await generarPdfOc({
+          numero: oc.numero, proveedor: oc.dragon_proveedor_nombre || oc.proveedor, proveedor_cuit: oc.proveedor_cuit ?? '', contacto: oc.contacto ?? '',
+          telefono: oc.telefono ?? '', mail: oc.mail ?? '', fecha_compra: oc.fecha_compra ?? '', fecha_entrega: oc.fecha_entrega ?? '',
+          base: oc.dragon_base ?? 'INDOD', condicion: oc.dragon_condicion ?? '', motivo: oc.dragon_motivo ?? '', observacion: oc.observacion ?? '',
+          descuentoGeneral: Number(oc.dragon_descuento) || 0, items, variantes,
+        })
+        const url = URL.createObjectURL(blob)
+        if (pestana) pestana.location.href = url
+        else window.location.assign(url)
+        setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      } catch (e) {
+        pestana?.close()
+        throw e
+      }
+    })
+  }
   const abrirArchivo = async () => {
     if (oc.archivo_path) {
       const u = await urlArchivo(oc.archivo_path)
@@ -549,7 +578,12 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
                             : oc.dragon ? (oc.pasos?.autor ? 'Lista para mandar' : 'Se crea sola cuando la autoricen') : 'No está marcada para Dragon'}
                   </p>
                 </div>
-                <div>
+                <div className="flex flex-col items-end gap-1.5">
+                  {oc.dragon && oc.dragon_items?.length > 0 && (
+                    <button disabled={!!ocupado} onClick={() => void verPdfDragon()} title="El pedido de compra con el formato del PDF de Dragon"
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-500/50 px-2.5 py-1 text-xs font-semibold text-teal-300 hover:bg-teal-500/10 disabled:opacity-50">
+                      {ocupado === 'pdf' ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />} PDF de Dragon</button>
+                  )}
                   {esCompras && !oc.cancelada_at && oc.dragon_estado !== 'ok' && oc.dragon_estado !== 'enviando' && oc.dragon_estado !== 'pendiente' && !(oc.importada && oc.dragon) && (
                     oc.dragon
                       ? oc.pasos?.autor && <button disabled={!!ocupado} onClick={() => void hacer('dragon', () => mandarADragon(oc.numero))}

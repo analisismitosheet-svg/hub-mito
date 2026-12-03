@@ -64,3 +64,5 @@ Mockup «Ver lo que va a Dragon» (vista tipo PDF de Dragon en el detalle): `moc
 - Pruebas hechas: X-0164-99001 y X-0164-99002 (con descuentos) en INDOD (EIRY, a anular a mano).
 
 Mockup: `mockups/ordenes-compras.html` (con las OC reales; abrir con el server «mockups» de `.claude/launch.json`, es grande para el visor de archivos).
+- **PDF de Dragon desde el detalle** (03/12/2026): en el paso «Cargada en DragonFish», botón «PDF de Dragon» (toda OC con tilde Dragon y artículos). Arma el PDF con `ocPdf.ts` en una pestaña nueva, con la descripción adicional y los colores en vivo (`datosArticulosDragon`); no lo sube como archivo de la OC.
+- **Descripción adicional**: las acciones `dragon_articulos` del puente devuelven como `descripcion` el `ARTDESADIC` de `ZooLogic.ART` (si está vacío, `ARTDES`), y el buscador también busca por la adicional.
