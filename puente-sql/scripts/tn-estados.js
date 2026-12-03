@@ -97,11 +97,11 @@ const nivelDe = (status) => {
 }
 
 /** Sube los estados al hub (Ventas web > Cruce con Dragon, columna «Estado en Tiendanube») */
-async function subirHub(filas, cambios) {
+async function subirHub(filas, cambios, eventos) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/tn_estados_sync_lote`, {
     method: 'POST',
     headers: { apikey: RPC_KEY, Authorization: `Bearer ${RPC_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_token: cfg('PUENTE_TOKEN'), p_filas: filas, p_cambios: cambios }),
+    body: JSON.stringify({ p_token: cfg('PUENTE_TOKEN'), p_filas: filas, p_cambios: cambios, p_eventos: eventos }),
   })
   if (!r.ok) throw new Error(`hub tn_estados_sync_lote: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
 }
@@ -141,7 +141,7 @@ async function pedidosRetiro() {
       const opcion = typeof o.shipping_option === 'string' ? o.shipping_option : o.shipping_option?.name
       const base = baseDe(opcion)
       if (!base || base === ORIGEN) continue
-      out.push({ id: o.id, numero: Number(o.number), base, pago: String(o.gateway_id ?? '').trim() || null })
+      out.push({ id: o.id, numero: Number(o.number), base, pago: String(o.gateway_id ?? '').trim() || null, pagadoAt: o.paid_at ? new Date(o.paid_at).toISOString() : null })
     }
     if (filas.length < 200) break
   }
@@ -168,7 +168,7 @@ async function facturados(pedidos) {
       FROM ZooLogic.OPECOM WITH (NOLOCK)
       WHERE RTRIM(ECOMMERCE) LIKE 'TN%' AND FECHA >= @desde`)).recordset
     facts = (await pool.request().input('desde', sql.Date, desde).query(`
-      SELECT RTRIM(CAST(C.FOBS AS varchar(400))) AS obs,
+      SELECT RTRIM(CAST(C.FOBS AS varchar(400))) AS obs, RTRIM(C.FLETRA) AS letra, C.FNUMCOMP AS numero,
              CONVERT(varchar(10), C.FFCH, 120) AS fecha, RTRIM(C.HALTAFW) AS hora,
              (SELECT MIN(D.AFENUMCOM) FROM ZooLogic.COMPROBANTEVDET D WITH (NOLOCK)
                WHERE D.CODIGO = C.CODIGO AND D.AFETIPOCOM = 11 AND D.AFEPTOVEN = 1) AS remito
@@ -186,11 +186,12 @@ async function facturados(pedidos) {
   const cuando = (f) => (/^\d{2}:\d{2}(:\d{2})?$/.test(f.hora ?? '') ? `${f.fecha}T${f.hora.length === 5 ? f.hora + ':00' : f.hora}-03:00` : `${f.fecha}T12:00:00-03:00`)
   const porRemito = new Map()
   const porPago = new Map()
+  const dato = (f) => ({ at: cuando(f), comp: `F ${f.letra ?? ''} 0039-${String(f.numero ?? '').padStart(8, '0')}` })
   for (const f of facts) {
-    if (f.remito) porRemito.set(Number(f.remito), cuando(f))
-    for (const t of String(f.obs ?? '').split(/\s+/)) if (/^(\d{8}|\d{12})$/.test(t)) porPago.set(t, cuando(f))
+    if (f.remito) porRemito.set(Number(f.remito), dato(f))
+    for (const t of String(f.obs ?? '').split(/\s+/)) if (/^(\d{8}|\d{12})$/.test(t)) porPago.set(t, dato(f))
   }
-  const out = new Map() // pedido -> hora de la factura
+  const out = new Map() // pedido -> { at: hora de la factura, comp }
   for (const p of pedidos) {
     const at = porRemito.get(remitoDe.get(p.numero)) ?? (p.pago ? porPago.get(p.pago) : undefined)
     if (at) out.set(p.numero, at)
@@ -211,13 +212,14 @@ async function escaneos() {
   }
   const desde = new Date(Date.now() - DIAS * 86400000).toISOString()
   const bultos = await get(`bultos?select=codigo,nro_interno,estado&origen_base_id=eq.${ORIGEN}&nro_interno=like.WEB*&created_at=gte.${desde}`)
-  const nivel = new Map() // pedido -> { nivel: 0 solo escaneo 9 de Julio / 2 en traslado / 3 recibido, ultimo: {evento, quien, at} }
+  const nivel = new Map() // pedido -> { nivel: 0 solo escaneo 9 de Julio / 2 en traslado / 3 recibido, ultimo: {evento, quien, at}, eventos: [...] }
   if (bultos.length === 0) return nivel
   const usuarios = new Map((await get('usuarios?select=id,rol,nombre')).map((u) => [u.id, u]))
   const sumar = (n, v, ev) => {
-    const x = nivel.get(n) ?? { nivel: 0, ultimo: null }
+    const x = nivel.get(n) ?? { nivel: 0, ultimo: null, eventos: [] }
     x.nivel = Math.max(x.nivel, v)
     if (ev && (!x.ultimo || ev.at > x.ultimo.at)) x.ultimo = ev
+    if (ev?.at) x.eventos.push({ ...ev, nivel: v || null })
     nivel.set(n, x)
   }
   const pedidoDe = new Map()
@@ -272,6 +274,7 @@ async function main() {
   const pedidos = await pedidosRetiro()
   const [conFactura, nivelTransporte] = await Promise.all([facturados(pedidos), escaneos()])
   const filasHub = []
+  const eventosHub = []
 
   let cambios = 0
   let errores = 0
@@ -281,20 +284,40 @@ async function main() {
     let meta = Math.max(facturaAt ? 1 : 0, tr?.nivel ?? 0)
     if (meta === 2 && !TRASLADO) meta = 1 // falta saber cómo se llama «en traslado» en la API
     // Último paso que vio el circuito (escaneo de Transporte o la factura)
-    const ultimo = tr?.ultimo ?? (facturaAt ? { evento: 'Factura Dragon', quien: null, at: new Date(facturaAt).toISOString() } : null)
-    const fila = (nivel, aMano) => filasHub.push({
-      pedido: p.numero, base: p.base, nivel,
-      evento: aMano ? 'Marcado en Tiendanube' : ultimo?.evento ?? null,
-      quien: aMano ? null : ultimo?.quien ?? null,
-      evento_at: aMano ? null : ultimo?.at ?? null,
-    })
+    const ultimo = tr?.ultimo ?? (facturaAt ? { evento: 'Factura Dragon', quien: null, at: new Date(facturaAt.at).toISOString() } : null)
+    // Movimientos del pedido (Ventas web › Cruce con Dragon, detalle del pedido)
+    const evs = []
+    if (p.pagadoAt) evs.push({ at: p.pagadoAt, evento: 'Pago acreditado', nivel: null, quien: null, detalle: null })
+    if (facturaAt) evs.push({ at: new Date(facturaAt.at).toISOString(), evento: 'Factura Dragon', nivel: 1, quien: null, detalle: facturaAt.comp })
+    for (const e of tr?.eventos ?? []) evs.push({ at: e.at, evento: e.evento, nivel: e.nivel, quien: e.quien, detalle: null })
+    const fila = (nivel, aMano, manoAt) => {
+      // Desde cuándo está en ese nivel: el primer evento que lo llevó ahí (o cuándo se vio marcado a mano)
+      const primero = evs.filter((e) => e.nivel === nivel).sort((a, b) => a.at.localeCompare(b.at))[0]
+      const desde = aMano ? manoAt ?? null : nivel === 0 ? p.pagadoAt : primero?.at ?? null
+      if (aMano && manoAt) evs.push({ at: manoAt, evento: 'Marcado en Tiendanube', nivel, quien: null, detalle: null })
+      for (const e of evs) eventosHub.push({ pedido: p.numero, ...e })
+      filasHub.push({
+        pedido: p.numero, base: p.base, nivel, desde,
+        evento: aMano ? 'Marcado en Tiendanube' : ultimo?.evento ?? null,
+        quien: aMano ? null : ultimo?.quien ?? null,
+        evento_at: aMano ? manoAt ?? null : ultimo?.at ?? null,
+      })
+    }
     const c = cache[p.id]
-    if (meta === 0 || (c && c.nivel >= meta)) { fila(Math.max(meta, c?.nivel ?? 0), !!c && c.nivel > meta); continue }
+    // (los marcados a mano de antes del 03/12 no tienen manoAt: se vuelven a leer una vez para tomar la fecha)
+    const sinFecha = c && c.nivel > meta && c.manoAt === undefined
+    if (meta === 0 || (c && c.nivel >= meta && !sinFecha)) { fila(Math.max(meta, c?.nivel ?? 0), !!c && c.nivel > meta, c?.manoAt); continue }
 
     try {
       const fos = await tn('GET', `/orders/${p.id}/fulfillment-orders`)
       let visto = meta
+      let manoHist = null // cuándo Tiendanube llegó a ese nivel (status_history), para los marcados a mano
       for (const fo of Array.isArray(fos) ? fos : []) {
+        for (const h of fo.status_history ?? []) {
+          const nh = NIVEL[String(h.to_status ?? '').toUpperCase()]
+          const at = h.happened_at ? new Date(h.happened_at).toISOString() : null
+          if (nh != null && nh > meta && at && (!manoHist || nh > manoHist.n || (nh === manoHist.n && at < manoHist.at))) manoHist = { n: nh, at }
+        }
         visto = Math.max(visto, Math.min(nivelDe(fo.status), 4))
         if (nivelDe(fo.status) >= meta) continue
         const estado = ESTADO_DE[meta]
@@ -306,8 +329,9 @@ async function main() {
         }
         cambios++
       }
-      if (!SIMULAR) cache[p.id] = { numero: p.numero, nivel: visto, at: new Date().toISOString() }
-      fila(visto, visto > meta)
+      const manoAt = visto > meta ? c?.manoAt ?? manoHist?.at ?? new Date().toISOString() : undefined
+      if (!SIMULAR) cache[p.id] = { numero: p.numero, nivel: visto, at: new Date().toISOString(), manoAt: manoAt ?? null }
+      fila(visto, visto > meta, manoAt)
     } catch (e) {
       errores++
       anotar(`  ERROR #${p.numero}: ${e.message}`)
@@ -322,7 +346,7 @@ async function main() {
     for (const id of Object.keys(cache)) if (!vigentes.has(id)) delete cache[id]
     fs.mkdirSync(path.dirname(CACHE), { recursive: true })
     fs.writeFileSync(CACHE, JSON.stringify(cache))
-    if (cfg('PUENTE_TOKEN') && SUPABASE_URL) await subirHub(filasHub, cambios)
+    if (cfg('PUENTE_TOKEN') && SUPABASE_URL) await subirHub(filasHub, cambios, eventosHub)
     else anotar('  sin PUENTE_TOKEN / SUPABASE_URL: no se sube al hub')
   }
   const linea = `${pedidos.length} retiros en locales, ${conFactura.size} facturados, ${nivelTransporte.size} escaneados en Transporte; ${cambios} cambios${errores ? `, ${errores} errores` : ''}; ${((Date.now() - t0) / 1000).toFixed(1)} s`

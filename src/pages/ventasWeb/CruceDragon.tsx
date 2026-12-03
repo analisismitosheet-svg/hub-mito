@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, Printer, RefreshCw, Repeat, Search, Store, Truck } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, Printer, RefreshCw, Repeat, Route, Search, Store, Truck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import { localRetiro, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
@@ -37,7 +37,13 @@ interface PedidoCruce {
   remitos: { numero: number; fecha: string; total: number; anulado: boolean }[]
   comprobantes: Comp[]
   /** Circuito de estados en Tiendanube (puente-sql/scripts/tn-estados.js), solo retiros en otro local */
-  tn: { nivel: number; evento: string | null; quien: string | null; at: string | null } | null
+  tn: {
+    nivel: number; evento: string | null; quien: string | null; at: string | null
+    /** Desde cuándo está en ese nivel */
+    desde: string | null
+    /** Movimientos: pago, factura, escaneos de Transporte, recepción (nivel null = informativo) */
+    eventos: { at: string; evento: string; nivel: number | null; quien: string | null; detalle: string | null }[]
+  } | null
 }
 interface SinPedido { tipo: 'factura' | 'nc'; letra: string | null; numero: number; fecha: string; hora: string | null; total: number; cliente: string | null; remito: number | null }
 interface Respuesta { pedidos: PedidoCruce[]; sin_pedido: SinPedido[]; sync: { ultima_at: string | null } | null; estados_at: string | null }
@@ -103,6 +109,49 @@ function EstadoTn({ tn }: { tn: PedidoCruce['tn'] }) {
   )
 }
 
+// Demorado: facturado hace más de 2 días sin que lo escanee el transportista,
+// o más de 1 día en traslado sin llegar al local
+const horasEn = (tn: PedidoCruce['tn']) => (tn?.desde ? (Date.now() - new Date(tn.desde).getTime()) / 3600000 : null)
+function demorado(tn: PedidoCruce['tn']) {
+  const h = horasEn(tn)
+  return h != null && ((tn!.nivel === 1 && h > 48) || (tn!.nivel === 2 && h > 24))
+}
+const duracion = (h: number) => (h < 1 ? 'menos de 1 h' : h < 24 ? `${Math.floor(h)} h` : `${Math.floor(h / 24)} d ${Math.floor(h % 24)} h`)
+function EnEsteEstado({ tn }: { tn: PedidoCruce['tn'] }) {
+  const h = horasEn(tn)
+  if (h == null) return <span className="text-sub">—</span>
+  const dem = demorado(tn)
+  const c = dem ? 'bg-red-500/15 text-red-500' : h > 24 && tn!.nivel < 3 ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'
+  return <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${c}`}>{duracion(h)}{dem ? ' · demorado' : ''}</span>
+}
+
+/** Movimientos del pedido en el circuito (detalle de la fila) */
+function Movimientos({ tn }: { tn: NonNullable<PedidoCruce['tn']> }) {
+  return (
+    <div className="min-w-0">
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sub">Movimientos</p>
+      <ul className="space-y-1">
+        {tn.eventos.map((e) => {
+          const n = e.nivel == null ? null : Math.max(0, Math.min(4, e.nivel))
+          return (
+            <li key={`${e.at}${e.evento}`} className="flex items-start gap-2 text-xs">
+              <span aria-hidden className={`mt-1 h-2 w-2 shrink-0 rounded-full ${n == null ? 'border-2 border-slate-400' : COLOR_TN[n]}`} />
+              <span className="min-w-0 flex-1">
+                <span className={n == null ? 'text-sub' : 'text-ink'}>{e.evento}{e.detalle ? ` · ${e.detalle}` : ''}</span>
+                <span className="block text-[11px] text-sub">
+                  {n != null ? `→ ${PASOS_TN[n]}` : e.evento.startsWith('Escaneo') ? 'no mueve el estado' : ''}{e.quien ? ` · ${e.quien}` : ''}
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-sub">{fechaHora(e.at)}</span>
+            </li>
+          )
+        })}
+      </ul>
+      {tn.desde && <p className="mt-1 text-[11px] text-sub">En {PASOS_TN[Math.max(0, Math.min(4, tn.nivel))].toLowerCase()} desde {fechaHora(tn.desde)}</p>}
+    </div>
+  )
+}
+
 function clasificar(p: PedidoCruce): Fila {
   const validos = p.comprobantes.filter((c) => !c.anulado)
   const neto = validos.reduce((a, c) => a + (c.tipo === 'nc' ? -c.total : c.total), 0)
@@ -138,6 +187,7 @@ const PESTANAS = [
   { id: 'refacturados', texto: 'Refacturados', icono: Repeat },
   { id: 'facturados', texto: 'Facturados', icono: FileCheck2 },
   { id: 'sin_pedido', texto: 'Facturas sin pedido', icono: Truck },
+  { id: 'seguimiento', texto: 'Seguimiento', icono: Route },
 ] as const
 type Pestana = (typeof PESTANAS)[number]['id']
 
@@ -229,15 +279,18 @@ export default function CruceDragon() {
         : f.entrega.tipo === 'retiro' && (!local || f.entrega.lugar === local)), [todas, entrega, local])
   // Retiros por local (sin cancelados): cuántos hay, cuántos faltan facturar y cómo están en Tiendanube
   const retiros = useMemo(() => {
-    const m = new Map<string, { local: string; pedidos: number; sinFactura: number; sinRemito: number; sinPreparar: number; listos: number }>()
+    const m = new Map<string, { local: string; pedidos: number; sinFactura: number; sinRemito: number; enPreparacion: number; enTraslado: number; listos: number; demorados: number }>()
     for (const f of todas) {
       if (f.entrega.tipo !== 'retiro' || f.est === 'cancelado') continue
-      const r = m.get(f.entrega.lugar) ?? { local: f.entrega.lugar, pedidos: 0, sinFactura: 0, sinRemito: 0, sinPreparar: 0, listos: 0 }
+      const r = m.get(f.entrega.lugar) ?? { local: f.entrega.lugar, pedidos: 0, sinFactura: 0, sinRemito: 0, enPreparacion: 0, enTraslado: 0, listos: 0, demorados: 0 }
       r.pedidos++
       if (f.est === 'remito_sin_factura') r.sinFactura++
       if (f.est === 'sin_remito') r.sinRemito++
-      if (f.estado === 'open' && f.estado_envio === 'unpacked') r.sinPreparar++
-      if (f.estado === 'open' && f.estado_envio === 'unshipped') r.listos++
+      // Pasos del circuito de estados; los de 9 de Julio no viajan y no tienen circuito: listos según Tiendanube
+      if (f.tn?.nivel === 1) r.enPreparacion++
+      if (f.tn?.nivel === 2) r.enTraslado++
+      if (f.tn ? f.tn.nivel === 3 : f.estado === 'open' && f.estado_envio === 'unshipped') r.listos++
+      if (demorado(f.tn)) r.demorados++
       m.set(f.entrega.lugar, r)
     }
     return [...m.values()].sort((a, b) => b.pedidos - a.pedidos)
@@ -254,6 +307,10 @@ export default function CruceDragon() {
         const ua = a.validos[a.validos.length - 1], ub = b.validos[b.validos.length - 1]
         return `${ub?.fecha}${ub?.hora}`.localeCompare(`${ua?.fecha}${ua?.hora}`)
       }),
+      // Retiros en otro local en camino al cliente: facturados y todavía sin entregar (demorados arriba, listos al final)
+      seguimiento: vivos.filter((f) => f.tn && f.tn.nivel >= 1 && f.tn.nivel <= 3).sort((a, b) =>
+        Number(demorado(b.tn)) - Number(demorado(a.tn)) || Number(a.tn!.nivel === 3) - Number(b.tn!.nivel === 3) ||
+        (a.tn!.desde ?? '').localeCompare(b.tn!.desde ?? '')),
     }
   }, [filas])
   const sinPedido = datos?.sin_pedido ?? []
@@ -272,8 +329,8 @@ export default function CruceDragon() {
 
   const suma = (xs: Fila[]) => xs.reduce((a, f) => a + Number(f.total ?? 0), 0)
   const vivos = filas.filter((f) => f.est !== 'cancelado')
-  // Tarjetas (5), solapas (6) y retiros (1): doce colores distintos en la pantalla
-  const colores = coloresUnicos(['#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#f43f5e', '#eab308', '#f97316', '#d946ef', '#22c55e', '#3b82f6', '#14b8a6'])
+  // Tarjetas (5), solapas (7) y retiros (1): trece colores distintos en la pantalla
+  const colores = coloresUnicos(['#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#f43f5e', '#eab308', '#f97316', '#d946ef', '#22c55e', '#3b82f6', '#84cc16', '#14b8a6'])
   const tarjetas = [
     { titulo: 'Pagados', valor: N0.format(vivos.length), pie: pesos(suma(vivos)), color: colores[0] },
     { titulo: 'Facturados', valor: N0.format(grupos.facturados.length), pie: pesos(suma(grupos.facturados)), color: colores[1] },
@@ -284,6 +341,7 @@ export default function CruceDragon() {
   const cuenta: Record<Pestana, number> = {
     sin_remito: grupos.sin_remito.length, remito_sin_factura: grupos.remito_sin_factura.length, diferencias: grupos.diferencias.length,
     refacturados: grupos.refacturados.length, facturados: grupos.facturados.length, sin_pedido: sinPedido.length,
+    seguimiento: grupos.seguimiento.length,
   }
 
   async function exportar() {
@@ -296,6 +354,7 @@ export default function CruceDragon() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.map((f) => ({
       Pedido: f.numero, Pagado: f.pagado_at ? new Date(f.pagado_at).toLocaleString('es-AR') : '', Cliente: f.cliente ?? '',
       'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío', 'Estado en Tiendanube': f.tn ? PASOS_TN[Math.max(0, Math.min(4, f.tn.nivel))] : '',
+      'En ese estado desde': f.tn?.desde ? new Date(f.tn.desde).toLocaleString('es-AR') : '', Demorado: demorado(f.tn) ? 'Sí' : '',
       'Local / transporte': f.entrega.lugar, 'Estado del envío': estadoEnvio(f), 'Total Tiendanube': Number(f.total ?? 0), Estado: ESTADO[f.est], Motivo: f.motivo,
       Remito: f.remito == null ? '' : rem(f.remito), Comprobantes: f.comprobantes.map((c) => `${comp(c)}${c.anulado ? ' (anulado)' : ''}`).join(', '),
       'Neto Dragon': f.validos.length ? f.neto : '', Diferencia: f.validos.length ? Math.round(f.diferencia * 100) / 100 : '',
@@ -315,6 +374,7 @@ export default function CruceDragon() {
     refacturados: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Comprobantes', 'Tiendanube', 'Dragon', 'Estado'],
     facturados: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Factura', 'Facturado', 'Total', 'Cruce'],
     sin_pedido: ['Comprobante', 'Fecha', 'Cliente', 'Remito', 'Total'],
+    seguimiento: ['Pedido', 'Cliente', 'Entrega', 'Último movimiento', 'En este estado'],
   }
   // «Estado en Tiendanube» al lado de Entrega en las solapas de pedidos
   const cabecera = Object.fromEntries(Object.entries(cabeceraBase).map(([k, hs]) =>
@@ -345,6 +405,10 @@ export default function CruceDragon() {
           <td className="whitespace-nowrap px-3 py-2 text-right">{f.est === 'cancelado_facturado' ? <span className="font-semibold text-red-500">Cancelado en TN</span> : dif(f.diferencia)}</td></>
       case 'refacturados':
         return <>{cli}<td className={mono}>{rem(f.remito)}</td>{comps}{total}<td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink">{pesos(f.neto)}</td><td className="px-3 py-2 text-right">{dif(f.diferencia)}</td></>
+      case 'seguimiento':
+        return <>{cli}<td className="px-3 py-2 text-xs text-ink">{f.tn?.evento ?? '—'}
+          <span className="block text-[11px] text-sub">{fechaHora(f.tn?.at ?? null)}{f.tn?.quien ? ` · ${f.tn.quien}` : ''}</span></td>
+          <td className="px-3 py-2 text-right"><EnEsteEstado tn={f.tn} /></td></>
       default: {
         const u = f.validos.filter((c) => c.tipo === 'factura').pop()
         return <>{cli}<td className={mono}>{rem(f.remito)}</td><td className={mono}>{u ? comp(u) : '—'}</td>
@@ -427,13 +491,14 @@ export default function CruceDragon() {
           {entrega !== 'envio' && retiros.length > 0 && (
             <div className="min-w-0 rounded-2xl border border-line bg-surface p-3">
               <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-sub">
-                <Store size={14} aria-hidden style={{ color: colores[11] }} /> Retiros en locales
+                <Store size={14} aria-hidden style={{ color: colores[12] }} /> Retiros en locales
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[34rem] text-sm">
                   <thead className="text-left text-[11px] uppercase tracking-wide text-sub">
                     <tr><th className="px-2 py-1">Local</th><th className="px-2 py-1 text-right">Pedidos</th><th className="px-2 py-1 text-right">Sin remito</th>
-                      <th className="px-2 py-1 text-right">Sin factura</th><th className="px-2 py-1 text-right">Sin preparar</th><th className="px-2 py-1 text-right">Listos para retirar</th></tr>
+                      <th className="px-2 py-1 text-right">Sin factura</th><th className="px-2 py-1 text-right">En preparación</th><th className="px-2 py-1 text-right">En traslado</th>
+                      <th className="px-2 py-1 text-right">Listos para retirar</th><th className="px-2 py-1 text-right">Demorados</th></tr>
                   </thead>
                   <tbody className="divide-y divide-line/60">
                     {retiros.map((r) => (
@@ -443,14 +508,21 @@ export default function CruceDragon() {
                         <td className="px-2 py-1.5 text-right tabular-nums text-ink">{r.pedidos}</td>
                         <td className={`px-2 py-1.5 text-right tabular-nums ${r.sinRemito ? 'font-semibold text-red-500' : 'text-sub'}`}>{r.sinRemito}</td>
                         <td className={`px-2 py-1.5 text-right tabular-nums ${r.sinFactura ? 'font-semibold text-amber-500' : 'text-sub'}`}>{r.sinFactura}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums text-sub">{r.sinPreparar}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums text-sub">{r.listos}</td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums ${r.enPreparacion ? 'text-amber-500' : 'text-sub'}`}>{r.enPreparacion}</td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums ${r.enTraslado ? 'text-violet-400' : 'text-sub'}`}>{r.enTraslado}</td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums ${r.listos ? 'text-emerald-500' : 'text-sub'}`}>{r.listos}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          {r.demorados
+                            ? <button type="button" onClick={(e) => { e.stopPropagation(); setEntrega('retiro'); setLocal(r.local); setPestana('seguimiento'); setAbierto(null) }}
+                                className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold text-red-500 hover:bg-red-500/25">{r.demorados}</button>
+                            : <span className="text-sub">0</span>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="mt-1 text-[11px] text-sub/70">Pedidos pagados del rango con retiro en cada local. Tocá un local para filtrar todo por ese local. «Sin preparar» y «Listos» son pedidos abiertos en Tiendanube.</p>
+              <p className="mt-1 text-[11px] text-sub/70">Pedidos pagados del rango con retiro en cada local. Tocá un local para filtrar todo por ese local. «En preparación», «En traslado» y «Listos» son los pasos del circuito (factura Dragon → escaneo del transportista → lo recibe el local); los de 9 de Julio, según Tiendanube. Demorados: facturado hace más de 2 días sin salir o más de 1 día en traslado (tocalo para verlos en Seguimiento).</p>
             </div>
           )}
 
@@ -484,7 +556,7 @@ export default function CruceDragon() {
             <div className="max-h-[36rem] overflow-auto">
               <table className="w-full min-w-[46rem] text-sm">
                 <thead className="sticky top-0 bg-surface text-left text-[11px] uppercase tracking-wide text-sub">
-                  <tr>{cabecera[pestana].map((h, i) => <th key={h} className={`${th} ${i >= cabecera[pestana].length - 2 && pestana !== 'sin_pedido' ? 'text-right' : ''}`}>{h}</th>)}</tr>
+                  <tr>{cabecera[pestana].map((h, i) => <th key={h} className={`${th} ${(pestana === 'seguimiento' ? i === cabecera[pestana].length - 1 : i >= cabecera[pestana].length - 2 && pestana !== 'sin_pedido') ? 'text-right' : ''}`}>{h}</th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-line/60">
                   {pestana === 'sin_pedido'
@@ -510,6 +582,8 @@ export default function CruceDragon() {
                         {abierto === f.id && (
                           <tr>
                             <td colSpan={cabecera[pestana].length} className="bg-surface2 px-6 py-2">
+                              <div className={f.tn?.eventos?.length ? 'grid gap-4 md:grid-cols-2' : ''}>
+                              <div className="min-w-0">
                               {items.length === 0 ? <p className="text-sub">Cargando…</p> : (
                                 <ul className="space-y-1">
                                   {items.map((i) => (
@@ -531,6 +605,9 @@ export default function CruceDragon() {
                                   <Printer size={13} aria-hidden /> Membrete para Transporte{m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja)' : ''}
                                 </button>
                               ) })()}
+                              </div>
+                              {!!f.tn?.eventos?.length && <Movimientos tn={f.tn} />}
+                              </div>
                             </td>
                           </tr>
                         )}
