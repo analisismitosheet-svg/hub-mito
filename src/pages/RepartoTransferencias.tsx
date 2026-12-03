@@ -4,7 +4,7 @@ import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import GrillaReparto, { type Cambio, type MarcaRuta } from '@/components/reparto/GrillaReparto'
 import GraficoStockVenta from '@/components/reparto/GraficoStockVenta'
-import FiltroDesplegable, { Goma } from '@/components/reparto/FiltroDesplegable'
+import FiltroDesplegable, { Goma, SelectBuscable } from '@/components/reparto/FiltroDesplegable'
 import FiltroArticulos from '@/components/reparto/FiltroArticulos'
 import {
   BASE_TRACKING,
@@ -99,9 +99,9 @@ export default function RepartoTransferencias() {
 
   const [orden, setOrden] = useState<'venta' | 'codigo'>('venta')
   const [buscar, setBuscar] = useState('')
-  const [fColor, setFColor] = useState('')
-  const [fTalle, setFTalle] = useState('')
-  const [fGrupo, setFGrupo] = useState('')
+  const [fColor, setFColor] = useState<Set<string>>(new Set())
+  const [fTalle, setFTalle] = useState<Set<string>>(new Set())
+  const [fGrupo, setFGrupo] = useState<Set<string>>(new Set())
   // filtros de la grilla (también en pantalla completa): uno o varios de cada uno
   const [gLinea, setGLinea] = useState<Set<string>>(new Set())
   const [gFlia, setGFlia] = useState<Set<string>>(new Set())
@@ -307,7 +307,7 @@ export default function RepartoTransferencias() {
     const q = buscar.trim().toLowerCase()
     const f = modelo.current.filter(
       (x) =>
-        (!fColor || x.color === fColor) && (!fTalle || x.talle === fTalle) && (!fGrupo || x.grupo === fGrupo) &&
+        pasa(fColor, x.color) && pasa(fTalle, x.talle) && pasa(fGrupo, x.grupo) &&
         pasa(gLinea, x.linea) && pasa(gFlia, x.flia) && pasa(gProv, x.prov) &&
         (!gArts.length || gArts.some((a) => x.articulo.startsWith(a))) && pasaX(gX, x.linea) &&
         (!q || x.articulo.toLowerCase().includes(q) || x.desc.toLowerCase().includes(q)),
@@ -587,13 +587,18 @@ export default function RepartoTransferencias() {
             <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-bold text-sky-300">Foto {new Date(datos.foto_en ?? Date.now()).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>
             {resumenFiltro} · {modelo.current.length.toLocaleString('es-AR')} SKU · {locales.length} locales · venta del {fechaCorta(datos.desde)} al {fechaCorta(datos.hasta)}
           </p>
-          <div className="mb-2 flex flex-wrap items-center gap-2">
+          <div className="mb-2 flex flex-wrap items-end gap-2">
             <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar artículo o descripción…" className="h-8 w-60 rounded-lg border border-line bg-surface2 px-2.5 text-xs text-ink" />
             {(['color', 'talle', 'grupo'] as const).map((k) => (
-              <select key={k} value={k === 'color' ? fColor : k === 'talle' ? fTalle : fGrupo} onChange={(e) => (k === 'color' ? setFColor : k === 'talle' ? setFTalle : setFGrupo)(e.target.value)} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
-                <option value="">{k[0].toUpperCase() + k.slice(1)}: todos</option>
-                {valores(k).map((v) => <option key={v}>{v}</option>)}
-              </select>
+              <div key={k} className="w-40">
+                <FiltroDesplegable
+                  titulo={k[0].toUpperCase() + k.slice(1)}
+                  todos="Todos"
+                  opciones={valores(k).map((v) => ({ id: v, label: v }))}
+                  valor={k === 'color' ? fColor : k === 'talle' ? fTalle : fGrupo}
+                  onChange={k === 'color' ? setFColor : k === 'talle' ? setFTalle : setFGrupo}
+                />
+              </div>
             ))}
             <div className="inline-flex overflow-hidden rounded-lg border border-line2">
               {(['venta', 'codigo'] as const).map((o) => (
@@ -809,10 +814,7 @@ export default function RepartoTransferencias() {
                         <div className="flex flex-wrap items-end gap-3">
                           <label className="text-[11px] font-medium uppercase tracking-wider text-sub/80">
                             Motivo <span className="normal-case tracking-normal">(de Dragon)</span>
-                            <select value={motivoCli} onChange={(e) => setMotivoCli(e.target.value)} className="mt-1 block h-9 rounded-lg border border-line bg-surface2 px-2 text-sm normal-case tracking-normal text-ink">
-                              <option value="">— elegir —</option>
-                              {(motivos ?? []).map((m) => <option key={m.cod} value={m.cod}>{m.cod}</option>)}
-                            </select>
+                            <SelectBuscable valor={motivoCli} onChange={setMotivoCli} vacio="— elegir —" opciones={(motivos ?? []).map((m) => m.cod)} />
                           </label>
                           {!clienteSel && (
                             <div className="relative min-w-[260px] flex-1">
@@ -883,9 +885,7 @@ export default function RepartoTransferencias() {
                     <div className="mt-3 flex flex-wrap items-end gap-3">
                       <label className="text-[11px] font-medium uppercase tracking-wider text-sub/80">
                         Motivo
-                        <select value={motivo} onChange={(e) => setMotivo(e.target.value)} className="mt-1 block h-9 rounded-lg border border-line bg-surface2 px-2 text-sm normal-case tracking-normal text-ink">
-                          {(motivos ?? [{ cod: 'VTD', pedidos: 0 }]).map((m) => <option key={m.cod} value={m.cod}>{m.cod}</option>)}
-                        </select>
+                        <SelectBuscable valor={motivo} onChange={setMotivo} opciones={(motivos ?? [{ cod: 'VTD', pedidos: 0 }]).map((m) => m.cod)} />
                       </label>
                       <label className="min-w-[260px] flex-1 text-[11px] font-medium uppercase tracking-wider text-sub/80">
                         Observación del pedido <span className="normal-case tracking-normal">(la ve Dragon · no se carga dos veces la misma)</span>

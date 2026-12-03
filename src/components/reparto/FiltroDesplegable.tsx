@@ -156,6 +156,100 @@ export default function FiltroDesplegable({
   )
 }
 
+/**
+ * Desplegable de una sola opción con buscador (reemplaza a un <select> común).
+ * `vacio`: texto de la opción en blanco (si no viene, no se puede dejar vacío).
+ */
+export function SelectBuscable({
+  valor,
+  onChange,
+  opciones,
+  vacio,
+}: {
+  valor: string
+  onChange: (v: string) => void
+  opciones: string[]
+  vacio?: string
+}) {
+  const [abierto, setAbierto] = useState(false)
+  const [busq, setBusq] = useState('')
+  const boton = useRef<HTMLButtonElement>(null)
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null)
+
+  const filtradas = useMemo(() => {
+    const t = busq.trim().toUpperCase()
+    return t ? opciones.filter((o) => o.toUpperCase().includes(t)) : opciones
+  }, [opciones, busq])
+
+  useLayoutEffect(() => {
+    if (!abierto) return
+    const ubicar = () => {
+      const r = boton.current?.getBoundingClientRect()
+      if (!r) return
+      const width = Math.max(200, r.width)
+      setPos({ top: r.bottom + 4, left: Math.min(r.left, window.innerWidth - width - 8), width })
+    }
+    ubicar()
+    window.addEventListener('scroll', ubicar, true)
+    window.addEventListener('resize', ubicar)
+    return () => {
+      window.removeEventListener('scroll', ubicar, true)
+      window.removeEventListener('resize', ubicar)
+    }
+  }, [abierto])
+
+  const elegir = (v: string) => { onChange(v); setAbierto(false) }
+  const item = (v: string, texto: string) => (
+    <button
+      key={v || '\u0000'}
+      type="button"
+      onClick={() => elegir(v)}
+      className={`block w-full truncate rounded-md px-1.5 py-1 text-left text-xs hover:bg-surface2 ${valor === v ? 'font-semibold text-orange-300' : 'text-ink'}`}
+    >
+      {texto}
+    </button>
+  )
+
+  return (
+    <>
+      <button
+        ref={boton}
+        type="button"
+        onClick={(e) => { e.preventDefault(); setAbierto((a) => !a); setBusq('') }}
+        className="btn-press mt-1 flex h-9 min-w-[120px] items-center justify-between gap-2 rounded-lg border border-line bg-surface2 px-2.5 text-left text-sm font-normal normal-case tracking-normal text-ink"
+      >
+        <span className="truncate">{valor || vacio || ''}</span>
+        <ChevronDown size={14} className="shrink-0 text-sub" aria-hidden />
+      </button>
+      {abierto && pos &&
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-[70]" onClick={() => setAbierto(false)} />
+            <div className="fixed z-[80] rounded-xl border border-line2 p-2 shadow-soft-lg" style={{ ...pos, background: 'var(--surface-solid)' }}>
+              <div className="mb-1 flex items-center gap-1.5 rounded-lg border border-line bg-surface2 px-2">
+                <Search size={13} className="text-sub/70" aria-hidden />
+                <input
+                  autoFocus
+                  value={busq}
+                  onChange={(e) => setBusq(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && filtradas.length) { e.preventDefault(); elegir(filtradas[0]) } if (e.key === 'Escape') setAbierto(false) }}
+                  placeholder="Buscar"
+                  className="h-8 w-full bg-transparent text-xs text-ink outline-none placeholder:text-sub/60"
+                />
+              </div>
+              <div className="max-h-64 overflow-y-auto">
+                {vacio !== undefined && !busq.trim() && item('', vacio)}
+                {filtradas.map((o) => item(o, o))}
+                {!filtradas.length && <p className="p-2 text-xs text-sub">Sin resultados</p>}
+              </div>
+            </div>
+          </>,
+          document.fullscreenElement ?? document.body,
+        )}
+    </>
+  )
+}
+
 /** Goma: borra un solo filtro (vuelve a «Todas»). */
 export function Goma({ titulo, onClick }: { titulo: string; onClick: () => void }) {
   return (
