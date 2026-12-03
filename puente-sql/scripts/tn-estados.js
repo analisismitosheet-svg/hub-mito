@@ -1,0 +1,328 @@
+/**
+ * Circuito de estados de Tiendanube para los pedidos web que RETIRAN EN UN LOCAL (no 9 de Julio).
+ * Pedido del usuario, 03/12/2026:
+ *   factura en Dragon (PV 39)                           -> «En preparación»     (IN_PREPARATION)
+ *   la app de Transporte lo escanea en 9 de Julio       -> «Empaquetada»        (PACKED)
+ *   lo escanea un transportista (o el depósito central) -> «En traslado»        (TN_ESTADO_TRASLADO)
+ *   lo recibe el local destino (RECIBIDO)               -> «Listo para retirar» (READY_FOR_PICKUP)
+ *
+ *   node scripts/tn-estados.js             mueve los estados (tarea «MITO - Estados Tiendanube», cada 1 min)
+ *   node scripts/tn-estados.js --simular   solo muestra lo que haría, no toca Tiendanube
+ *
+ * Solo avanza: nunca vuelve un pedido atrás (si alguien lo adelantó a mano, se respeta).
+ * No avisa al cliente (PATCH solo del estado, sin notify_customer).
+ * El bulto se reconoce por el QR del membrete del hub: 9DEJU2-WEB<pedido>-<base>-SI
+ * (en Transporte queda nro_interno = WEB<pedido>).
+ *
+ * Configuración (puente-sql/.env):
+ *   TN_HUB_TOKEN, TN_STORE_ID          app «acceso hub mito» (con permiso de escritura)
+ *   TRANSPORTE_URL, TRANSPORTE_SERVICE_KEY   base de la app de Transporte (solo se lee)
+ *   TN_ESTADO_TRASLADO                 valor de la API para «En traslado» (sin él, ese paso se saltea)
+ *   TN_DRAGON_BASE                     default DRAGONFISH_9DEJUL2
+ *   PUENTE_TOKEN (+ SUPABASE_URL del hub)  para subir los estados al hub (RPC tn_estados_sync_lote)
+ * Estado: data/tn-estados.json · Log: data/tn-estados.log
+ */
+
+const fs = require('fs')
+const path = require('path')
+
+const RAIZ = path.join(__dirname, '..')
+const LOG = path.join(RAIZ, 'data', 'tn-estados.log')
+const CACHE = path.join(RAIZ, 'data', 'tn-estados.json')
+const LOCK = path.join(RAIZ, 'data', 'tn-estados.lock')
+const DIAS = 21
+const SIMULAR = process.argv.includes('--simular')
+const ORIGEN = '9DEJU2'
+
+function leerEnv(archivo) {
+  const out = {}
+  try {
+    for (const linea of fs.readFileSync(archivo, 'utf8').split(/\r?\n/)) {
+      const m = linea.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/)
+      if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '')
+    }
+  } catch {
+    /* opcional */
+  }
+  return out
+}
+const envPuente = leerEnv(path.join(RAIZ, '.env'))
+const envHub = leerEnv(path.join(RAIZ, '..', '.env'))
+const cfg = (k) => process.env[k] ?? envPuente[k]
+const SUPABASE_URL = cfg('SUPABASE_URL') ?? envHub.VITE_SUPABASE_URL
+const RPC_KEY = (cfg('SUPABASE_SERVICE_ROLE_KEY') ?? envHub.SUPABASE_SERVICE_ROLE_KEY) || (cfg('SUPABASE_ANON_KEY') ?? envHub.VITE_SUPABASE_ANON_KEY)
+
+const TN_TOKEN = cfg('TN_HUB_TOKEN')
+const TN_STORE = cfg('TN_STORE_ID')
+const TN_UA = cfg('TN_USER_AGENT') || 'Hub MITO'
+const TRASLADO = (cfg('TN_ESTADO_TRASLADO') || '').trim().toUpperCase() || null
+
+function anotar(texto) {
+  const linea = `${new Date().toLocaleString('sv-SE')}  ${SIMULAR ? '[simulación] ' : ''}${texto}`
+  console.log(linea)
+  if (SIMULAR) return
+  try {
+    fs.mkdirSync(path.dirname(LOG), { recursive: true })
+    fs.appendFileSync(LOG, linea + '\n')
+  } catch {
+    /* sin log en disco */
+  }
+}
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// Mismos locales que src/lib/localesRetiroWeb.ts (por el nombre de la opción de envío)
+const LOCALES = [
+  [/9 de julio/i, '9DEJU2'],
+  [/nuevo centro/i, 'NCEND2'],
+  [/lugones/i, 'LIBED'],
+  [/rivera/i, 'RIVED'],
+  [/ruta 9/i, 'R9D'],
+  [/jockey/i, 'ESPID'],
+  [/carlos paz/i, 'VCPD'],
+]
+const baseDe = (opcion) => LOCALES.find(([re]) => re.test(opcion ?? ''))?.[1] ?? null
+
+// Orden del circuito (solo se avanza)
+const NIVEL = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 2, READY_FOR_PICKUP: 4, DELIVERED: 5 }
+if (TRASLADO) NIVEL[TRASLADO] = 3
+const ESTADO_DE = { 1: 'IN_PREPARATION', 2: 'PACKED', 3: TRASLADO, 4: 'READY_FOR_PICKUP' }
+const nivelDe = (status) => {
+  const s = String(status ?? '').toUpperCase()
+  if (s in NIVEL) return NIVEL[s]
+  // Estado que no conocemos (seguramente el de «en traslado»): no se lo pisa hacia atrás
+  anotar(`  estado desconocido de Tiendanube: ${s} (si es «en traslado», ponerlo en TN_ESTADO_TRASLADO)`)
+  return 3
+}
+
+/** Sube los estados al hub (Ventas web > Cruce con Dragon, columna «Estado en Tiendanube») */
+async function subirHub(filas, cambios) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/tn_estados_sync_lote`, {
+    method: 'POST',
+    headers: { apikey: RPC_KEY, Authorization: `Bearer ${RPC_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_token: cfg('PUENTE_TOKEN'), p_filas: filas, p_cambios: cambios }),
+  })
+  if (!r.ok) throw new Error(`hub tn_estados_sync_lote: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
+}
+
+/* ---------------- Tiendanube ---------------- */
+async function tn(metodo, ruta, { params, cuerpo } = {}) {
+  const url = `https://api.tiendanube.com/v1/${TN_STORE}${ruta}${params ? `?${new URLSearchParams(params)}` : ''}`
+  for (let intento = 0; intento < 6; intento++) {
+    const r = await fetch(url, {
+      method: metodo,
+      headers: { Authentication: `bearer ${TN_TOKEN}`, 'User-Agent': TN_UA, 'Content-Type': 'application/json' },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    })
+    if (r.status === 429) { await esperar(1500); continue }
+    const quedan = Number(r.headers.get('x-rate-limit-remaining'))
+    if (Number.isFinite(quedan) && quedan < 5) await esperar(2500)
+    const texto = await r.text()
+    let json = null
+    try { json = texto ? JSON.parse(texto) : null } catch { /* texto plano */ }
+    // Listado sin resultados en esa página
+    if (r.status === 404 && metodo === 'GET' && params?.page) return []
+    if (!r.ok) throw new Error(`Tiendanube ${metodo} ${ruta} -> ${r.status} ${texto.slice(0, 200)}`)
+    return json
+  }
+  throw new Error(`Tiendanube ${ruta}: demasiados 429`)
+}
+
+/** Pedidos pagados de los últimos DIAS días que retiran en un local distinto de 9 de Julio */
+async function pedidosRetiro() {
+  const desde = new Date(Date.now() - DIAS * 86400000).toISOString()
+  const out = []
+  for (let page = 1; page < 30; page++) {
+    const filas = await tn('GET', '/orders', { params: { payment_status: 'paid', created_at_min: desde, per_page: 200, page } })
+    if (!Array.isArray(filas) || filas.length === 0) break
+    for (const o of filas) {
+      if (o.status === 'cancelled' || o.shipping_pickup_type !== 'pickup') continue
+      const opcion = typeof o.shipping_option === 'string' ? o.shipping_option : o.shipping_option?.name
+      const base = baseDe(opcion)
+      if (!base || base === ORIGEN) continue
+      out.push({ id: o.id, numero: Number(o.number), base, pago: String(o.gateway_id ?? '').trim() || null })
+    }
+    if (filas.length < 200) break
+  }
+  return out
+}
+
+/* ---------------- Dragon: ¿tiene factura? ---------------- */
+async function facturados(pedidos) {
+  const base = cfg('TN_DRAGON_BASE') || 'DRAGONFISH_9DEJUL2'
+  if (!/^[A-Z0-9_]+$/i.test(base)) throw new Error('TN_DRAGON_BASE inválida')
+  const desde = new Date(Date.now() - (DIAS + 3) * 86400000).toLocaleDateString('sv-SE')
+  const sql = require('mssql/msnodesqlv8')
+  const [h2, p2] = String(cfg('SQL2_SERVER') || 'localhost').split(':')
+  const pool = await new sql.ConnectionPool({
+    connectionString:
+      `Driver={${cfg('SQL2_ODBC_DRIVER') || 'ODBC Driver 18 for SQL Server'}};Server=${p2 ? `${h2},${p2}` : h2};` +
+      `Database=${base};Trusted_Connection=yes;TrustServerCertificate=yes;ApplicationIntent=ReadOnly;`,
+    requestTimeout: 60_000,
+  }).connect()
+  let ops, facts
+  try {
+    ops = (await pool.request().input('desde', sql.Date, desde).query(`
+      SELECT LTRIM(RTRIM(NUMERO)) AS pedido, CAST(ZADSFW AS varchar(max)) AS z
+      FROM ZooLogic.OPECOM WITH (NOLOCK)
+      WHERE RTRIM(ECOMMERCE) LIKE 'TN%' AND FECHA >= @desde`)).recordset
+    facts = (await pool.request().input('desde', sql.Date, desde).query(`
+      SELECT RTRIM(CAST(C.FOBS AS varchar(400))) AS obs,
+             CONVERT(varchar(10), C.FFCH, 120) AS fecha, RTRIM(C.HALTAFW) AS hora,
+             (SELECT MIN(D.AFENUMCOM) FROM ZooLogic.COMPROBANTEVDET D WITH (NOLOCK)
+               WHERE D.CODIGO = C.CODIGO AND D.AFETIPOCOM = 11 AND D.AFEPTOVEN = 1) AS remito
+      FROM ZooLogic.COMPROBANTEV C WITH (NOLOCK)
+      WHERE C.FFCH >= @desde AND C.FACTTIPO = 27 AND C.FPTOVEN = 39 AND ISNULL(C.ANULADO, 0) = 0`)).recordset
+  } finally {
+    await pool.close().catch(() => undefined)
+  }
+  const remitoDe = new Map()
+  for (const o of ops) {
+    const m = String(o.z ?? '').match(/R 0001-(\d{8})/)
+    if (m) remitoDe.set(Number(o.pedido), Number(m[1]))
+  }
+  // Hora de la factura (Córdoba, UTC-3) por remito y por número de operación del pago
+  const cuando = (f) => (/^\d{2}:\d{2}(:\d{2})?$/.test(f.hora ?? '') ? `${f.fecha}T${f.hora.length === 5 ? f.hora + ':00' : f.hora}-03:00` : `${f.fecha}T12:00:00-03:00`)
+  const porRemito = new Map()
+  const porPago = new Map()
+  for (const f of facts) {
+    if (f.remito) porRemito.set(Number(f.remito), cuando(f))
+    for (const t of String(f.obs ?? '').split(/\s+/)) if (/^(\d{8}|\d{12})$/.test(t)) porPago.set(t, cuando(f))
+  }
+  const out = new Map() // pedido -> hora de la factura
+  for (const p of pedidos) {
+    const at = porRemito.get(remitoDe.get(p.numero)) ?? (p.pago ? porPago.get(p.pago) : undefined)
+    if (at) out.set(p.numero, at)
+  }
+  return out
+}
+
+/* ---------------- Transporte: escaneos de los bultos WEB ---------------- */
+async function escaneos() {
+  const url = cfg('TRANSPORTE_URL')
+  const key = cfg('TRANSPORTE_SERVICE_KEY')
+  if (!url || !key) throw new Error('Falta TRANSPORTE_URL / TRANSPORTE_SERVICE_KEY en puente-sql/.env')
+  const h = { apikey: key, Authorization: `Bearer ${key}` }
+  const get = async (q) => {
+    const r = await fetch(`${url.replace(/\/$/, '')}/rest/v1/${q}`, { headers: h })
+    if (!r.ok) throw new Error(`Transporte ${r.status}: ${(await r.text()).slice(0, 200)}`)
+    return r.json()
+  }
+  const desde = new Date(Date.now() - DIAS * 86400000).toISOString()
+  const bultos = await get(`bultos?select=codigo,nro_interno,estado&origen_base_id=eq.${ORIGEN}&nro_interno=like.WEB*&created_at=gte.${desde}`)
+  const nivel = new Map() // pedido -> { nivel: 2 empaquetada / 3 en traslado / 4 recibido, ultimo: {evento, quien, at} }
+  if (bultos.length === 0) return nivel
+  const usuarios = new Map((await get('usuarios?select=id,rol,nombre')).map((u) => [u.id, u]))
+  const sumar = (n, v, ev) => {
+    const x = nivel.get(n) ?? { nivel: 0, ultimo: null }
+    x.nivel = Math.max(x.nivel, v)
+    if (ev && (!x.ultimo || ev.at > x.ultimo.at)) x.ultimo = ev
+    nivel.set(n, x)
+  }
+  const pedidoDe = new Map()
+  for (const b of bultos) {
+    const n = Number(String(b.nro_interno).replace(/^WEB/i, ''))
+    if (!Number.isFinite(n) || n <= 0) continue
+    pedidoDe.set(b.codigo, n)
+    sumar(n, b.estado === 'RECIBIDO' ? 4 : 2, null)
+  }
+  const codigos = [...pedidoDe.keys()]
+  for (let i = 0; i < codigos.length; i += 40) {
+    const lista = codigos.slice(i, i + 40).map((c) => `"${c.replace(/"/g, '')}"`).join(',')
+    const hist = await get(`bultos_historial?select=codigo,estado,usuario_registro_id,registrado_en&codigo=in.(${encodeURIComponent(lista)})`)
+    for (const x of hist) {
+      const n = pedidoDe.get(x.codigo)
+      const u = usuarios.get(x.usuario_registro_id)
+      const v = x.estado === 'RECIBIDO' ? 4 : u?.rol === 'TRANSPORTISTA' || u?.rol === 'CENTRAL' ? 3 : 2
+      const evento = v === 4 ? 'Recibido en el local' : v === 3 ? 'Escaneo transporte' : 'Escaneo 9 de Julio'
+      sumar(n, v, { evento, quien: u?.nombre ?? null, at: x.registrado_en ? new Date(x.registrado_en).toISOString() : null })
+    }
+  }
+  return nivel
+}
+
+/* ---------------- Circuito ---------------- */
+function leerCache() {
+  try { return JSON.parse(fs.readFileSync(CACHE, 'utf8')) } catch { return {} }
+}
+
+async function main() {
+  if (!TN_TOKEN || !/^\d+$/.test(TN_STORE ?? '')) throw new Error('Falta TN_HUB_TOKEN / TN_STORE_ID')
+  const t0 = Date.now()
+  const cache = leerCache()
+
+  const pedidos = await pedidosRetiro()
+  const [conFactura, nivelTransporte] = await Promise.all([facturados(pedidos), escaneos()])
+  const filasHub = []
+
+  let cambios = 0
+  let errores = 0
+  for (const p of pedidos) {
+    const tr = nivelTransporte.get(p.numero)
+    const facturaAt = conFactura.get(p.numero) ?? null
+    let meta = Math.max(facturaAt ? 1 : 0, tr?.nivel ?? 0)
+    if (meta === 3 && !TRASLADO) meta = 2 // falta saber cómo se llama «en traslado» en la API
+    // Último paso que vio el circuito (escaneo de Transporte o la factura)
+    const ultimo = tr?.ultimo ?? (facturaAt ? { evento: 'Factura Dragon', quien: null, at: new Date(facturaAt).toISOString() } : null)
+    const fila = (nivel, aMano) => filasHub.push({
+      pedido: p.numero, base: p.base, nivel,
+      evento: aMano ? 'Marcado en Tiendanube' : ultimo?.evento ?? null,
+      quien: aMano ? null : ultimo?.quien ?? null,
+      evento_at: aMano ? null : ultimo?.at ?? null,
+    })
+    const c = cache[p.id]
+    if (meta === 0 || (c && c.nivel >= meta)) { fila(Math.max(meta, c?.nivel ?? 0), !!c && c.nivel > meta); continue }
+
+    try {
+      const fos = await tn('GET', `/orders/${p.id}/fulfillment-orders`)
+      let visto = meta
+      for (const fo of Array.isArray(fos) ? fos : []) {
+        visto = Math.max(visto, Math.min(nivelDe(fo.status), 5))
+        if (nivelDe(fo.status) >= meta) continue
+        const estado = ESTADO_DE[meta]
+        if (SIMULAR) {
+          anotar(`  #${p.numero} → ${p.base}: ${fo.status} → ${estado}`)
+        } else {
+          await tn('PATCH', `/orders/${p.id}/fulfillment-orders/${fo.id}`, { cuerpo: { status: estado } })
+          anotar(`  #${p.numero} → ${p.base}: ${fo.status} → ${estado}`)
+        }
+        cambios++
+      }
+      if (!SIMULAR) cache[p.id] = { numero: p.numero, nivel: visto, at: new Date().toISOString() }
+      fila(visto, visto > meta)
+    } catch (e) {
+      errores++
+      anotar(`  ERROR #${p.numero}: ${e.message}`)
+      delete cache[p.id]
+      fila(meta, false)
+    }
+  }
+
+  if (!SIMULAR) {
+    // Se olvidan los pedidos que ya salieron de la ventana
+    const vigentes = new Set(pedidos.map((p) => String(p.id)))
+    for (const id of Object.keys(cache)) if (!vigentes.has(id)) delete cache[id]
+    fs.mkdirSync(path.dirname(CACHE), { recursive: true })
+    fs.writeFileSync(CACHE, JSON.stringify(cache))
+    if (cfg('PUENTE_TOKEN') && SUPABASE_URL) await subirHub(filasHub, cambios)
+    else anotar('  sin PUENTE_TOKEN / SUPABASE_URL: no se sube al hub')
+  }
+  const linea = `${pedidos.length} retiros en locales, ${conFactura.size} facturados, ${nivelTransporte.size} escaneados en Transporte; ${cambios} cambios${errores ? `, ${errores} errores` : ''}; ${((Date.now() - t0) / 1000).toFixed(1)} s`
+  if (errores) { anotar(`ERROR: ${linea}`); process.exitCode = 1 } else if (cambios || SIMULAR) anotar(`OK ${linea}`)
+  else console.log(`OK ${linea}`)
+}
+
+// Una corrida a la vez (la tarea de 1 min y el botón «Actualizar ahora» del hub)
+function conCandado(fn) {
+  try {
+    const st = fs.statSync(LOCK)
+    if (Date.now() - st.mtimeMs < 5 * 60_000) { console.log('OK otra corrida en curso'); return Promise.resolve() }
+  } catch { /* sin candado */ }
+  fs.mkdirSync(path.dirname(LOCK), { recursive: true })
+  fs.writeFileSync(LOCK, String(process.pid))
+  return fn().finally(() => { try { fs.unlinkSync(LOCK) } catch { /* ya no está */ } })
+}
+
+;(SIMULAR ? main() : conCandado(main)).catch((e) => {
+  anotar(`ERROR ${e.message}`)
+  process.exit(1)
+})

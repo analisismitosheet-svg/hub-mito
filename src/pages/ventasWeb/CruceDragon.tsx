@@ -36,9 +36,11 @@ interface PedidoCruce {
   op: { fecha: string; hora: string | null; remito: number | null } | null
   remitos: { numero: number; fecha: string; total: number; anulado: boolean }[]
   comprobantes: Comp[]
+  /** Circuito de estados en Tiendanube (puente-sql/scripts/tn-estados.js), solo retiros en otro local */
+  tn: { nivel: number; evento: string | null; quien: string | null; at: string | null } | null
 }
 interface SinPedido { tipo: 'factura' | 'nc'; letra: string | null; numero: number; fecha: string; hora: string | null; total: number; cliente: string | null; remito: number | null }
-interface Respuesta { pedidos: PedidoCruce[]; sin_pedido: SinPedido[]; sync: { ultima_at: string | null } | null }
+interface Respuesta { pedidos: PedidoCruce[]; sin_pedido: SinPedido[]; sync: { ultima_at: string | null } | null; estados_at: string | null }
 interface Item { linea: number; sku: string | null; nombre: string | null; variante: string | null; cantidad: number | null; precio: number | null }
 
 type Estado = 'sin_remito' | 'remito_sin_factura' | 'facturado' | 'cancelado_facturado' | 'cancelado'
@@ -80,6 +82,26 @@ const ESTADO_ENVIO: Record<string, string> = {
 }
 const estadoEnvio = (p: { estado_envio: string | null; envio_tipo: string | null }) =>
   p.envio_tipo === 'pickup' && p.estado_envio === 'unshipped' ? 'Listo para retirar' : ESTADO_ENVIO[p.estado_envio ?? ''] ?? p.estado_envio ?? '—'
+
+// Circuito: factura Dragon -> En preparación · escaneo 9 de Julio -> Empaquetada ·
+// escaneo transportista -> En traslado · recibe el local -> Listo para retirar
+const PASOS_TN = ['Sin factura', 'En preparación', 'Empaquetada', 'En traslado', 'Listo para retirar', 'Entregado']
+const COLOR_TN = ['bg-slate-400', 'bg-amber-500', 'bg-sky-500', 'bg-violet-500', 'bg-emerald-500', 'bg-emerald-600']
+const TEXTO_TN = ['text-sub', 'text-amber-500', 'text-sky-500', 'text-violet-400', 'text-emerald-500', 'text-emerald-600']
+function EstadoTn({ tn }: { tn: PedidoCruce['tn'] }) {
+  if (!tn) return <span className="text-sub">—</span>
+  const n = Math.max(0, Math.min(5, tn.nivel))
+  const hora = tn.at ? new Date(tn.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null
+  return (
+    <div className="min-w-[9rem]" title={tn.evento ? `${tn.evento}${tn.quien ? ` · ${tn.quien}` : ''}${hora ? ` · ${hora}` : ''}` : undefined}>
+      <div className="flex gap-0.5" aria-hidden>
+        {[1, 2, 3, 4].map((i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i <= n ? COLOR_TN[n] : 'bg-line'}`} />)}
+      </div>
+      <span className={`mt-0.5 block text-[11px] font-semibold ${TEXTO_TN[n]}`}>{PASOS_TN[n]}</span>
+      {tn.evento && <span className="block max-w-[11rem] truncate text-[10px] text-sub">{hora ? `${hora} · ` : ''}{tn.quien ?? tn.evento}</span>}
+    </div>
+  )
+}
 
 function clasificar(p: PedidoCruce): Fila {
   const validos = p.comprobantes.filter((c) => !c.anulado)
@@ -273,7 +295,7 @@ export default function CruceDragon() {
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.map((f) => ({
       Pedido: f.numero, Pagado: f.pagado_at ? new Date(f.pagado_at).toLocaleString('es-AR') : '', Cliente: f.cliente ?? '',
-      'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío',
+      'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío', 'Estado en Tiendanube': f.tn ? PASOS_TN[Math.max(0, Math.min(5, f.tn.nivel))] : '',
       'Local / transporte': f.entrega.lugar, 'Estado del envío': estadoEnvio(f), 'Total Tiendanube': Number(f.total ?? 0), Estado: ESTADO[f.est], Motivo: f.motivo,
       Remito: f.remito == null ? '' : rem(f.remito), Comprobantes: f.comprobantes.map((c) => `${comp(c)}${c.anulado ? ' (anulado)' : ''}`).join(', '),
       'Neto Dragon': f.validos.length ? f.neto : '', Diferencia: f.validos.length ? Math.round(f.diferencia * 100) / 100 : '',
@@ -286,7 +308,7 @@ export default function CruceDragon() {
   }
 
   const th = 'px-3 py-2'
-  const cabecera: Record<Pestana, string[]> = {
+  const cabeceraBase: Record<Pestana, string[]> = {
     sin_remito: ['Pedido', 'Pagado', 'Cliente', 'Entrega', 'Medio', 'Motivo', 'Total', 'Espera'],
     remito_sin_factura: ['Pedido', 'Pagado', 'Cliente', 'Entrega', 'Remito', 'Medio', 'Total', 'Espera'],
     diferencias: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Comprobantes', 'Tiendanube', 'Dragon', 'Diferencia'],
@@ -294,6 +316,9 @@ export default function CruceDragon() {
     facturados: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Factura', 'Facturado', 'Total', 'Cruce'],
     sin_pedido: ['Comprobante', 'Fecha', 'Cliente', 'Remito', 'Total'],
   }
+  // «Estado en Tiendanube» al lado de Entrega en las solapas de pedidos
+  const cabecera = Object.fromEntries(Object.entries(cabeceraBase).map(([k, hs]) =>
+    [k, k === 'sin_pedido' ? hs : hs.flatMap((h) => (h === 'Entrega' ? [h, 'Estado en Tiendanube'] : [h]))])) as Record<Pestana, string[]>
 
   function celdas(f: Fila) {
     const mono = 'whitespace-nowrap px-3 py-2 font-mono text-xs text-ink'
@@ -303,7 +328,8 @@ export default function CruceDragon() {
           {f.entrega.tipo === 'retiro' ? 'Retira en ' : f.entrega.tipo === 'envio' ? 'Envío ' : ''}{f.entrega.lugar}
         </span>
         <span className="block text-[11px] text-sub">{estadoEnvio(f)}</span>
-      </td></>
+      </td>
+      <td className="px-3 py-2"><EstadoTn tn={f.tn} /></td></>
     const pagado = <td className="whitespace-nowrap px-3 py-2 text-sub">{fechaHora(f.pagado_at)}</td>
     const total = <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-ink">{pesos(f.total)}</td>
     const comps = <td className="max-w-[16rem] px-3 py-2 font-mono text-xs text-ink">{f.comprobantes.map((c) => (
@@ -345,6 +371,7 @@ export default function CruceDragon() {
             {vivo && (vivo.ok
               ? <span className="ml-1 font-semibold text-emerald-500">· ● En vivo, actualizado {vivo.at.toLocaleTimeString('es-AR')}</span>
               : <span className="ml-1 font-semibold text-amber-500">· No se pudo traer en vivo ({vivo.error}); se ve la última copia</span>)}
+            {datos?.estados_at && <span className="ml-1 text-sub">· estados automáticos de Tiendanube, última pasada {new Date(datos.estados_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>}
           </p>
         </div>
         <div className="flex gap-2">

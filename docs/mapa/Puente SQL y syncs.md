@@ -20,6 +20,7 @@
 - `src/lib/sqlApi.ts`: si el servidor responde 401 (sesión cerrada en Supabase con token local vigente) renueva la sesión y reintenta; si no puede, pide volver a entrar.
 - Vistas habilitadas: Configuraciones → Conexión SQL, o fijas en env `SQL_VIEWS` de Vercel (`vw_STOCK_SKU_MITO`, `vw_STOCK_ARTICULO_MITO`).
 - **Acciones propias** (no son vistas): `replicas` (Sistemas → Réplicas), `sync_pedidos_compra` / `sync_pedidos_venta` / `sync_tiendanube` (Ventas web en vivo, `--dias-dragon=3`), `servidores` / `bases` / `objetos` (explorador) y `stock_valorizado` (`sql/stock-valorizado.sql`, cache 10 min → [[Stock valorizado]]), `items_pedido_venta` (renglones de un pedido de venta viejo, por el servidor local → [[Pedidos compra, venta y cancelaciones]]). Al tocar `server.js` hay que reiniciar el puente: la tarea lo relevanta cuando el 3128 queda libre.
+- Tarea «MITO - Estados Tiendanube» (cada 1 min, `scripts/tn-estados.js`): estados de Tiendanube de los retiros en locales, ver [[Ventas web (Tiendanube)]].
 
 ## Syncs a Supabase (`puente-sql/scripts/`, tareas en `instalar-tarea.ps1`)
 | Tarea | Script | Cuándo | Escribe en |

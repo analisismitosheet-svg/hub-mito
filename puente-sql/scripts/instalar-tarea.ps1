@@ -112,6 +112,14 @@ Register-ScheduledTask -TaskName 'MITO - Pedidos franquicias' -Force `
   -Settings $ajustesFranq | Out-Null
 Write-Output 'OK  MITO - Pedidos franquicias (cada 1 minuto)'
 
+# Estados de Tiendanube de los retiros en locales (factura Dragon / escaneos de Transporte -> estado del pedido).
+Register-ScheduledTask -TaskName 'MITO - Estados Tiendanube' -Force `
+  -Description 'Cada 1 min: avanza el estado en Tiendanube de los pedidos web que retiran en un local (factura -> En preparacion, escaneos de Transporte -> Empaquetada / En traslado / Listo para retirar). Log: puente-sqldata	n-estados.log' `
+  -Action (Accion 'tn-estados.ps1') `
+  -Trigger $cada1 `
+  -Settings $ajustesFranq | Out-Null
+Write-Output 'OK  MITO - Estados Tiendanube (cada 1 minuto)'
+
 # Tunel de emergencia (Cloudflare) al puente, para cuando el Funnel de Tailscale no se publica.
 # Se instala pero conviene tenerlo APAGADO mientras el Funnel ande: Disable-ScheduledTask 'MITO - Tunel emergencia'.
 # La URL cambia en cada arranque: queda en data\tunel-url.txt y hay que pegarla en el hub

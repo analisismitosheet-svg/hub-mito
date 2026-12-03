@@ -71,6 +71,56 @@ DROP POLICY IF EXISTS tn_dragon_sync_ver ON public.tn_dragon_sync;
 CREATE POLICY tn_dragon_sync_ver ON public.tn_dragon_sync FOR SELECT TO authenticated
   USING ((SELECT private.tengo_permiso('tiendanube.view')));
 
+-- Circuito de estados de Tiendanube para los retiros en un local (puente-sql/scripts/tn-estados.js,
+-- tarea «MITO - Estados Tiendanube» cada 1 min). Una fila por pedido de la ventana (21 días):
+-- nivel 0 sin factura · 1 en preparación · 2 empaquetada · 3 en traslado · 4 listo para retirar · 5 entregado
+CREATE TABLE IF NOT EXISTS public.tn_estados (
+  pedido     integer PRIMARY KEY,           -- número del pedido de Tiendanube
+  base       text,                          -- base de Transporte del local de retiro
+  nivel      smallint NOT NULL DEFAULT 0,
+  evento     text,                          -- último paso: Factura Dragon / Escaneo 9 de Julio / ...
+  quien      text,                          -- usuario de Transporte que escaneó
+  evento_at  timestamptz,
+  sync_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.tn_estados_sync (
+  id         integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  ultima_at  timestamptz,
+  cambios    integer
+);
+ALTER TABLE public.tn_estados ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tn_estados_sync ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.tn_estados, public.tn_estados_sync FROM anon, authenticated;
+
+-- Carga de la PC central: reemplaza la ventana completa y escribe solo lo que cambió
+CREATE OR REPLACE FUNCTION public.tn_estados_sync_lote(p_token text, p_filas jsonb, p_cambios integer)
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE v_n integer;
+BEGIN
+  IF NOT private.clave_sync_ok('puente', p_token) THEN
+    RAISE EXCEPTION 'Clave de sincronización inválida' USING ERRCODE = '28000';
+  END IF;
+  DELETE FROM public.tn_estados e
+  WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_filas) f WHERE (f->>'pedido')::integer = e.pedido);
+  INSERT INTO public.tn_estados AS e (pedido, base, nivel, evento, quien, evento_at)
+  SELECT (f->>'pedido')::integer, f->>'base', coalesce((f->>'nivel')::smallint, 0), f->>'evento', f->>'quien', (f->>'evento_at')::timestamptz
+  FROM jsonb_array_elements(p_filas) f
+  ON CONFLICT (pedido) DO UPDATE SET base = excluded.base, nivel = excluded.nivel, evento = excluded.evento,
+    quien = excluded.quien, evento_at = excluded.evento_at, sync_at = now()
+  WHERE (e.base, e.nivel, e.evento, e.quien, e.evento_at) IS DISTINCT FROM
+        (excluded.base, excluded.nivel, excluded.evento, excluded.quien, excluded.evento_at);
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  INSERT INTO public.tn_estados_sync (id, ultima_at, cambios) VALUES (1, now(), p_cambios)
+  ON CONFLICT (id) DO UPDATE SET ultima_at = now(), cambios = excluded.cambios;
+  RETURN v_n;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer) TO anon, authenticated;
+
 -- Carga de la PC central. Reemplaza la ventana [p_desde, hoy] completa: lo que ya no
 -- está en Dragon (remito borrado, comprobante que no llegó) deja de figurar.
 CREATE OR REPLACE FUNCTION public.tn_dragon_sync_lote(p_token text, p_desde date, p_ops jsonb, p_comprobantes jsonb)
@@ -192,14 +242,17 @@ BEGIN
                    AND r.numero IN (SELECT o.remito FROM public.tn_dragon_ops o WHERE o.pedido = ped.numero)), '[]'::jsonb),
         'comprobantes', coalesce((SELECT jsonb_agg(jsonb_build_object('tipo', f.tipo, 'letra', f.letra, 'numero', f.numero, 'fecha', f.fecha,
                    'hora', f.hora, 'total', f.total, 'anulado', f.anulado, 'remito', f.remito) ORDER BY f.fecha, f.hora, f.numero)
-                 FROM fac f WHERE f.pedido = ped.numero), '[]'::jsonb)
+                 FROM fac f WHERE f.pedido = ped.numero), '[]'::jsonb),
+        'tn', (SELECT jsonb_build_object('nivel', e.nivel, 'evento', e.evento, 'quien', e.quien, 'at', e.evento_at)
+                 FROM public.tn_estados e WHERE e.pedido = ped.numero)
       ) ORDER BY ped.pagado_at NULLS LAST)
       FROM ped), '[]'::jsonb),
     'sin_pedido', coalesce((
       SELECT jsonb_agg(jsonb_build_object('tipo', f.tipo, 'letra', f.letra, 'numero', f.numero, 'fecha', f.fecha, 'hora', f.hora,
                'total', f.total, 'anulado', f.anulado, 'cliente', f.cliente, 'remito', f.remito) ORDER BY f.fecha, f.numero)
       FROM fac f WHERE f.pedido IS NULL AND NOT f.anulado AND f.fecha BETWEEN p_desde AND p_hasta), '[]'::jsonb),
-    'sync', (SELECT jsonb_build_object('ultima_at', s.ultima_at, 'desde', s.desde) FROM public.tn_dragon_sync s WHERE s.id = 1)
+    'sync', (SELECT jsonb_build_object('ultima_at', s.ultima_at, 'desde', s.desde) FROM public.tn_dragon_sync s WHERE s.id = 1),
+    'estados_at', (SELECT x.ultima_at FROM public.tn_estados_sync x WHERE x.id = 1)
   ) INTO v;
   RETURN v;
 END;
