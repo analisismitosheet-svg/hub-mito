@@ -213,7 +213,7 @@ export default function CruceDragon() {
   const [datos, setDatos] = useState<Respuesta | null>(null)
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [pestana, setPestana] = useState<Pestana>('sin_remito')
+  const [pestana, setPestana] = useState<Pestana>('todos')
   const [busqueda, setBusqueda] = useState('')
   const [entrega, setEntrega] = useState<'todas' | 'envio' | 'retiro'>('todas')
   const [local, setLocal] = useState('')
