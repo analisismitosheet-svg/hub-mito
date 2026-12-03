@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organigrama empresarial</title>
+<style>
+  :root{
+    --bg:#0b1120; --card:#131c2e; --card2:#1a2438; --borde:#2a3650; --txt:#e2e8f0; --sub:#8b9ab3; --acento:#0ea5e9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px system-ui,'Segoe UI',sans-serif;padding:16px}
+  h1{font-size:22px;margin:0 0 2px;display:flex;align-items:center;gap:8px}
+  .nota{color:var(--sub);font-size:13px;margin:0 0 12px}
+  .maqueta{font-size:12px;color:#fbbf24;border:1px dashed #fbbf2466;border-radius:10px;padding:8px 12px;margin-bottom:14px;line-height:1.5}
+  button{font:inherit;cursor:pointer}
+
+  .lugares{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .lugar{background:var(--card);border:1px solid var(--borde);color:var(--txt);border-radius:12px;padding:8px 14px;display:flex;align-items:center;gap:8px}
+  .lugar small{color:var(--sub);font-size:11px}
+  .lugar.on{border-color:var(--acento);background:#0ea5e922;color:#7dd3fc}
+  .lugar .est{font-size:10px;border-radius:6px;padding:1px 6px;font-weight:700}
+  .est.hecho{background:#10b98122;color:#34d399}
+  .est.armar{background:#f9731622;color:#fb923c}
+
+  .barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .barra select,.barra input{background:var(--card);border:1px solid var(--borde);color:var(--txt);border-radius:10px;padding:7px 10px;font:inherit}
+  .btn{background:var(--card2);border:1px solid var(--borde);color:var(--txt);border-radius:10px;padding:7px 12px}
+  .btn:hover{border-color:var(--acento)}
+  .btn.pri{background:var(--acento);border-color:var(--acento);color:#04121f;font-weight:700}
+  .pill{background:var(--card);border:1px solid var(--borde);border-radius:12px;padding:6px 12px;font-size:13px}
+  .pill b{color:var(--acento)}
+  .esp{flex:1}
+
+  .layout{display:grid;grid-template-columns:1fr 360px;gap:14px;align-items:start}
+  @media (max-width:1000px){.layout{grid-template-columns:1fr}}
+
+  /* árbol */
+  .lienzo{background:var(--card);border:1px solid var(--borde);border-radius:16px;padding:18px;overflow-x:auto}
+  .arbol{display:flex;justify-content:center;min-width:max-content}
+  .arbol ul{display:flex;justify-content:center;padding-top:22px;position:relative;margin:0;padding-left:0}
+  .arbol li{list-style:none;display:flex;flex-direction:column;align-items:center;position:relative;padding:22px 8px 0}
+  .arbol > ul{padding-top:0}
+  .arbol > ul > li{padding-top:0}
+  /* conectores */
+  .arbol li::before,.arbol li::after{content:"";position:absolute;top:0;width:50%;height:22px;border-top:2px solid var(--borde)}
+  .arbol li::before{right:50%}
+  .arbol li::after{left:50%;border-left:2px solid var(--borde)}
+  .arbol li:only-child::before,.arbol li:only-child::after{border-top:0}
+  .arbol li:only-child::after{border-left:2px solid var(--borde)}
+  .arbol li:first-child::before,.arbol li:last-child::after{border:0}
+  .arbol li:last-child::before{border-right:2px solid var(--borde);border-radius:0 8px 0 0}
+  .arbol li:first-child::after{border-radius:8px 0 0 0}
+  .arbol > ul > li::before,.arbol > ul > li::after{display:none}
+  .arbol ul ul::before{content:"";position:absolute;top:0;left:50%;height:22px;border-left:2px solid var(--borde)}
+
+  .puesto{position:relative;background:var(--card2);border:1px solid var(--borde);border-radius:14px;width:210px;overflow:hidden;text-align:left}
+  .puesto::before{content:"";position:absolute;left:0;top:0;right:0;height:4px;background:var(--c)}
+  .puesto .cab{display:flex;align-items:center;gap:8px;padding:10px 10px 6px}
+  .puesto .ic{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c);font-weight:800;flex:none}
+  .puesto .tit{font-weight:800;font-size:13px;line-height:1.15;flex:1}
+  .puesto .tit small{display:block;color:var(--sub);font-weight:500;font-size:11px}
+  .puesto .mas{background:none;border:0;color:var(--sub);border-radius:6px;padding:2px 6px}
+  .puesto .mas:hover{background:var(--card);color:var(--txt)}
+  .legs{padding:0 8px 8px;display:flex;flex-direction:column;gap:4px}
+  .leg{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid transparent;border-radius:9px;padding:5px 7px;cursor:pointer;color:var(--txt);width:100%;text-align:left}
+  .leg:hover{border-color:var(--borde)}
+  .leg.sel{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--bg))}
+  .av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:800;background:color-mix(in srgb,var(--c) 30%,transparent);color:var(--c);flex:none}
+  .leg .n{font-size:12px;font-weight:700;line-height:1.1;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .leg .n small{display:block;font-weight:400;color:var(--sub);font-size:10.5px}
+  .leg .t{font-size:10px;color:var(--sub);background:var(--card2);border-radius:6px;padding:1px 5px;flex:none}
+  .vacante{font-size:11.5px;color:#fb923c;border:1px dashed #fb923c66;border-radius:9px;padding:6px 8px;text-align:center}
+  .agrega{font-size:11.5px;color:var(--sub);border:1px dashed var(--borde);background:none;border-radius:9px;padding:5px;width:100%}
+  .agrega:hover{color:var(--txt);border-color:var(--acento)}
+  .nuevo-hijo{margin-top:6px;font-size:11px;color:var(--sub);background:var(--bg);border:1px dashed var(--borde);border-radius:8px;padding:3px 8px}
+  .nuevo-hijo:hover{color:#7dd3fc;border-color:var(--acento)}
+  .bloq{font-size:10px;color:var(--sub);padding:0 10px 8px}
+
+  /* panel legajo */
+  .panel{background:var(--card);border:1px solid var(--borde);border-radius:16px;padding:14px;position:sticky;top:12px}
+  .panel h2{font-size:16px;margin:0}
+  .vacio{color:var(--sub);font-size:13px;text-align:center;padding:30px 10px;line-height:1.6}
+  .ficha{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+  .ficha .av{width:44px;height:44px;font-size:15px}
+  .ficha p{margin:2px 0 0;color:var(--sub);font-size:12px}
+  .sec{margin-top:14px}
+  .sec h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--sub);margin:0 0 6px;display:flex;align-items:center;gap:6px}
+  .sec h3 .linea{flex:1;height:1px;background:var(--borde)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;background:color-mix(in srgb,var(--k) 18%,transparent);color:var(--k);border:1px solid color-mix(in srgb,var(--k) 40%,transparent)}
+  .chip button{background:none;border:0;color:inherit;opacity:.6;padding:0}
+  .chip button:hover{opacity:1}
+  .tarea{display:flex;align-items:flex-start;gap:8px;background:var(--card2);border-radius:10px;padding:8px 10px;margin-bottom:6px}
+  .tarea input[type=checkbox]{margin-top:2px;accent-color:var(--acento)}
+  .tarea .tx{flex:1;font-size:13px}
+  .tarea .tx small{display:block;color:var(--sub);font-size:11px;margin-top:2px}
+  .frec{font-size:10px;border-radius:6px;padding:1px 6px;background:var(--bg);color:var(--sub);white-space:nowrap}
+  .alta{display:flex;gap:6px;margin-top:6px}
+  .alta input,.alta select{flex:1;min-width:0;background:var(--bg);border:1px solid var(--borde);color:var(--txt);border-radius:9px;padding:6px 8px;font:inherit;font-size:12.5px}
+  .alta select{flex:none;width:96px}
+  .heredado{font-size:11px;color:var(--sub);margin:4px 0 0}
+
+  /* modal puesto */
+  .velo{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+  .velo.on{display:flex}
+  .modal{background:var(--card);border:1px solid var(--borde);border-radius:16px;padding:16px;width:min(440px,100%)}
+  .modal h2{margin:0 0 12px;font-size:17px}
+  .campo{margin-bottom:10px}
+  .campo label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
+  .campo input,.campo select,.campo textarea{width:100%;background:var(--bg);border:1px solid var(--borde);color:var(--txt);border-radius:10px;padding:8px 10px;font:inherit}
+  .colores{display:flex;gap:6px;flex-wrap:wrap}
+  .colores button{width:26px;height:26px;border-radius:8px;border:2px solid transparent}
+  .colores button.on{border-color:#fff}
+  .pie{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+</style>
+</head>
+<body>
+
+<h1>🏢 Organigrama empresarial</h1>
+<p class="nota">RR. HH. → Organigrama empresarial · un organigrama de puestos por lugar, y a cada legajo se le asignan tareas y áreas a cargo.</p>
+<div class="maqueta">MAQUETA · los datos son de ejemplo. Tocá un lugar arriba, tocá un legajo para ver su panel, «＋ puesto» para sumar un puesto debajo de otro, y «⋯» para editarlo. En <b>Locales</b> los puestos vienen fijos de la Carga horaria (no se editan acá).</div>
+
+<div class="lugares" id="lugares"></div>
+<div class="barra" id="barra"></div>
+
+<div class="layout">
+  <div class="lienzo"><div class="arbol" id="arbol"></div></div>
+  <aside class="panel" id="panel"></aside>
+</div>
+
+<div class="velo" id="velo">
+  <div class="modal">
+    <h2 id="mTit">Nuevo puesto</h2>
+    <div class="campo"><label>Nombre del puesto</label><input id="mNom" placeholder="Ej.: Jefe de expedición"></div>
+    <div class="campo"><label>Depende de</label><select id="mPadre"></select></div>
+    <div class="campo"><label>Cantidad de personas previstas</label><input id="mCant" type="number" min="1" value="1"></div>
+    <div class="campo"><label>Tareas del puesto (las heredan todos los que ocupen el puesto, una por línea)</label><textarea id="mTar" rows="3" placeholder="Ej.: Controlar la salida de camiones"></textarea></div>
+    <div class="campo"><label>Color</label><div class="colores" id="mCol"></div></div>
+    <div class="pie">
+      <button class="btn" id="mBorrar" style="margin-right:auto;color:#f87171">Quitar puesto</button>
+      <button class="btn" id="mCancelar">Cancelar</button>
+      <button class="btn pri" id="mGuardar">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLORES = ['#f59e0b','#a855f7','#06b6d4','#3b82f6','#22c55e','#ef4444','#ec4899','#14b8a6','#eab308','#6366f1','#f97316','#84cc16']
+const AREAS = ['Expedición','Recepción','Stock y conteos','Picking','Mapeo','RMA','Corte','Costura','Terminación','Control de calidad','Mantenimiento','Seguridad e higiene','Limpieza','Compras','Logística','Caja','Vidrieras']
+const AREA_COL = a => COLORES[AREAS.indexOf(a) % COLORES.length]
+
+// ---------- datos de ejemplo ----------
+let id = 100
+const P = (nombre, padre, color, cant, tareas = [], legs = []) => ({ id: ++id, nombre, padre, color, cant, tareas, legs })
+const L = (legajo, nombre, horas, areas = [], tareas = []) => ({ legajo, nombre, horas, areas, tareas })
+
+function arbolLocal() {
+  // fijo, viene de la Carga horaria (rankLegajos: enc → sub → cajeros → vendedores → PPP)
+  const e = P('Encargado', null, '#f59e0b', 1, ['Abrir y cerrar el local', 'Arqueo final de caja'], [L(1204, 'Gómez, Laura', 48, ['Caja', 'Vidrieras'], [{ t: 'Pedido semanal de reposición', f: 'Semanal', ok: false }])])
+  const s = P('Sub encargado', e.id, '#a855f7', 1, ['Reemplazar al encargado'], [L(1311, 'Paz, Martín', 48, ['Stock y conteos'])])
+  const c = P('Cajeros', s.id, '#06b6d4', 2, ['Arqueo de turno'], [L(1402, 'Ruiz, Sofía', 36, ['Caja']), L(1455, 'Díaz, Tomás', 30)])
+  const v = P('Vendedores', s.id, '#3b82f6', 4, ['Atención al cliente', 'Orden del salón'], [L(1520, 'López, Ana', 36), L(1533, 'Sosa, Julián', 36, ['Vidrieras']), L(1561, 'Ríos, Camila', 24)])
+  const p = P('PPP', v.id, '#22c55e', 2, [], [L(1702, 'Vera, Lucas', 20)])
+  return [e, s, c, v, p]
+}
+
+const LUGARES = [
+  { k: 'locales', n: 'Locales', sub: '18 locales', fijo: true, puestos: arbolLocal() },
+  { k: 'deposito', n: 'Depósito Indo', sub: '23 legajos', puestos: (() => {
+    const j = P('Jefe de depósito', null, '#f59e0b', 1, ['Planificar el día', 'Aprobar transferencias'], [L(2010, 'Fernández, Diego', 48, ['Logística', 'Compras'], [{ t: 'Reunión con Transporte', f: 'Lunes', ok: true }, { t: 'Informe de faltantes', f: 'Diaria', ok: false }])])
+    const r = P('Encargado de recepción', j.id, '#06b6d4', 1, ['Controlar remitos de ingreso'], [L(2044, 'Molina, Pablo', 48, ['Recepción', 'RMA'])])
+    const x = P('Encargado de expedición', j.id, '#3b82f6', 1, ['Cerrar armados del día'], [L(2051, 'Castro, Nicolás', 48, ['Expedición', 'Picking'], [{ t: 'Autorizar pausas del piso', f: 'Diaria', ok: false }])])
+    const st = P('Responsable de stock', j.id, '#a855f7', 1, ['Conteos cíclicos'], [L(2077, 'Herrera, Valeria', 48, ['Stock y conteos', 'Mapeo'])])
+    const op1 = P('Operarios de recepción', r.id, '#14b8a6', 4, ['Descargar y escanear bultos'], [L(2101, 'Acosta, Ramiro', 48), L(2102, 'Benítez, Joel', 48), L(2107, 'Ojeda, Franco', 36)])
+    const op2 = P('Armadores / pickers', x.id, '#22c55e', 6, ['Armar pedidos', 'Etiquetar bultos'], [L(2120, 'Medina, Lautaro', 48, ['Picking']), L(2121, 'Suárez, Brian', 48), L(2125, 'Romero, Ezequiel', 48), L(2129, 'Giménez, Axel', 48)])
+    const ma = P('Mapeo', st.id, '#eab308', 2, ['Mapear posiciones nuevas'], [L(2140, 'Cabrera, Ivana', 48, ['Mapeo'])])
+    return [j, r, x, st, op1, op2, ma]
+  })() },
+  { k: 'fabrica', n: 'Fábrica', sub: '12 legajos', puestos: (() => {
+    const j = P('Jefe de producción', null, '#f59e0b', 1, ['Plan de producción semanal'], [L(3001, 'Álvarez, Roberto', 48, ['Compras', 'Control de calidad'])])
+    const c = P('Corte', j.id, '#ef4444', 2, [], [L(3020, 'Peralta, Marta', 48, ['Corte'])])
+    const k = P('Costura', j.id, '#ec4899', 5, [], [L(3031, 'Navarro, Silvia', 48, ['Costura']), L(3032, 'Ibarra, Rosa', 48), L(3035, 'Luna, Gladys', 36)])
+    const t = P('Terminación y control', j.id, '#14b8a6', 2, ['Revisar prendas antes del embolsado'], [])
+    return [j, c, k, t]
+  })() },
+  { k: 'polo', n: 'Polo 52', sub: 'sin armar', puestos: [] },
+]
+
+let lugar = LUGARES[1], localSel = 'Abasto', sel = null, editando = null, padreNuevo = null, colorM = COLORES[0]
+
+const $ = s => document.querySelector(s)
+const ini = n => n.split(',').map(x => x.trim()[0]).reverse().join('')
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+function pintaLugares() {
+  $('#lugares').innerHTML = LUGARES.map(l => {
+    const armado = l.puestos.length > 0
+    return `<button class="lugar ${l === lugar ? 'on' : ''}" data-k="${l.k}">${esc(l.n)} <small>${esc(l.sub)}</small>
+      <span class="est ${l.fijo || armado ? 'hecho' : 'armar'}">${l.fijo ? 'de la Carga horaria' : armado ? 'armado' : 'por armar'}</span></button>`
+  }).join('')
+  document.querySelectorAll('.lugar').forEach(b => b.onclick = () => { lugar = LUGARES.find(l => l.k === b.dataset.k); sel = null; pinta() })
+}
+
+function pintaBarra() {
+  const legs = lugar.puestos.flatMap(p => p.legs).length
+  const prev = lugar.puestos.reduce((a, p) => a + p.cant, 0)
+  let h = ''
+  if (lugar.fijo) h += `<select id="selLocal">${['Abasto', 'Alto Palermo', 'Unicenter', 'Gral. Paz', 'Espinosa', '9 de Julio'].map(x => `<option ${x === localSel ? 'selected' : ''}>${x}</option>`).join('')}</select>`
+  h += `<span class="pill">Puestos <b>${lugar.puestos.length}</b></span><span class="pill">Legajos <b>${legs}</b> / ${prev} previstos</span>`
+  const vac = lugar.puestos.filter(p => p.legs.length < p.cant).length
+  if (vac) h += `<span class="pill" style="color:#fb923c">${vac} puesto${vac > 1 ? 's' : ''} con vacantes</span>`
+  h += `<span class="esp"></span>`
+  if (!lugar.fijo) h += `<button class="btn" id="btnCopiar">Copiar organigrama de…</button><button class="btn pri" id="btnNuevo">＋ Puesto</button>`
+  else h += `<span class="nota" style="margin:0">Los cargos se cambian en RR. HH. → Carga horaria</span>`
+  $('#barra').innerHTML = h
+  $('#btnNuevo') && ($('#btnNuevo').onclick = () => abrirModal(null, lugar.puestos[0]?.id ?? null))
+  $('#btnCopiar') && ($('#btnCopiar').onclick = () => alert('Elegís otro lugar y se copian sus puestos (sin legajos) para arrancar desde ahí.'))
+  $('#selLocal') && ($('#selLocal').onchange = e => { localSel = e.target.value; pinta() })
+}
+
+function nodo(p) {
+  const hijos = lugar.puestos.filter(h => h.padre === p.id)
+  const faltan = Math.max(0, p.cant - p.legs.length)
+  return `<li>
+    <div class="puesto" style="--c:${p.color}">
+      <div class="cab"><span class="ic">${esc(p.nombre[0])}</span>
+        <span class="tit">${esc(p.nombre)}<small>${p.legs.length}/${p.cant} ${p.cant === 1 ? 'persona' : 'personas'}</small></span>
+        ${lugar.fijo ? '' : `<button class="mas" data-ed="${p.id}" title="Editar puesto">⋯</button>`}
+      </div>
+      <div class="legs">
+        ${p.legs.map(l => `<button class="leg ${sel && sel.l === l ? 'sel' : ''}" data-p="${p.id}" data-l="${l.legajo}">
+            <span class="av">${ini(l.nombre)}</span><span class="n">${esc(l.nombre)}<small>Leg. ${l.legajo}${l.areas.length ? ' · ' + l.areas.length + ' área' + (l.areas.length > 1 ? 's' : '') : ''}</small></span>
+            <span class="t">${l.horas} h</span></button>`).join('')}
+        ${faltan ? `<div class="vacante">${faltan} vacante${faltan > 1 ? 's' : ''}</div>` : ''}
+        ${lugar.fijo ? '' : `<button class="agrega" data-asig="${p.id}">＋ asignar legajo</button>`}
+      </div>
+    </div>
+    ${lugar.fijo ? '' : `<button class="nuevo-hijo" data-hijo="${p.id}">＋ puesto debajo</button>`}
+    ${hijos.length ? `<ul>${hijos.map(nodo).join('')}</ul>` : ''}
+  </li>`
+}
+
+function pintaArbol() {
+  const raiz = lugar.puestos.filter(p => p.padre === null)
+  if (!raiz.length) {
+    $('#arbol').innerHTML = `<div class="vacio">El organigrama de <b>${esc(lugar.n)}</b> todavía no está armado.<br><br>
+      <button class="btn pri" id="arrancar">＋ Crear el primer puesto</button> &nbsp; <button class="btn" id="copiar2">Copiar el de Depósito Indo</button></div>`
+    $('#arrancar').onclick = () => abrirModal(null, null)
+    $('#copiar2').onclick = () => {
+      const mapa = {}
+      lugar.puestos = LUGARES[1].puestos.map(p => { const n = { ...p, id: ++id, legs: [], tareas: [...p.tareas] }; mapa[p.id] = n.id; return n })
+      lugar.puestos.forEach(p => p.padre = p.padre === null ? null : mapa[p.padre])
+      lugar.sub = '0 legajos'
+      pinta()
+    }
+    return
+  }
+  $('#arbol').innerHTML = `<ul>${raiz.map(nodo).join('')}</ul>`
+  document.querySelectorAll('.leg').forEach(b => b.onclick = () => {
+    const p = lugar.puestos.find(x => x.id == b.dataset.p)
+    sel = { p, l: p.legs.find(x => x.legajo == b.dataset.l) }; pinta()
+  })
+  document.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => abrirModal(lugar.puestos.find(x => x.id == b.dataset.ed)))
+  document.querySelectorAll('[data-hijo]').forEach(b => b.onclick = () => abrirModal(null, +b.dataset.hijo))
+  document.querySelectorAll('[data-asig]').forEach(b => b.onclick = () => {
+    const p = lugar.puestos.find(x => x.id == b.dataset.asig)
+    const n = prompt('Buscar legajo (nombre o número) entre los de ' + lugar.n + ' sin puesto:', 'Quiroga, Matías')
+    if (!n) return
+    const l = L(2200 + Math.floor(Math.random() * 99), n, 48)
+    p.legs.push(l); sel = { p, l }; pinta()
+  })
+}
+
+function pintaPanel() {
+  if (!sel) { $('#panel').innerHTML = `<h2>Legajo</h2><div class="vacio">Tocá un legajo del organigrama para ver y asignarle <b>tareas</b> y <b>áreas a cargo</b>.</div>`; return }
+  const { p, l } = sel
+  const jefe = lugar.puestos.find(x => x.id === p.padre)
+  $('#panel').innerHTML = `
+    <div class="ficha" style="--c:${p.color}"><span class="av">${ini(l.nombre)}</span>
+      <div><h2>${esc(l.nombre)}</h2><p>Leg. ${l.legajo} · <b style="color:${p.color}">${esc(p.nombre)}</b> · ${l.horas} h/sem<br>${lugar.fijo ? esc(localSel) : esc(lugar.n)}${jefe ? ' · responde a ' + esc(jefe.nombre) : ''}</p></div></div>
+
+    <div class="sec"><h3>Áreas a cargo <span class="linea"></span></h3>
+      <div class="chips">${l.areas.map(a => `<span class="chip" style="--k:${AREA_COL(a)}">${esc(a)}<button data-qa="${esc(a)}" title="Quitar">✕</button></span>`).join('') || '<span class="nota" style="margin:0">Sin áreas a cargo</span>'}</div>
+      <div class="alta"><select id="nuevaArea" style="flex:1;width:auto"><option value="">＋ Sumar área…</option>${AREAS.filter(a => !l.areas.includes(a)).map(a => `<option>${a}</option>`).join('')}</select></div>
+    </div>
+
+    <div class="sec"><h3>Tareas propias <span class="linea"></span></h3>
+      ${l.tareas.map((t, i) => `<label class="tarea"><input type="checkbox" data-ok="${i}" ${t.ok ? 'checked' : ''}><span class="tx">${esc(t.t)}</span><span class="frec">${esc(t.f)}</span><button class="mas" data-qt="${i}" style="background:none;border:0;color:var(--sub)">✕</button></label>`).join('') || '<p class="nota" style="margin:0 0 6px">Sin tareas propias</p>'}
+      <div class="alta"><input id="nuevaTarea" placeholder="Nueva tarea…"><select id="frec"><option>Diaria</option><option>Semanal</option><option>Mensual</option><option>Única</option></select><button class="btn" id="addTarea">＋</button></div>
+    </div>
+
+    <div class="sec"><h3>Tareas del puesto <span class="linea"></span></h3>
+      ${p.tareas.map(t => `<div class="tarea" style="opacity:.75"><span class="tx">${esc(t)}<small>por ser ${esc(p.nombre)}</small></span></div>`).join('') || '<p class="nota" style="margin:0">El puesto no tiene tareas fijas</p>'}
+      <p class="heredado">Las tareas del puesto se editan desde el puesto (⋯) y las tienen todos los que lo ocupan.</p>
+    </div>
+
+    ${lugar.fijo ? '' : `<div class="sec"><h3>Puesto <span class="linea"></span></h3>
+      <div class="alta"><select id="moverA" style="flex:1;width:auto">${lugar.puestos.map(x => `<option value="${x.id}" ${x === p ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select><button class="btn" id="mover">Mover</button></div>
+      <div class="alta"><button class="btn" id="sacar" style="flex:1;color:#f87171">Sacar del puesto</button></div></div>`}
+  `
+  document.querySelectorAll('[data-qa]').forEach(b => b.onclick = () => { l.areas = l.areas.filter(a => a !== b.dataset.qa); pinta() })
+  $('#nuevaArea').onchange = e => { if (e.target.value) { l.areas.push(e.target.value); pinta() } }
+  document.querySelectorAll('[data-ok]').forEach(c => c.onchange = () => { l.tareas[c.dataset.ok].ok = c.checked })
+  document.querySelectorAll('[data-qt]').forEach(b => b.onclick = e => { e.preventDefault(); l.tareas.splice(b.dataset.qt, 1); pinta() })
+  $('#addTarea').onclick = () => { const t = $('#nuevaTarea').value.trim(); if (t) { l.tareas.push({ t, f: $('#frec').value, ok: false }); pinta() } }
+  $('#mover') && ($('#mover').onclick = () => {
+    const dest = lugar.puestos.find(x => x.id == $('#moverA').value); if (dest === p) return
+    p.legs = p.legs.filter(x => x !== l); dest.legs.push(l); sel = { p: dest, l }; pinta()
+  })
+  $('#sacar') && ($('#sacar').onclick = () => { p.legs = p.legs.filter(x => x !== l); sel = null; pinta() })
+}
+
+function abrirModal(p, padre) {
+  editando = p
+  $('#mTit').textContent = p ? 'Editar puesto' : 'Nuevo puesto'
+  $('#mNom').value = p ? p.nombre : ''
+  $('#mCant').value = p ? p.cant : 1
+  $('#mTar').value = p ? p.tareas.join('\n') : ''
+  colorM = p ? p.color : COLORES.find(c => !lugar.puestos.some(x => x.color === c)) || COLORES[0]
+  const pad = p ? p.padre : padre
+  $('#mPadre').innerHTML = `<option value="">— Nadie (puesto más alto) —</option>` + lugar.puestos.filter(x => x !== p).map(x => `<option value="${x.id}" ${x.id === pad ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')
+  $('#mBorrar').style.display = p ? '' : 'none'
+  pintaColores()
+  $('#velo').classList.add('on'); $('#mNom').focus()
+}
+function pintaColores() {
+  $('#mCol').innerHTML = COLORES.map(c => `<button style="background:${c}" class="${c === colorM ? 'on' : ''}" data-c="${c}"></button>`).join('')
+  document.querySelectorAll('#mCol button').forEach(b => b.onclick = () => { colorM = b.dataset.c; pintaColores() })
+}
+$('#mCancelar').onclick = () => $('#velo').classList.remove('on')
+$('#mGuardar').onclick = () => {
+  const nombre = $('#mNom').value.trim(); if (!nombre) return $('#mNom').focus()
+  const datos = { nombre, padre: $('#mPadre').value ? +$('#mPadre').value : null, cant: Math.max(1, +$('#mCant').value || 1), tareas: $('#mTar').value.split('\n').map(s => s.trim()).filter(Boolean), color: colorM }
+  if (editando) Object.assign(editando, datos)
+  else lugar.puestos.push({ id: ++id, legs: [], ...datos })
+  $('#velo').classList.remove('on'); pinta()
+}
+$('#mBorrar').onclick = () => {
+  const hijos = lugar.puestos.filter(x => x.padre === editando.id)
+  if (!confirm(`Quitar «${editando.nombre}»?${editando.legs.length ? ` Sus ${editando.legs.length} legajos quedan sin puesto.` : ''}${hijos.length ? ' Los puestos de abajo pasan a depender del de arriba.' : ''}`)) return
+  hijos.forEach(h => h.padre = editando.padre)
+  lugar.puestos = lugar.puestos.filter(x => x !== editando)
+  if (sel && sel.p === editando) sel = null
+  $('#velo').classList.remove('on'); pinta()
+}
+
+function pinta() { pintaLugares(); pintaBarra(); pintaArbol(); pintaPanel() }
+pinta()
+</script>
+</body>
+</html>
