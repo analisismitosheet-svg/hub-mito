@@ -1,5 +1,5 @@
 import { compararTalles } from '@/lib/ordenPiso'
-import type { Desglose } from '@/lib/controlFisico'
+import { nombreTalle, type Desglose } from '@/lib/controlFisico'
 
 /** Lo que cargó el operario en un renglón 00/U: un chip por color con sus talles. */
 export default function DesgloseChips({ desglose }: { desglose: Desglose[] }) {
@@ -22,7 +22,7 @@ export default function DesgloseChips({ desglose }: { desglose: Desglose[] }) {
               {color}
               {g.desc ? ` ${g.desc}` : ''}
             </span>
-            <span className="tabular-nums text-sub">{items.map((x) => `${x.talle} ${x.cantidad}`).join(' · ')}</span>
+            <span className="tabular-nums text-sub">{items.map((x) => `${nombreTalle(x.talle)} ${x.cantidad}`).join(' · ')}</span>
             <b className="tabular-nums">= {tot}</b>
           </span>
         )

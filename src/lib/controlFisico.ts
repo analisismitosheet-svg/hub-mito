@@ -173,7 +173,7 @@ let cacheTalles: Promise<ItemMaestro[]> | null = null
 function aMaestro(filas: Record<string, unknown>[]): ItemMaestro[] {
   const lista = filas
     .map((f) => ({ codigo: String(f.CODIGO ?? '').trim().toUpperCase(), descripcion: String(f.DESCRIPCION ?? '').trim() }))
-    .filter((x) => x.codigo && x.codigo !== '00')
+    .filter((x) => x.codigo)
   // Vacío = el puente no contestó (o la vista no está habilitada): mejor avisar que mostrar «nada»
   if (!lista.length) throw new Error('Dragon no devolvió la lista (¿el puente SQL está andando?)')
   return lista
@@ -183,7 +183,10 @@ function aMaestro(filas: Record<string, unknown>[]): ItemMaestro[] {
 export function coloresDragon(forzar = false): Promise<ItemMaestro[]> {
   if (!cacheColores || forzar) {
     cacheColores = leerVista(VISTA_COLORES_INDOD, 5000)
-      .then((f) => aMaestro(f).sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true })))
+      // El 00 entra como «VARIOS» (en Dragon figura UNICO): mercadería surtida que no se separa por color
+      .then((f) => aMaestro(f)
+        .map((c) => (c.codigo === '00' ? { ...c, descripcion: 'VARIOS' } : c))
+        .sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true })))
       .catch((e) => { cacheColores = null; throw e })
   }
   return cacheColores
@@ -193,7 +196,7 @@ export function coloresDragon(forzar = false): Promise<ItemMaestro[]> {
 export function tallesDragon(forzar = false): Promise<ItemMaestro[]> {
   if (!cacheTalles || forzar) {
     cacheTalles = leerVista(VISTA_TALLES_INDOD, 5000)
-      .then((f) => aMaestro(f).filter((t) => t.codigo !== 'U').sort((a, b) => compararTalles(a.codigo, b.codigo)))
+      .then((f) => aMaestro(f).filter((t) => t.codigo !== 'U' && t.codigo !== '00').sort((a, b) => compararTalles(a.codigo, b.codigo)))
       .catch((e) => { cacheTalles = null; throw e })
   }
   return cacheTalles
@@ -206,7 +209,12 @@ export const CURVAS_RAPIDAS: { nombre: string; talles: string[] }[] = [
   { nombre: '36 al 46', talles: ['36', '38', '40', '42', '44', '46'] },
   { nombre: '1 al 16', talles: ['1', '2', '4', '6', '8', '10', '12', '14', '16'] },
   { nombre: '3.5 al 8', talles: ['3.5', '4', '4.5', '5', '5.5', '6', '6.5', '7', '7.5', '8'] },
+  { nombre: '39/40 al 45/46', talles: ['390', '412', '434', '456'] },
 ]
+
+/** Talles dobles de Dragon Indo (medias): el código no dice el talle, se muestra la descripción */
+const TALLES_DOBLES: Record<string, string> = { '390': '39/40', '412': '41/42', '434': '43/44', '456': '45/46' }
+export const nombreTalle = (t: string) => TALLES_DOBLES[t] ?? t
 
 /* ------------------------------- helpers ------------------------------- */
 

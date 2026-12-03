@@ -8,6 +8,7 @@ import {
   esSinTalle,
   MOTIVOS_DIFERENCIA,
   n0,
+  nombreTalle,
   tallesDragon,
   talleRango,
   type Desglose,
@@ -191,7 +192,7 @@ export default function GrillaDesglose({
                   const l = talleFijo ? lineas.find((x) => x.talle === t) : undefined
                   return (
                     <th key={t} className="min-w-[3.25rem] text-center text-xs font-semibold text-violet-400">
-                      {t}
+                      {nombreTalle(t)}
                       {!talleFijo && (
                         <button type="button" onClick={() => quitarTalle(t)} className="ml-0.5 align-middle text-sub hover:text-red-400" aria-label={`Quitar talle ${t}`}>
                           <X size={11} aria-hidden />
