@@ -31,6 +31,8 @@ export interface PedidoMembrete {
   local: LocalRetiro
   remito: number | null
   factura: string | null
+  /** Quién retira, si no es el comprador (datos de retiro de Tiendanube; DNI si lo escribió en la nota) */
+  retira?: { nombre: string; dni: string | null } | null
   /** Si ya se imprimió (cuándo y quién) */
   impreso?: MembreteImpreso | null
 }
@@ -62,9 +64,14 @@ function EtiquetaWeb({ p, ancho, alto, fontSize }: { p: PedidoMembrete; ancho: n
       </div>
       <div style={{ ...grande, fontSize: '1.6em', flexShrink: 0 }}>DESTINO: {p.local.nombre}</div>
       <div style={{ fontSize: '0.95em', overflowWrap: 'anywhere', flexShrink: 0 }}>{p.local.direccion}</div>
-      <div style={{ ...grande, fontSize: '2.1em', flex: '1 1 auto', minHeight: 0, overflow: 'hidden', display: 'flex', alignItems: 'center' }}>
+      <div style={{ ...grande, fontSize: p.retira ? '1.7em' : '2.1em', flex: '1 1 auto', minHeight: 0, overflow: 'hidden', display: 'flex', alignItems: 'center' }}>
         <span>{p.cliente || '-'}</span>
       </div>
+      {p.retira && (
+        <div style={{ ...grande, fontSize: '1.25em', flexShrink: 0 }}>
+          RETIRA: {p.retira.nombre}{p.retira.dni ? ` · DNI ${p.retira.dni}` : ''}
+        </div>
+      )}
       <div style={{ fontSize: '0.85em', fontWeight: 600, overflowWrap: 'anywhere', flexShrink: 0 }}>
         REMITO: {rem(p.remito)}{p.factura ? ` · FACTURA: ${p.factura}` : ''}
       </div>
@@ -175,7 +182,7 @@ export default function MembretesWeb({ pedidos: todos, onClose, onImpresos }: {
           <div className="mt-3 max-h-36 overflow-y-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-[11px] uppercase tracking-wide text-sub">
-                <tr><th className="w-6 py-1" /><th className="py-1 pr-3">Pedido</th><th className="py-1 pr-3">Cliente</th><th className="py-1 pr-3">Destino</th><th className="py-1 pr-3">QR</th><th className="py-1 pr-3">Impreso</th></tr>
+                <tr><th className="w-6 py-1" /><th className="py-1 pr-3">Pedido</th><th className="py-1 pr-3">Cliente</th><th className="py-1 pr-3">Destino</th><th className="py-1 pr-3">Retira</th><th className="py-1 pr-3">QR</th><th className="py-1 pr-3">Impreso</th></tr>
               </thead>
               <tbody className="divide-y divide-line/60">
                 {todos.map((p) => {
@@ -189,6 +196,7 @@ export default function MembretesWeb({ pedidos: todos, onClose, onImpresos }: {
                     <td className="py-1 pr-3 font-semibold text-ink">#{p.numero}</td>
                     <td className="max-w-[12rem] truncate py-1 pr-3 text-ink">{p.cliente ?? '—'}</td>
                     <td className="py-1 pr-3 text-sub">{p.local.nombre}</td>
+                    <td className="max-w-[12rem] truncate py-1 pr-3 text-ink">{p.retira ? `${p.retira.nombre}${p.retira.dni ? ` · DNI ${p.retira.dni}` : ''}` : <span className="text-sub">El comprador</span>}</td>
                     <td className="py-1 pr-3 font-mono text-xs text-sub">{codigoMembrete(p.numero, p.local.base)}</td>
                     <td className="py-1 pr-3 text-xs">
                       {imp ? <span className="font-semibold text-amber-500">Ya impreso · {textoImpreso(imp)}</span> : <span className="text-sub">No</span>}

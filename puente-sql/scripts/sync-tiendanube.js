@@ -104,6 +104,19 @@ const txt = (v) => {
   return s === '' ? null : s
 }
 
+const normal = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+/** Quién retira (solo retiros): el nombre de los datos de retiro si no es el comprador,
+ *  y el DNI si el cliente lo escribió en la nota hablando del retiro. Va en el membrete. */
+function quienRetira(o) {
+  if (o.shipping_pickup_type !== 'pickup') return { retira: null, retira_dni: null }
+  const nombre = txt(o.shipping_address?.name)
+  const comprador = normal(o.contact_name ?? o.customer?.name)
+  const retira = nombre && normal(nombre) !== comprador ? nombre : null
+  const nota = String(o.note ?? '')
+  const dni = /retir/i.test(nota) ? nota.match(/d\.?\s*n\.?\s*i\.?\D{0,6}(\d{1,2}\.?\d{3}\.?\d{3})/i)?.[1]?.replace(/\./g, '') ?? null : null
+  return { retira, retira_dni: dni }
+}
+
 /** Pedido de la API -> fila de tn_pedidos (sin datos de contacto) */
 function aFila(o) {
   const entrega = o.shipping_pickup_type === 'pickup' ? o.shipping_pickup_details?.address : o.shipping_address
@@ -133,6 +146,7 @@ function aFila(o) {
     cliente: txt(o.contact_name ?? o.customer?.name),
     // número de operación de GOcuotas / Mercado Pago: va en las observaciones de la factura de Dragon
     pago_id: txt(o.gateway_id),
+    ...quienRetira(o),
     provincia: txt(entrega?.province),
     ciudad: txt(entrega?.city),
     items: (o.products ?? []).map((p) => ({
@@ -156,6 +170,7 @@ async function copiar(filtro) {
       const lote = filas.map(aFila)
       await rpc('tn_pedidos_sync_lote', { p_token: cfg('PUENTE_TOKEN'), p_pedidos: lote })
       await rpc('tn_pedidos_pago_id_lote', { p_token: cfg('PUENTE_TOKEN'), p_pedidos: lote.map((f) => ({ id: f.id, pago_id: f.pago_id })) })
+      await rpc('tn_pedidos_retira_lote', { p_token: cfg('PUENTE_TOKEN'), p_pedidos: lote.filter((f) => f.envio_tipo === 'pickup').map((f) => ({ id: f.id, retira: f.retira, retira_dni: f.retira_dni })) })
       n += filas.length
     }
     if (!hayMas || filas.length < POR_PAGINA) return n

@@ -192,6 +192,34 @@ $$;
 REVOKE ALL ON FUNCTION public.tn_membretes_impresos(integer[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.tn_membretes_impresos(integer[]) TO authenticated;
 
+-- Quién retira (retiros en un local): el nombre de los datos de retiro de Tiendanube
+-- (shipping_address.name) cuando no es el comprador, y el DNI si el cliente lo escribió en la
+-- nota hablando del retiro. Va en el membrete. Lo carga sync-tiendanube.js. 03/12/2026.
+ALTER TABLE public.tn_pedidos ADD COLUMN IF NOT EXISTS retira text;
+ALTER TABLE public.tn_pedidos ADD COLUMN IF NOT EXISTS retira_dni text;
+
+CREATE OR REPLACE FUNCTION public.tn_pedidos_retira_lote(p_token text, p_pedidos jsonb)
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE v_n integer;
+BEGIN
+  IF NOT private.clave_sync_ok('puente', p_token) THEN
+    RAISE EXCEPTION 'Clave de sincronización inválida' USING ERRCODE = '28000';
+  END IF;
+  UPDATE public.tn_pedidos t
+  SET retira = nullif(x->>'retira', ''), retira_dni = nullif(x->>'retira_dni', '')
+  FROM jsonb_array_elements(p_pedidos) x
+  WHERE t.id = (x->>'id')::bigint
+    AND (t.retira, t.retira_dni) IS DISTINCT FROM (nullif(x->>'retira', ''), nullif(x->>'retira_dni', ''));
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.tn_pedidos_retira_lote(text, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tn_pedidos_retira_lote(text, jsonb) TO anon, authenticated;
+
 -- Carga de la PC central. Reemplaza la ventana [p_desde, hoy] completa: lo que ya no
 -- está en Dragon (remito borrado, comprobante que no llegó) deja de figurar.
 CREATE OR REPLACE FUNCTION public.tn_dragon_sync_lote(p_token text, p_desde date, p_ops jsonb, p_comprobantes jsonb)
@@ -284,7 +312,7 @@ BEGIN
 
   WITH ped AS (
     SELECT p.id, p.numero, p.pagado_at, p.creado_at, p.estado, p.estado_pago, p.estado_envio,
-           p.total, p.medio_pago, p.cliente, p.pago_id, p.envio_tipo, p.envio_opcion
+           p.total, p.medio_pago, p.cliente, p.pago_id, p.envio_tipo, p.envio_opcion, p.retira, p.retira_dni
     FROM public.tn_pedidos p
     WHERE coalesce(p.pagado_at, p.creado_at) >= (p_desde::timestamp AT TIME ZONE 'America/Argentina/Cordoba')
       AND coalesce(p.pagado_at, p.creado_at) <  ((p_hasta + 1)::timestamp AT TIME ZONE 'America/Argentina/Cordoba')
@@ -304,7 +332,7 @@ BEGIN
         'id', ped.id, 'numero', ped.numero, 'pagado_at', ped.pagado_at, 'creado_at', ped.creado_at,
         'estado', ped.estado, 'estado_pago', ped.estado_pago, 'estado_envio', ped.estado_envio,
         'total', ped.total, 'medio_pago', ped.medio_pago, 'cliente', ped.cliente,
-        'envio_tipo', ped.envio_tipo, 'envio_opcion', ped.envio_opcion,
+        'envio_tipo', ped.envio_tipo, 'envio_opcion', ped.envio_opcion, 'retira', ped.retira, 'retira_dni', ped.retira_dni,
         'op', (SELECT jsonb_build_object('fecha', o.fecha, 'hora', o.hora, 'remito', o.remito)
                  FROM public.tn_dragon_ops o WHERE o.pedido = ped.numero),
         'remitos', coalesce((SELECT jsonb_agg(jsonb_build_object('numero', r.numero, 'fecha', r.fecha, 'total', r.total, 'anulado', r.anulado) ORDER BY r.numero)

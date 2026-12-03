@@ -33,6 +33,9 @@ interface PedidoCruce {
   cliente: string | null
   envio_tipo: string | null
   envio_opcion: string | null
+  /** Quién retira, si no es el comprador (y su DNI si lo puso en la nota) */
+  retira: string | null
+  retira_dni: string | null
   op: { fecha: string; hora: string | null; remito: number | null } | null
   remitos: { numero: number; fecha: string; total: number; anulado: boolean }[]
   comprobantes: Comp[]
@@ -339,6 +342,7 @@ export default function CruceDragon() {
   // Pedidos con retiro en un local que no es 9 de Julio (de ahí sale el stock web: esos no viajan)
   const aMembrete = (f: Fila): PedidoMembrete | null => f.entrega.local ? {
     numero: f.numero, cliente: f.cliente, local: f.entrega.local, remito: f.remito, impreso: f.membrete,
+    retira: f.retira ? { nombre: f.retira, dni: f.retira_dni } : null,
     factura: (() => { const u = f.validos.filter((c) => c.tipo === 'factura').pop(); return u ? comp(u) : null })(),
   } : null
   // Membretes: todos los retiros en un local (9 de Julio incluido: no viaja, pero el local lo marca retirado en Transporte)
@@ -638,6 +642,7 @@ export default function CruceDragon() {
                                 {f.medio_pago ?? '—'} · pagado {fechaHora(f.pagado_at)}
                                 {f.op ? ` · entró a Dragon ${diaCorto(f.op.fecha)} ${f.op.hora ?? ''}` : ' · no entró a Dragon'}
                                 {f.entrega.local && ` · retira en ${f.entrega.local.nombre}: ${f.entrega.local.direccion} (base ${f.entrega.local.base})`}
+                                {f.retira && <span className="font-semibold text-ink"> · retira {f.retira}{f.retira_dni ? ` (DNI ${f.retira_dni})` : ''}</span>}
                               </p>
                               {f.entrega.local && (() => { const m = aMembrete(f); return m && (
                                 <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
