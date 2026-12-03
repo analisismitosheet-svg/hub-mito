@@ -67,7 +67,7 @@ const GRUPOS: Record<string, { area: string; seccion: string; color: string; ico
   transferencias: { area: 'Locales', seccion: 'Reposiciones / Transferencias', color: 'bg-violet-500/15 text-violet-400', icono: ArrowRightLeft },
   requerimientos: { area: 'Locales', seccion: 'Arreglos (requerimientos)', color: 'bg-lime-500/15 text-lime-400', icono: Wrench },
   arqueo: { area: 'Locales', seccion: 'Arqueo de caja', color: 'bg-indigo-500/15 text-indigo-400', icono: Banknote },
-  control_fisico: { area: 'Depósito', seccion: 'Control físico terminado', color: 'bg-cyan-500/15 text-cyan-400', icono: ClipboardCheck },
+  control_fisico: { area: 'Depósito', seccion: 'Control físico con diferencias', color: 'bg-cyan-500/15 text-cyan-400', icono: ClipboardCheck },
   // Avisos del Puente (sql/avisos_sistema.sql): ej. un local sin venta en la repo automática
   sistema: { area: 'Sistema', seccion: 'Datos que no llegan', color: 'bg-zinc-500/20 text-zinc-300', icono: AlertTriangle },
 }
@@ -584,16 +584,16 @@ export default function CampanaNotificaciones() {
           }
         }
       }
-      // 8) Control físico terminado (sql/control_fisico.sql): rol deposito, legajos de Indo y admin.
+      // 8) Control físico terminado con diferencias (sql/control_fisico.sql): rol deposito, legajos de Indo y admin.
       // Sale hasta que se abre el control (control_fisico_visto) o pasan 3 días.
       if (avisosIndo || isAdmin) {
         const { data } = await sb.rpc('control_fisico_avisos')
         if (activo && data) {
           for (const c of data as { control_id: string; factura_clave: string; proveedor: string | null; n_factura: string | null; terminado_nombre: string | null; terminado_at: string; con_diferencias: boolean | null; faltan: number | null; sobran: number | null }[]) {
-            const dif = c.con_diferencias
-              ? `con diferencias${Number(c.faltan) ? ` −${Number(c.faltan)}` : ''}${Number(c.sobran) ? ` +${Number(c.sobran)}` : ''}`
-              : 'OK'
-            notis.push({ id: `cf-${c.control_id}`, tipo: 'control_fisico', titulo: `Control físico terminado · ${c.proveedor ?? ''}`, detalle: `Fact. ${c.n_factura ?? ''} · ${c.terminado_nombre ?? ''} · ${dif}`, ruta: `/deposito/controles-fisicos?abrir=${encodeURIComponent(c.factura_clave)}`, fecha: c.terminado_at, destinoId: c.control_id })
+            // Los que cerraron OK no piden nada: solo avisan los que tienen diferencias
+            if (!c.con_diferencias) continue
+            const dif = `con diferencias${Number(c.faltan) ? ` −${Number(c.faltan)}` : ''}${Number(c.sobran) ? ` +${Number(c.sobran)}` : ''}`
+            notis.push({ id: `cf-${c.control_id}`, tipo: 'control_fisico', titulo: `Control físico con diferencias · ${c.proveedor ?? ''}`, detalle: `Fact. ${c.n_factura ?? ''} · ${c.terminado_nombre ?? ''} · ${dif}`, ruta: `/deposito/controles-fisicos?abrir=${encodeURIComponent(c.factura_clave)}`, fecha: c.terminado_at, destinoId: c.factura_clave })
           }
         }
       }
@@ -738,6 +738,13 @@ export default function CampanaNotificaciones() {
                                       // nunca se marcaba visto y el aviso volvía en el siguiente sondeo
                                       void supabase.rpc('aviso_sistema_visto', { p_id: id }).then(({ error }) => {
                                         if (error) console.warn('aviso_sistema_visto', error.message)
+                                      })
+                                    }
+                                    // Control físico: se marca visto al tocarlo, sin esperar a que cargue la pantalla
+                                    if (n.tipo === 'control_fisico' && n.destinoId && supabase) {
+                                      setItems((xs) => xs.filter((x) => x.id !== n.id))
+                                      void supabase.rpc('control_fisico_visto', { p_factura: n.destinoId }).then(({ error }) => {
+                                        if (error) console.warn('control_fisico_visto', error.message)
                                       })
                                     }
                                     navigate(n.ruta)
