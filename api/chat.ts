@@ -663,6 +663,61 @@ const HERRAMIENTAS: Herramienta[] = [
     },
   },
   {
+    nombre: 'ventas_franquicias',
+    descripcion:
+      'Venta de las FRANQUICIAS (bases Dragon de los clientes franquiciados, ej. CFU = Captain Fin Ushuaia), leída directo de su base: ' +
+      'importe, unidades y comprobantes por día, mes o año, y los artículos que más vendieron. Facturas suman, notas de crédito restan, sin anulados. ' +
+      'Sin bases elegidas trae todas las franquicias configuradas en el hub. Sirve también para cualquier base DRAGONFISH_ que no esté en analisis_ventas.',
+    parametros: {
+      type: 'object',
+      properties: {
+        bases: { type: 'array', items: { type: 'string' }, description: 'Bases sin DRAGONFISH_ (ej. ["CFU"]); vacío = todas las franquicias' },
+        desde: FECHA,
+        hasta: FECHA,
+        gran: { type: 'string', enum: ['dia', 'mes', 'anio'], description: 'Agrupación (por defecto mes)' },
+        top: { type: 'number', description: 'Artículos más vendidos por base (0-100, por defecto 10)' },
+      },
+      required: ['desde', 'hasta'],
+    },
+    correr: async (a, { token }) => {
+      const desde = fecha(a.desde)
+      const hasta = fecha(a.hasta)
+      if (!desde || !hasta) return { error: 'Faltan desde y hasta (AAAA-MM-DD).' }
+      const configuradas = ((await tabla(token, 'franquicias_bases?select=base,nombre,activa').catch(() => [])) as Array<{
+        base: string
+        nombre: string | null
+        activa: boolean | null
+      }>) ?? []
+      const nombre = new Map(configuradas.map((b) => [String(b.base).toUpperCase(), b.nombre ?? '']))
+      const pedidas = Array.isArray(a.bases) ? a.bases.map((b) => texto(b, 60).toUpperCase()).filter(Boolean) : []
+      const bases = pedidas.length ? pedidas : configuradas.filter((b) => b.activa !== false).map((b) => String(b.base))
+      if (!bases.length) return { error: 'No hay franquicias configuradas (Sistemas → Franquicias): pasá la base, ej. CFU.' }
+      const r = await alPuente(
+        { accion: 'ventas_franquicias', bases, desde, hasta, gran: texto(a.gran, 5) || 'mes', top: a.top === undefined ? 10 : num(a.top) },
+        45_000,
+      )
+      const conNombre = (f: Record<string, unknown>) => ({ ...f, nombre: nombre.get(String(f.base).toUpperCase()) || undefined })
+      const serie = (r.serie as Array<Record<string, unknown>>) ?? []
+      const totales = new Map<string, { importe: number; unidades: number; comprobantes: number }>()
+      for (const f of serie) {
+        const t = totales.get(String(f.base)) ?? { importe: 0, unidades: 0, comprobantes: 0 }
+        t.importe += num(f.importe)
+        t.unidades += num(f.unidades)
+        t.comprobantes += num(f.comprobantes)
+        totales.set(String(f.base), t)
+      }
+      return {
+        periodo: `${r.desde} a ${r.hasta}`,
+        agrupado_por: r.gran,
+        criterio: 'Facturas suman, notas de crédito restan, sin anulados. Importe = total del comprobante con IVA.',
+        totales: [...totales].map(([base, t]) => conNombre({ base, ...t })),
+        serie: serie.map(conNombre),
+        articulos_mas_vendidos: ((r.articulos as Array<Record<string, unknown>>) ?? []),
+        bases: r.bases,
+      }
+    },
+  },
+  {
     nombre: 'arqueos',
     descripcion:
       'Arqueos de caja de los locales de un día: local, caja, hora, vendedor y total contado. Horarios fijos 10, 14, 19 y 22 hs: ' +
@@ -886,6 +941,7 @@ function sistema(): string {
     'Stock: stock_articulo (por local y depósito MITO, color y talle; pide códigos, buscalos con buscar_articulos), ' +
       'stock_valorizado (plata en stock por sucursal), stock_mayorista (depósito MITO y tapera de clientes). ' +
       'Ventas con historial largo, comparaciones contra el año pasado y aperturas por proveedor/línea/local/artículo: analisis_ventas (días cerrados hasta ayer). ' +
+      'Franquicias (CFU = Captain Fin Ushuaia y las demás bases de clientes franquiciados): ventas_franquicias (analisis_ventas NO las incluye). ' +
       'Contabilidad: flexxus. Arqueos de caja: arqueos. Renglones de un pedido mayorista: items_pedido_venta.',
     'Preferí las herramientas específicas (ventas, contador, ventas_por_articulo, etc.). Si ninguna sirve, usá listar_tablas + leer_tabla ' +
       '(cualquier tabla del hub) o listar_vistas_sql + leer_vista_sql (SQL Server). Pedí solo las columnas y filas necesarias.',

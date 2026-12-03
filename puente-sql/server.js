@@ -1446,6 +1446,56 @@ async function ventasDeServidor(srv, bases, desde, hasta) {
   return { dias, ventas, estado }
 }
 
+/**
+ * Chat IA: venta de franquicias (u otra base Dragon) por día/mes/año, con los artículos que más
+ * salieron (sql/ventas-franquicias.sql). Corre en los dos servidores: cada uno lee las bases que tiene.
+ * body: { bases: ['DRAGONFISH_CFU'], desde, hasta, gran: 'dia'|'mes'|'anio', top }
+ */
+const SCRIPT_VENTAS_FRANQUICIAS = path.join(__dirname, 'sql', 'ventas-franquicias.sql')
+async function ventasFranquicias(body) {
+  const fechaOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : '')
+  const desde = fechaOk(body.desde)
+  const hasta = fechaOk(body.hasta)
+  if (!desde || !hasta || desde > hasta) throw new Error('Faltan desde y hasta (AAAA-MM-DD)')
+  const bases = [...new Set((Array.isArray(body.bases) ? body.bases : [])
+    .map((b) => String(b).trim().toUpperCase())
+    .map((b) => (b.startsWith('DRAGONFISH_') ? b : `DRAGONFISH_${b}`))
+    .filter((b) => PARTE.test(b)))].slice(0, 20)
+  if (!bases.length) throw new Error('Falta la base (ej. CFU)')
+  const largo = { dia: 10, mes: 7, anio: 4 }[body.gran] ?? 7
+  const top = Math.min(Math.max(Number(body.top) || 0, 0), 100)
+  const sqlTxt = fs.readFileSync(SCRIPT_VENTAS_FRANQUICIAS, 'utf8')
+  const partes = await Promise.all([...SERVIDORES.values()].map(async (srv) => {
+    try {
+      await asegurarConexion(srv)
+      const r = await srv.pool.request()
+        .input('desde', srv.sql.VarChar(10), desde)
+        .input('hasta', srv.sql.VarChar(10), hasta)
+        .input('bases', srv.sql.NVarChar(4000), bases.join(','))
+        .input('largo', srv.sql.Int, largo)
+        .input('top', srv.sql.Int, top)
+        .query(sqlTxt)
+      const [serie = [], articulos = [], estado = []] = r.recordsets ?? []
+      return { serie, articulos, estado }
+    } catch (e) {
+      return { serie: [], articulos: [], estado: bases.map((base) => ({ base, ok: false, error: e.message })) }
+    }
+  }))
+  // Una base sale de un solo servidor: vale el "ok" de cualquiera; si no, el primer error que no sea "no está acá"
+  const estado = bases.map((base) => {
+    const todos = partes.flatMap((p) => p.estado).filter((e) => e.base === base)
+    if (todos.some((e) => e.ok)) return { base, ok: true }
+    const err = todos.find((e) => e.error !== 'No está en este servidor') ?? todos[0]
+    return { base, ok: false, error: err?.error ?? 'No está en ningún servidor' }
+  })
+  return {
+    desde, hasta, gran: { 10: 'dia', 7: 'mes', 4: 'anio' }[largo],
+    serie: partes.flatMap((p) => p.serie),
+    articulos: partes.flatMap((p) => p.articulos),
+    bases: estado,
+  }
+}
+
 /** Lee del SQL los días desde..hasta (los dos servidores a la vez) y los deja en memoria (y en disco si cerraron). */
 async function leerVentasDelSql(desde, hasta) {
   const principal = SERVIDORES.get(ALIAS_PRINCIPAL.toUpperCase())
@@ -2145,6 +2195,14 @@ const server = http.createServer(async (req, res) => {
     if (body?.accion === 'tablero_locales') {
       try {
         return enviar(res, 200, await tableroLocales.accion(body))
+      } catch (e) {
+        return enviar(res, 400, { error: e.message })
+      }
+    }
+    // Chat IA: venta de franquicias por mes/día/año (sql/ventas-franquicias.sql). Solo lectura.
+    if (body?.accion === 'ventas_franquicias') {
+      try {
+        return enviar(res, 200, await ventasFranquicias(body))
       } catch (e) {
         return enviar(res, 400, { error: e.message })
       }

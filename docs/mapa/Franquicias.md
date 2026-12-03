@@ -43,6 +43,10 @@
   - Pestañas talle simple (40) / doble (38/39, chanclas y slippers), solo si el material tiene de los dos. Filtros por grupo, **temporada** (`articulos.id_temporada`: 0 sin temporada, 1 verano, 2 continuo, 3 invierno, 4 atemporal) y texto.
   - Mismo circuito que la propuesta: se manda el link y el cliente confirma. La propuesta queda con `tipo = 'materiales'` (las viejas con `calzado` se siguen mostrando igual).
 
+## Ventas en el Chat IA (03/12/2026)
+
+- Herramienta `ventas_franquicias` de `api/chat.ts` → acción `ventas_franquicias` del puente (`server.js`) → `puente-sql/sql/ventas-franquicias.sql`, que corre en los dos servidores (cada base sale del que la tiene). Importe, unidades y comprobantes por día/mes/año + artículos más vendidos. Facturas suman, notas de crédito restan (por `DESCFW`, como `venta_franquicias`) y **sin `ANULADO`**; importe = `FTOTAL` (da igual que sumar `MNTPTOT`). Sin bases pedidas usa las activas de `franquicias_bases`. Las franquicias no están en `analisis_ventas`.
+
 ## Configuración en Sistemas
 
 - **Clientes, bases y teléfonos** — `/sistemas/franquicias`, `SistemasFranquicias.tsx`. Antes era una solapa de Franquicias; `/mayorista/franquicias/clientes` redirige acá.
