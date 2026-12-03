@@ -3,268 +3,193 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Seguimiento de retiros web</title>
+<title>Seguimiento de retiros web (dentro del Cruce con Dragon)</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <style>
+  /* Misma pantalla que Ventas web › Cruce con Dragon (src/pages/ventasWeb/CruceDragon.tsx).
+     Lo que ya existe va en gris tenue; lo NUEVO lleva la etiqueta «Nuevo» y borde punteado. */
   :root{--paper:#050508;--surface:rgba(255,255,255,.04);--surface2:rgba(255,255,255,.07);--line:rgba(255,255,255,.08);--ink:#f8fafc;--sub:#94a3b8;
-    --slate:#94a3b8;--amber:#f59e0b;--violet:#a78bfa;--emerald:#22c55e;--sky:#38bdf8;--red:#f87171;--pink:#f472b6}
+    --slate:#94a3b8;--amber:#f59e0b;--violet:#a78bfa;--emerald:#22c55e;--sky:#38bdf8;--red:#f87171;--pink:#f472b6;--nuevo:#e879f9}
   *{box-sizing:border-box}
   html{color-scheme:dark}
-  body{margin:0;background:radial-gradient(900px 500px at 10% -10%,rgba(167,139,250,.12),transparent 60%),var(--paper);color:var(--ink);
-    font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;padding:22px 16px 60px;min-height:100vh}
-  .wrap{max-width:1250px;margin:0 auto}
-  .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:rgba(167,139,250,.15);color:#ddd6fe;border:1px solid rgba(167,139,250,.35);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
-  .head{display:flex;gap:12px;align-items:center;margin:12px 0 6px;flex-wrap:wrap}
-  .ico{border:1px solid #a78bfa40;background:#a78bfa24;color:var(--violet);border-radius:12px;padding:10px;display:grid;place-items:center}
-  h1{font-size:24px;margin:0} .sub{color:var(--sub);font-size:13px}
-  .vivo{margin-left:auto;font-size:12px;color:var(--sub)} .vivo b{color:var(--emerald)}
-  .regla{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 16px;font-size:12px;color:var(--sub)}
-  .regla span{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 11px}
-  .regla b{color:var(--ink)}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;padding:22px 16px 60px}
+  .wrap{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+  .badge{align-self:flex-start;padding:3px 10px;border-radius:999px;background:rgba(232,121,249,.14);color:#f5d0fe;border:1px solid rgba(232,121,249,.35);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  h1{font-size:22px;margin:0} .sub{color:var(--sub);font-size:13px;margin-top:2px}
+  .ley{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+  .ley span{display:inline-flex;align-items:center;gap:6px}
+  .existe{opacity:.55}
+  .nuevo{position:relative;outline:1.5px dashed rgba(232,121,249,.55);outline-offset:3px;border-radius:16px}
+  .tag{font-size:9.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1a0520;background:var(--nuevo);border-radius:6px;padding:2px 6px;white-space:nowrap}
+  .nuevo>.tag.abs{position:absolute;top:-9px;right:12px}
 
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:16px}
-  .kpi{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:12px 14px;cursor:pointer;text-align:left;color:inherit;font-family:inherit}
-  .kpi:hover{background:var(--surface2)} .kpi.on{outline:2px solid var(--c);outline-offset:-1px}
-  .kpi .l{display:flex;align-items:center;gap:8px}
-  .kpi .dot{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
-  .kpi small{color:var(--sub);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-  .kpi b{display:block;font-size:26px;margin-top:6px;font-variant-numeric:tabular-nums}
-  .kpi span.x{font-size:12px;color:var(--sub)}
-
-  .grid{display:grid;grid-template-columns:1fr 300px;gap:14px;align-items:start}
-  .grid>*{min-width:0}
-  @media (max-width:980px){.grid{grid-template-columns:1fr}}
-  .barbus{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
-  input,select{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:9px 12px;font-family:inherit;font-size:13px}
+  .seg{display:inline-flex;gap:3px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:3px}
+  .seg button{border:0;background:transparent;color:var(--sub);font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:9px;cursor:pointer}
+  .seg button.on{background:#7c3aed;color:#fff}
+  .fila{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  select,input{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:9px 12px;font:inherit;font-size:13px}
   select option{background:#14141c}
-  input.bus{flex:1;min-width:200px}
-  .chk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--surface)}
+  .box{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:12px}
+  .box h3{margin:0 0 8px;font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:6px}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  @media (max-width:820px){.kpis{grid-template-columns:repeat(2,1fr)}}
+  .kpi{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:10px 12px}
+  .kpi p{margin:0;font-size:12px;color:var(--sub)} .kpi b{display:block;font-size:22px;margin-top:2px}
 
-  .card{border:1px solid var(--line);background:var(--surface);border-radius:16px;margin-bottom:10px;overflow:hidden}
-  .card.alerta{border-color:rgba(248,113,113,.35)}
-  .top{display:grid;grid-template-columns:110px 1fr minmax(320px,1.4fr) 22px;gap:14px;align-items:center;padding:12px 16px;cursor:pointer}
-  .top:hover{background:var(--surface2)}
-  @media (max-width:760px){.top{grid-template-columns:1fr 22px}.top .pasos{grid-column:1/-1;order:3}.top .cli{grid-column:1/-1}}
-  .nro b{font-size:15px;font-variant-numeric:tabular-nums} .nro span{display:block;font-size:11px;color:var(--sub)}
-  .cli b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .cli span{font-size:12px;color:var(--sub)}
-  .chev{color:var(--sub);transition:transform .15s} .open .chev{transform:rotate(90deg)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;color:var(--sub);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:700;padding:6px 8px;white-space:nowrap}
+  td{padding:7px 8px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:middle}
+  td.r,th.r{text-align:right}
+  th.n,td.n{background:rgba(232,121,249,.06)}
+  tr.click{cursor:pointer} tr.click:hover td{background:var(--surface2)}
+  .sc{overflow-x:auto}
 
-  /* stepper de 3 pasos */
-  .pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-  .paso{position:relative;padding-top:12px}
-  .paso::before{content:"";position:absolute;top:0;left:0;right:0;height:6px;border-radius:99px;background:var(--line)}
-  .paso.hecho::before{background:var(--c)}
-  .paso b{display:block;font-size:11px;font-weight:800;color:var(--sub)} .paso.hecho b{color:var(--c)}
-  .paso span{display:block;font-size:10.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .paso.actual b::after{content:" ●";font-size:9px}
+  .tabs{display:flex;gap:5px;flex-wrap:wrap;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .tab{border:1px solid var(--line);background:transparent;color:var(--sub);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+  .tab.on{background:#7c3aed;color:#fff;border-color:transparent}
+  .tab.nv{border-style:dashed;border-color:rgba(232,121,249,.6);color:#f5d0fe}
+  .tab.nv.on{background:#a21caf;color:#fff}
 
-  .chip{font-size:10px;font-weight:800;border-radius:6px;padding:2px 7px;white-space:nowrap;border:1px solid}
-  .c-al{background:rgba(248,113,113,.14);color:var(--red);border-color:rgba(248,113,113,.35)}
-  .c-tn{background:rgba(56,189,248,.12);color:var(--sky);border-color:rgba(56,189,248,.3)}
-  .c-am{background:rgba(244,114,182,.12);color:var(--pink);border-color:rgba(244,114,182,.3)}
+  .pill{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:600}
+  .p-ret{background:rgba(167,139,250,.15);color:#c4b5fd}
+  .pasos{display:flex;gap:2px;width:120px} .pasos i{flex:1;height:6px;border-radius:99px;background:var(--line)}
+  .est b{display:block;font-size:11px;font-weight:700;margin-top:2px}
+  .hace{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700}
+  .ok{background:rgba(34,197,94,.14);color:var(--emerald)} .med{background:rgba(245,158,11,.14);color:var(--amber)} .mal{background:rgba(248,113,113,.14);color:var(--red)}
 
-  .body{display:none;border-top:1px solid var(--line);padding:12px 16px 16px} .open .body{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-  @media (max-width:760px){.open .body{grid-template-columns:1fr}}
-  .body h4{margin:0 0 8px;font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.06em}
+  .det td{background:var(--surface2);padding:12px 20px}
+  .det .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px} @media (max-width:760px){.det .cols{grid-template-columns:1fr}}
+  .det h4{margin:0 0 6px;font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.06em;display:flex;gap:6px;align-items:center}
+  .items li{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:2px 0} .items{list-style:none;margin:0;padding:0}
   .tl{list-style:none;margin:0;padding:0}
-  .tl li{display:grid;grid-template-columns:14px 1fr auto;gap:10px;padding:6px 0;font-size:13px;align-items:start}
-  .tl i{width:10px;height:10px;border-radius:99px;margin-top:4px;background:var(--c,var(--slate))}
+  .tl li{display:grid;grid-template-columns:12px 1fr auto;gap:10px;padding:4px 0;font-size:13px}
+  .tl i{width:9px;height:9px;border-radius:99px;margin-top:5px;background:var(--c,var(--slate))}
   .tl li.info{color:var(--sub)} .tl li.info i{background:transparent;border:2px solid var(--slate)}
-  .tl small{color:var(--sub);font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .tl em{display:block;font-style:normal;font-size:11.5px;color:var(--sub)}
-  .datos{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:13px}
-  .datos dt{color:var(--sub)} .datos dd{margin:0;font-variant-numeric:tabular-nums}
-  .acc{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-  .btn{border:1px solid var(--line);background:var(--surface2);color:var(--ink);border-radius:10px;padding:7px 12px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer}
-  .btn:hover{background:rgba(255,255,255,.1)}
-
-  .panel{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:14px;position:sticky;top:12px}
-  .panel h3{margin:0 0 10px;font-size:14px}
-  .loc{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:9px 8px;border-radius:10px;cursor:pointer;align-items:center}
-  .loc:hover,.loc.on{background:var(--surface2)}
-  .loc b{font-size:13px} .loc .n{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
-  .mini{grid-column:1/-1;display:flex;height:6px;border-radius:99px;overflow:hidden;background:var(--line)}
-  .mini i{display:block;height:100%}
-  .ley{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:12px;font-size:11px;color:var(--sub)}
-  .ley span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--c);margin-right:5px}
-  .vacio{color:var(--sub);text-align:center;padding:40px 0;border:1px dashed var(--line);border-radius:16px}
-  .nota{margin-top:24px;font-size:12px;color:var(--sub);border-top:1px solid var(--line);padding-top:12px;line-height:1.6}
+  .tl small{color:var(--sub);font-size:11.5px;white-space:nowrap} .tl em{display:block;font-style:normal;font-size:11.5px;color:var(--sub)}
+  .pie{font-size:11.5px;color:var(--sub);margin-top:8px}
+  .nota{font-size:12px;color:var(--sub);line-height:1.6;border-top:1px solid var(--line);padding-top:12px}
+  .nota li{margin-bottom:4px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <span class="badge">Mockup · Ventas web</span>
-  <div class="head">
-    <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v8H3z"/><path d="M14 10h4l3 3v2h-7"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg></div>
-    <div>
-      <h1>Seguimiento de retiros web</h1>
-      <div class="sub">Pedidos de Tiendanube que retiran en un local (sin 9 de Julio) · últimos 21 días</div>
-    </div>
-    <div class="vivo"><b>●</b> Estados automáticos · última pasada 15:52</div>
+  <span class="badge">Mockup · Ventas web › Cruce con Dragon</span>
+  <div>
+    <h1>Seguimiento de retiros web, dentro del Cruce con Dragon</h1>
+    <div class="sub">No es una pantalla nueva: se suma a lo que ya tiene el Cruce. Datos de muestra.</div>
   </div>
-  <div class="regla">
-    <span><b>En preparación</b> = factura en Dragon</span>
-    <span><b>En traslado</b> = escanea el transportista</span>
-    <span><b>Listo para retirar</b> = el local lo recibe</span>
-    <span>El escaneo en 9 de Julio queda como dato, no mueve el estado</span>
+  <div class="ley"><span><span class="tag">Nuevo</span> lo que se agrega</span><span style="opacity:.55">▢ en tenue: ya existe hoy, queda igual</span></div>
+
+  <!-- YA EXISTE: rango, aviso en vivo, tarjetas -->
+  <div class="fila existe">
+    <div class="seg"><button>3 días</button><button>7 días</button><button class="on">15 días</button><button>30 días</button></div>
+    <span class="sub" style="margin:0">Pedidos pagados en el rango · Dragon 9 de Julio · ● En vivo · estados automáticos, última pasada 15:52</span>
+  </div>
+  <div class="kpis existe">
+    <div class="kpi"><p>Pagados</p><b>412</b></div><div class="kpi"><p>Facturados</p><b>371</b></div>
+    <div class="kpi"><p>Remito sin factura</p><b>23</b></div><div class="kpi"><p>Sin remito</p><b>9</b></div><div class="kpi"><p>A revisar</p><b>6</b></div>
+  </div>
+  <div class="fila existe">
+    <div class="seg"><button>Todas las entregas</button><button>Envíos</button><button class="on">Retiro en local</button></div>
+    <select><option>Todos los locales</option></select>
   </div>
 
-  <div class="kpis" id="kpis"></div>
+  <!-- CAMBIA: panel Retiros en locales con los pasos del circuito -->
+  <div class="box nuevo">
+    <span class="tag abs">Nuevo · columnas del circuito</span>
+    <h3>Retiros en locales</h3>
+    <div class="sc"><table id="panel"></table></div>
+    <div class="pie">Hoy las columnas «Sin preparar» y «Listos para retirar» salen del estado de envío de Tiendanube. Pasan a ser los pasos del circuito (factura → transportista → local) y se suma <b>Demorados</b>. Tocar un número filtra la solapa Seguimiento.</div>
+  </div>
 
-  <div class="grid">
-    <div>
-      <div class="barbus">
-        <input class="bus" id="bus" placeholder="Buscar pedido, cliente o DNI…" />
-        <select id="orden">
-          <option value="espera">Más esperando primero</option>
-          <option value="nuevo">Más nuevos primero</option>
-        </select>
-        <label class="chk"><input type="checkbox" id="soloAl" style="padding:0"> Solo demorados</label>
-      </div>
-      <div id="lista"></div>
-    </div>
-    <aside class="panel">
-      <h3>Por local</h3>
-      <div id="locales"></div>
-      <div class="ley" id="ley"></div>
-    </aside>
+  <!-- Solapas: las de siempre + Seguimiento -->
+  <div class="box" style="padding:0">
+    <div class="tabs" id="tabs"></div>
+    <div class="sc"><table id="tabla"></table></div>
   </div>
 
   <div class="nota">
-    <b>Cómo se calcula (datos de muestra).</b> El estado sale de la tarea del puente «MITO - Estados Tiendanube» (cada 1 min): factura PV 39 → <i>En preparación</i>;
-    escaneo de un usuario TRANSPORTISTA o CENTRAL → <i>En traslado</i>; RECIBIDO en el local → <i>Listo para retirar</i>. Solo avanza; si en Tiendanube lo adelantaron a mano se marca «a mano».
-    <b>Demorado</b>: facturado hace más de 2 días sin salir, o en traslado hace más de 1 día sin llegar.
+    <b>Qué se agrega y qué hace falta</b>
+    <ul>
+      <li><b>Solapa «Seguimiento»</b>, solo con <i>Retiro en local</i>. Muestra los pedidos facturados que todavía no retiró el cliente, con los más demorados arriba. Usa el filtro de local y el buscador que ya existen.</li>
+      <li><b>Demorado</b> (a definir): facturado hace más de 2 días sin que lo escanee el transportista, o más de 1 día en traslado sin llegar al local. Usa los mismos colores de «Espera».</li>
+      <li><b>Movimientos</b> en el detalle de <i>cualquier</i> solapa, al lado de los artículos. Hoy <code>tn_estados</code> guarda solo el último evento. Hace falta una tabla de eventos (<code>tn_estados_eventos</code>) que el puente llene con lo que ya lee: factura, escaneos de Transporte y recepción. El escaneo en 9 de Julio se muestra pero no mueve el estado.</li>
+      <li>Los membretes, el Excel, el buscador y la columna «Estado en Tiendanube» quedan como están. El Excel suma la columna «En este estado hace».</li>
+    </ul>
   </div>
 </div>
 
 <script>
-const PASOS = [
-  { k: 1, nom: 'En preparación', c: 'var(--amber)', ev: 'Factura Dragon' },
-  { k: 2, nom: 'En traslado', c: 'var(--violet)', ev: 'Escaneo transportista' },
-  { k: 3, nom: 'Listo para retirar', c: 'var(--emerald)', ev: 'Recibido en el local' },
-]
-const SIN = { k: 0, nom: 'Sin factura', c: 'var(--slate)' }
-const LOCALES = ['Nuevo Centro', 'Libertad Lugones', 'Libertad Rivera', 'Libertad Ruta 9', 'Paseo del Jockey', 'Villa Carlos Paz']
+const PASOS = ['Sin factura', 'En preparación', 'En traslado', 'Listo para retirar', 'Entregado']
+const COL = ['var(--slate)', 'var(--amber)', 'var(--violet)', 'var(--emerald)', 'var(--emerald)']
 const AHORA = new Date('2026-12-03T15:52:00-03:00')
-const h = (dias, hh = 0) => new Date(AHORA - (dias * 24 + hh) * 3600e3)
+const h = (d, hh = 0) => new Date(AHORA - (d * 24 + hh) * 3600e3)
+const fh = (d) => d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const dur = (d) => { const x = Math.round((AHORA - d) / 3600e3); return x < 24 ? x + ' h' : Math.floor(x / 24) + ' d ' + (x % 24) + ' h' }
 
-// Datos de muestra
 const P = [
-  { n: 45203, cli: 'Cliente de muestra A', loc: 'Libertad Ruta 9', tot: 75000, pago: h(1, 15), ev: [] },
-  { n: 45188, cli: 'Cliente de muestra B', loc: 'Nuevo Centro', tot: 48900, pago: h(2, 3), ev: [[1, h(1, 20), 'Factura B 39-73512'], [0, h(1, 4), 'Escaneo 9 de Julio', 'Depósito 9 de Julio']] },
-  { n: 45170, cli: 'Cliente de muestra C', loc: 'Paseo del Jockey', tot: 112300, pago: h(3, 2), ev: [[1, h(3, 0), 'Factura B 39-73490']] },
-  { n: 45162, cli: 'Cliente de muestra D', loc: 'Villa Carlos Paz', tot: 39990, pago: h(2, 8), ev: [[1, h(2, 1), 'Factura B 39-73481'], [0, h(1, 22), 'Escaneo 9 de Julio', 'Depósito 9 de Julio'], [2, h(1, 18), 'Escaneo transportista', 'Chofer 2']] },
-  { n: 45151, cli: 'Cliente de muestra E', loc: 'Libertad Lugones', tot: 86400, pago: h(2, 12), ev: [[1, h(2, 4), 'Factura A 39-02211'], [2, h(0, 9), 'Escaneo transportista', 'Chofer 1']] },
-  { n: 45140, cli: 'Cliente de muestra F', loc: 'Libertad Rivera', tot: 54700, pago: h(3, 6), ev: [[1, h(3, 1), 'Factura B 39-73455'], [2, h(2, 3), 'Escaneo transportista', 'Chofer 1'], [3, h(1, 21), 'Recibido en el local', 'Encargada Rivera']] },
-  { n: 45132, cli: 'Cliente de muestra G', loc: 'Nuevo Centro', tot: 129000, pago: h(4, 0), ev: [[1, h(3, 20), 'Factura B 39-73440'], [2, h(3, 2), 'Escaneo transportista', 'Chofer 2'], [3, h(2, 23), 'Recibido en el local', 'Vendedor Nuevo Centro']] },
-  { n: 45121, cli: 'Cliente de muestra H', loc: 'Libertad Ruta 9', tot: 23800, pago: h(4, 5), ev: [[1, h(4, 1), 'Factura B 39-73422'], [3, h(2, 2), 'Marcado a mano en Tiendanube', null, true]] },
-  { n: 45117, cli: 'Cliente de muestra I', loc: 'Paseo del Jockey', tot: 67450, pago: h(0, 6), ev: [] },
-  { n: 45109, cli: 'Cliente de muestra J', loc: 'Libertad Lugones', tot: 91200, pago: h(1, 2), ev: [[1, h(0, 20), 'Factura B 39-73530']] },
-  { n: 45098, cli: 'Cliente de muestra K', loc: 'Villa Carlos Paz', tot: 45300, pago: h(5, 0), ev: [[1, h(4, 22), 'Factura B 39-73401'], [2, h(4, 3), 'Escaneo transportista', 'Chofer 2'], [3, h(3, 21), 'Recibido en el local', 'Encargado VCP']] },
+  { n: 45170, cli: 'Cliente C', loc: 'Paseo del Jockey', rem: 'R 0001-16941', ev: [[1, h(3, 0), 'Factura B 39-73490']] },
+  { n: 45188, cli: 'Cliente B', loc: 'Nuevo Centro', rem: 'R 0001-16958', ev: [[1, h(1, 20), 'Factura B 39-73512'], [0, h(1, 4), 'Escaneo 9 de Julio', 'Depósito 9 de Julio']] },
+  { n: 45162, cli: 'Cliente D', loc: 'Villa Carlos Paz', rem: 'R 0001-16930', ev: [[1, h(2, 1), 'Factura B 39-73481'], [0, h(1, 22), 'Escaneo 9 de Julio', 'Depósito 9 de Julio'], [2, h(1, 18), 'Escaneo transportista', 'Chofer 2']] },
+  { n: 45151, cli: 'Cliente E', loc: 'Libertad Lugones', rem: 'R 0001-16922', ev: [[1, h(2, 4), 'Factura A 39-02211'], [2, h(0, 9), 'Escaneo transportista', 'Chofer 1']] },
+  { n: 45109, cli: 'Cliente J', loc: 'Libertad Lugones', rem: 'R 0001-16975', ev: [[1, h(0, 20), 'Factura B 39-73530']] },
+  { n: 45140, cli: 'Cliente F', loc: 'Libertad Rivera', rem: 'R 0001-16910', ev: [[1, h(3, 1), 'Factura B 39-73455'], [2, h(2, 3), 'Escaneo transportista', 'Chofer 1'], [3, h(1, 21), 'Recibido en el local', 'Encargada Rivera']] },
+  { n: 45121, cli: 'Cliente H', loc: 'Libertad Ruta 9', rem: 'R 0001-16890', ev: [[1, h(4, 1), 'Factura B 39-73422'], [3, h(2, 2), 'Marcado a mano en Tiendanube', null]] },
 ]
 for (const p of P) {
-  p.nivel = Math.max(0, ...p.ev.map((e) => e[0]))
-  const ult = p.ev.filter((e) => e[0] === p.nivel).at(-1)
-  p.desde = ult ? ult[1] : p.pago
-  p.aMano = !!ult?.[4]
-  const horas = (AHORA - p.desde) / 3600e3
-  p.alerta = (p.nivel === 1 && horas > 48) ? 'Facturado hace ' + dur(p.desde) + ' y no salió'
-    : (p.nivel === 2 && horas > 24) ? 'En traslado hace ' + dur(p.desde)
-    : (p.nivel === 0 && horas > 24) ? 'Pagado hace ' + dur(p.desde) + ' sin factura' : null
+  p.nivel = Math.max(...p.ev.map((e) => e[0]))
+  p.desde = p.ev.filter((e) => e[0] === p.nivel).at(-1)[1]
+  const hs = (AHORA - p.desde) / 3600e3
+  p.dem = (p.nivel === 1 && hs > 48) || (p.nivel === 2 && hs > 24)
+  p.cls = p.nivel === 3 ? 'ok' : p.dem ? 'mal' : hs > 24 ? 'med' : 'ok'
 }
-function dur(d) { const hs = Math.round((AHORA - d) / 3600e3); return hs < 24 ? hs + ' h' : Math.floor(hs / 24) + ' d ' + (hs % 24) + ' h' }
-const fh = (d) => d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-const pesos = (n) => '$ ' + n.toLocaleString('es-AR')
-const info = (k) => k === 0 ? SIN : PASOS[k - 1]
 
-let filtroNivel = null, filtroLocal = null
+// Panel por local
+const LOC = ['Nuevo Centro', 'Libertad Lugones', 'Libertad Rivera', 'Libertad Ruta 9', 'Paseo del Jockey', 'Villa Carlos Paz']
+const extra = { 'Nuevo Centro': [14, 1, 2], 'Libertad Lugones': [11, 0, 1], 'Libertad Rivera': [8, 0, 0], 'Libertad Ruta 9': [9, 1, 1], 'Paseo del Jockey': [12, 0, 3], 'Villa Carlos Paz': [6, 0, 0] }
+document.getElementById('panel').innerHTML = `<thead><tr><th>Local</th><th class="r">Pedidos</th><th class="r">Sin remito</th><th class="r">Sin factura</th>
+  <th class="r n">En preparación</th><th class="r n">En traslado</th><th class="r n">Listos para retirar</th><th class="r n">Demorados</th></tr></thead><tbody>` +
+  LOC.map((l) => {
+    const ps = P.filter((p) => p.loc === l), [tot, sr, sf] = extra[l]
+    const c = (k) => ps.filter((p) => p.nivel === k).length
+    const d = ps.filter((p) => p.dem).length
+    return `<tr class="click"><td><b>${l}</b></td><td class="r">${tot}</td><td class="r" style="color:${sr ? 'var(--red)' : 'var(--sub)'}">${sr}</td><td class="r" style="color:${sf ? 'var(--amber)' : 'var(--sub)'}">${sf}</td>
+      <td class="r n" style="color:var(--amber)">${c(1) || '<span style="color:var(--sub)">0</span>'}</td><td class="r n" style="color:var(--violet)">${c(2) || '<span style="color:var(--sub)">0</span>'}</td>
+      <td class="r n" style="color:var(--emerald)">${c(3) + Math.max(0, tot - sr - sf - ps.length) }</td><td class="r n">${d ? `<span class="hace mal">${d}</span>` : '<span style="color:var(--sub)">0</span>'}</td></tr>`
+  }).join('') + '</tbody>'
 
+// Solapas
+const TABS = [['Sin remito', 9], ['Remito sin factura', 23], ['Diferencias', 4], ['Refacturados', 3], ['Facturados', 371], ['Facturas sin pedido', 2]]
+let abierto = 45162
 function render() {
-  const q = document.getElementById('bus').value.trim().toLowerCase()
-  const soloAl = document.getElementById('soloAl').checked
-  const base = P.filter((p) => !filtroLocal || p.loc === filtroLocal)
-
-  // KPIs
-  const iconos = [
-    '<path d="M6 2h9l3 3v17H6z"/><path d="M9 9h6M9 13h6M9 17h3"/>',
-    '<path d="M4 7h10v8H4z"/><path d="M14 10h4l2 3v2h-6"/><circle cx="8" cy="17" r="1.6"/><circle cx="17" cy="17" r="1.6"/>',
-    '<path d="M3 10l9-6 9 6v10H3z"/><path d="M9 20v-6h6v6"/>',
-    '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  ]
-  const k = [SIN, ...PASOS].map((s) => ({ ...s, n: base.filter((p) => p.nivel === s.k).length }))
-  const al = base.filter((p) => p.alerta).length
-  document.getElementById('kpis').innerHTML =
-    k.filter((s) => s.k !== 0).map((s, i) => `<button class="kpi ${filtroNivel === s.k ? 'on' : ''}" style="--c:${s.c}" data-k="${s.k}">
-      <div class="l"><span class="dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${iconos[i]}</svg></span><small>${s.nom}</small></div>
-      <b>${s.n}</b><span class="x">${['factura en Dragon', 'escaneado por transporte', 'recibido en el local'][i]}</span></button>`).join('') +
-    `<button class="kpi ${filtroNivel === 'al' ? 'on' : ''}" style="--c:var(--red)" data-k="al">
-      <div class="l"><span class="dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${iconos[3]}</svg></span><small>Demorados</small></div>
-      <b>${al}</b><span class="x">${k[0].n} todavía sin factura</span></button>`
-  document.querySelectorAll('.kpi').forEach((b) => b.onclick = () => {
-    const v = b.dataset.k === 'al' ? 'al' : Number(b.dataset.k)
-    filtroNivel = filtroNivel === v ? null : v; render()
-  })
-
-  // Lista
-  let lista = base.filter((p) => filtroNivel == null || (filtroNivel === 'al' ? p.alerta : p.nivel === filtroNivel))
-    .filter((p) => !soloAl || p.alerta)
-    .filter((p) => !q || String(p.n).includes(q) || p.cli.toLowerCase().includes(q))
-  const orden = document.getElementById('orden').value
-  lista.sort((a, b) => orden === 'nuevo' ? b.pago - a.pago : (a.nivel === 3) - (b.nivel === 3) || a.desde - b.desde)
-
-  document.getElementById('lista').innerHTML = lista.length ? lista.map((p) => {
-    const pasos = PASOS.map((s) => {
-      const e = p.ev.filter((x) => x[0] === s.k).at(-1)
-      const hecho = p.nivel >= s.k
-      return `<div class="paso ${hecho ? 'hecho' : ''} ${p.nivel === s.k ? 'actual' : ''}" style="--c:${s.c}">
-        <b>${s.nom}</b><span>${e ? fh(e[1]) + (e[3] ? ' · ' + e[3] : '') : hecho ? 'a mano en TN' : '—'}</span></div>`
-    }).join('')
-    const tl = [[null, p.pago, 'Pago acreditado en Tiendanube', null], ...p.ev].sort((a, b) => a[1] - b[1]).map((e) => {
-      const s = e[0] ? info(e[0]) : null
-      const esInfo = e[0] === 0
-      return `<li class="${esInfo ? 'info' : ''}" style="${s && !esInfo ? '--c:' + s.c : ''}"><i></i>
-        <div>${e[2]}${esInfo ? ' <span class="chip c-tn">no mueve el estado</span>' : ''}${e[4] ? ' <span class="chip c-am">a mano</span>' : ''}<em>${s && !esInfo ? '→ ' + s.nom : esInfo ? 'solo informativo' : ''}${e[3] ? ' · ' + e[3] : ''}</em></div>
-        <small>${fh(e[1])}</small></li>`
-    }).join('')
-    return `<div class="card ${p.alerta ? 'alerta' : ''}" data-n="${p.n}">
-      <div class="top">
-        <div class="nro"><b>#${p.n}</b><span>${pesos(p.tot)}</span></div>
-        <div class="cli"><b>${p.cli}</b><span>Retira en ${p.loc}</span>
-          ${p.alerta ? `<div style="margin-top:4px"><span class="chip c-al">${p.alerta}</span></div>` : ''}</div>
-        <div class="pasos">${pasos}</div>
-        <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 6l6 6-6 6"/></svg>
-      </div>
-      <div class="body">
-        <div><h4>Movimientos</h4><ul class="tl">${tl}</ul></div>
-        <div><h4>Pedido</h4>
-          <dl class="datos">
-            <dt>Estado en Tiendanube</dt><dd><span style="color:${info(p.nivel).c};font-weight:800">${info(p.nivel).nom}</span>${p.aMano ? ' <span class="chip c-am">a mano</span>' : ''}</dd>
-            <dt>Pagado</dt><dd>${fh(p.pago)}</dd>
-            <dt>En este estado hace</dt><dd>${dur(p.desde)}</dd>
-            <dt>Local</dt><dd>${p.loc}</dd>
-            <dt>Bulto</dt><dd style="font-family:monospace;font-size:12px">${p.ev.some((e) => e[0] !== 1) ? '9DEJU2-WEB' + p.n + '-…-SI' : 'sin escanear'}</dd>
-          </dl>
-          <div class="acc"><button class="btn">Abrir en Tiendanube</button><button class="btn">Imprimir membrete</button><button class="btn">Ver en Cruce con Dragon</button></div>
-        </div>
-      </div>
-    </div>`
-  }).join('') : '<div class="vacio">No hay pedidos con ese filtro</div>'
-  document.querySelectorAll('.card .top').forEach((t) => t.onclick = () => t.parentElement.classList.toggle('open'))
-
-  // Panel por local
-  document.getElementById('locales').innerHTML = `<div class="loc ${!filtroLocal ? 'on' : ''}" data-l=""><b>Todos</b><span class="n">${P.length}</span></div>` +
-    LOCALES.map((l) => {
-      const ps = P.filter((p) => p.loc === l)
-      const seg = [SIN, ...PASOS].map((s) => { const n = ps.filter((p) => p.nivel === s.k).length; return n ? `<i style="width:${(n / ps.length) * 100}%;background:${s.c}"></i>` : '' }).join('')
-      const listos = ps.filter((p) => p.nivel === 3).length
-      return `<div class="loc ${filtroLocal === l ? 'on' : ''}" data-l="${l}"><b>${l}</b><span class="n">${ps.length} · ${listos} listos</span><div class="mini">${seg}</div></div>`
-    }).join('')
-  document.querySelectorAll('.loc').forEach((d) => d.onclick = () => { filtroLocal = d.dataset.l || null; render() })
-  document.getElementById('ley').innerHTML = [SIN, ...PASOS].map((s) => `<span style="--c:${s.c}">${s.nom}</span>`).join('')
+  const enCamino = P.filter((p) => p.nivel < 3)
+  document.getElementById('tabs').innerHTML = TABS.map(([t, n]) => `<button class="tab">${t} · ${n}</button>`).join('') +
+    `<button class="tab nv on">Seguimiento · ${enCamino.length} <span class="tag">Nuevo</span></button>
+     <input placeholder="Pedido, remito, factura, cliente…" style="margin-left:auto;width:240px;opacity:.55">`
+  const filas = [...enCamino].sort((a, b) => b.dem - a.dem || a.desde - b.desde)
+  document.getElementById('tabla').innerHTML = `<thead><tr><th>Pedido</th><th>Cliente</th><th>Entrega</th><th>Estado en Tiendanube</th><th>Último movimiento</th><th class="r">En este estado</th></tr></thead><tbody>` +
+    filas.map((p) => {
+      const ult = [...p.ev].sort((a, b) => b[1] - a[1])[0]
+      const fila = `<tr class="click" data-n="${p.n}">
+        <td><b>${abierto === p.n ? '▾' : '▸'} #${p.n}</b></td><td>${p.cli}</td>
+        <td><span class="pill p-ret">Retira en ${p.loc}</span></td>
+        <td class="est"><div class="pasos">${[1, 2, 3].map((i) => `<i style="${i <= p.nivel ? 'background:' + COL[p.nivel] : ''}"></i>`).join('')}</div><b style="color:${COL[p.nivel]}">${PASOS[p.nivel]}</b></td>
+        <td style="font-size:12px">${ult[2]}<span style="display:block;color:var(--sub);font-size:11px">${fh(ult[1])}${ult[3] ? ' · ' + ult[3] : ''}</span></td>
+        <td class="r"><span class="hace ${p.cls}">${dur(p.desde)}${p.dem ? ' · demorado' : ''}</span></td></tr>`
+      if (abierto !== p.n) return fila
+      const tl = [[null, h(2, 8), 'Pago acreditado', null], ...p.ev].sort((a, b) => a[1] - b[1]).map((e) => {
+        const info = e[0] === 0
+        return `<li class="${info ? 'info' : ''}" style="${e[0] ? '--c:' + COL[e[0]] : ''}"><i></i><div>${e[2]}<em>${info ? 'no mueve el estado' : e[0] ? '→ ' + PASOS[e[0]] : ''}${e[3] ? ' · ' + e[3] : ''}</em></div><small>${fh(e[1])}</small></li>`
+      }).join('')
+      return fila + `<tr class="det"><td colspan="6"><div class="cols">
+        <div class="existe"><h4>Artículos (ya existe)</h4><ul class="items"><li><span>Buzo oversize · Negro · L</span><span>1 × $ 39.990</span></li></ul>
+          <div class="pie">GOcuotas · pagado 01/12 07:52 · entró a Dragon 01/12 08:10 · retira en ${p.loc}</div>
+          <div class="pie">[ Membrete para Transporte ]</div></div>
+        <div class="nuevo" style="padding:10px;border-radius:12px"><h4>Movimientos <span class="tag">Nuevo</span></h4><ul class="tl">${tl}</ul></div>
+      </div></td></tr>`
+    }).join('') + '</tbody>'
+  document.querySelectorAll('#tabla tr.click').forEach((r) => r.onclick = () => { const n = Number(r.dataset.n); abierto = abierto === n ? null : n; render() })
 }
-document.getElementById('bus').oninput = render
-document.getElementById('orden').onchange = render
-document.getElementById('soloAl').onchange = render
 render()
 </script>
 </body>
