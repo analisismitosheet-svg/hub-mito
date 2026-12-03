@@ -1,6 +1,6 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowLeftRight, BarChart3, CalendarDays, ChevronDown, Loader2, Package, Receipt, RefreshCw, Search, ShoppingBag, Wallet } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, CalendarDays, ChevronDown, FileSpreadsheet, Loader2, Package, Receipt, RefreshCw, Search, ShoppingBag, Wallet } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import { supabase } from '@/lib/supabase'
@@ -112,6 +112,7 @@ function VentasResumen() {
   const [busqueda, setBusqueda] = useState('')
   const [abierto, setAbierto] = useState<number | null>(null)
   const [items, setItems] = useState<Item[]>([])
+  const [exportando, setExportando] = useState(false)
 
   const cargar = useCallback(async () => {
     if (!supabase || !desde || !hasta || hasta < desde) return
@@ -155,6 +156,75 @@ function VentasResumen() {
     return () => { vivo = false }
   }, [abierto])
 
+  /**
+   * Excel de artículos vendidos en el rango, por SKU completo (artículo+color+talle).
+   * Mismo criterio que el resumen: pago aprobado y pedido no cancelado.
+   * Hoja 1 agrupada por SKU, hoja 2 con cada línea de pedido.
+   */
+  async function bajarExcel() {
+    if (!supabase || exportando) return
+    setExportando(true)
+    setError(null)
+    try {
+      const hastaMas1 = iso(new Date(new Date(`${hasta}T12:00:00`).getTime() + 86400000))
+      type Linea = Item & { tn_pedidos: { numero: number | null; creado_at: string; cliente: string | null } }
+      const lineas: Linea[] = []
+      for (let desdeFila = 0; ; desdeFila += 1000) {
+        const { data, error: e } = await supabase
+          .from('tn_pedidos_items')
+          .select('pedido_id,linea,sku,nombre,variante,cantidad,precio,tn_pedidos!inner(numero,creado_at,cliente,estado,estado_pago)')
+          .eq('tn_pedidos.estado_pago', 'paid')
+          .or('estado.is.null,estado.neq.cancelled', { referencedTable: 'tn_pedidos' })
+          .gte('tn_pedidos.creado_at', inicioDia(desde))
+          .lt('tn_pedidos.creado_at', inicioDia(hastaMas1))
+          .order('pedido_id')
+          .order('linea')
+          .range(desdeFila, desdeFila + 999)
+        if (e) throw new Error(e.message)
+        const pag = (data as unknown as Linea[] | null) ?? []
+        lineas.push(...pag)
+        if (pag.length < 1000) break
+      }
+      if (lineas.length === 0) { setError('No hay artículos vendidos en el rango elegido.'); return }
+
+      const porSku = new Map<string, { sku: string; nombre: string; variante: string; unidades: number; venta: number; pedidos: Set<number> }>()
+      for (const l of lineas) {
+        const clave = l.sku || `${l.nombre ?? ''} · ${l.variante ?? ''}`
+        const g = porSku.get(clave) ?? { sku: l.sku ?? '', nombre: l.nombre ?? '', variante: l.variante ?? '', unidades: 0, venta: 0, pedidos: new Set<number>() }
+        const cant = Number(l.cantidad ?? 0)
+        g.unidades += cant
+        g.venta += cant * Number(l.precio ?? 0)
+        g.pedidos.add(l.tn_pedidos.numero ?? 0)
+        porSku.set(clave, g)
+      }
+      const hoja1 = [...porSku.values()]
+        .sort((a, b) => b.unidades - a.unidades || a.sku.localeCompare(b.sku))
+        .map((g) => ({
+          SKU: g.sku, Producto: g.nombre, Variante: g.variante, Unidades: g.unidades, Pedidos: g.pedidos.size,
+          'Venta $': Math.round(g.venta), 'Precio prom.': g.unidades ? Math.round(g.venta / g.unidades) : '',
+        }))
+      const hoja2 = lineas.map((l) => ({
+        Fecha: new Date(l.tn_pedidos.creado_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }),
+        Pedido: l.tn_pedidos.numero ?? '', Cliente: l.tn_pedidos.cliente ?? '',
+        SKU: l.sku ?? '', Producto: l.nombre ?? '', Variante: l.variante ?? '',
+        Cantidad: Number(l.cantidad ?? 0), 'Precio $': Number(l.precio ?? 0), 'Subtotal $': Number(l.cantidad ?? 0) * Number(l.precio ?? 0),
+      }))
+      const XLSX = await import('xlsx')
+      const wb = XLSX.utils.book_new()
+      const h1 = XLSX.utils.json_to_sheet(hoja1)
+      h1['!cols'] = [{ wch: 22 }, { wch: 40 }, { wch: 22 }, { wch: 10 }, { wch: 9 }, { wch: 12 }, { wch: 12 }]
+      const h2 = XLSX.utils.json_to_sheet(hoja2)
+      h2['!cols'] = [{ wch: 15 }, { wch: 9 }, { wch: 28 }, { wch: 22 }, { wch: 40 }, { wch: 22 }, { wch: 9 }, { wch: 11 }, { wch: 12 }]
+      XLSX.utils.book_append_sheet(wb, h1, 'Por SKU')
+      XLSX.utils.book_append_sheet(wb, h2, 'Detalle por pedido')
+      XLSX.writeFile(wb, `ventas-web-articulos-${desde}_a_${hasta}.xlsx`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo armar el Excel.')
+    } finally {
+      setExportando(false)
+    }
+  }
+
   const q = busqueda.trim().toUpperCase()
   const visibles = useMemo(() => (!q ? pedidos : pedidos.filter((p) =>
     [String(p.numero ?? ''), p.cliente, p.medio_pago, p.envio_opcion, p.provincia, ESTADO_PAGO[p.estado_pago ?? ''] ?? p.estado_pago]
@@ -196,6 +266,16 @@ function VentasResumen() {
             {actualizado && ` · copiado ${new Date(actualizado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} (cada 20 min)`}
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void bajarExcel()}
+          disabled={exportando}
+          title="Artículos vendidos en el rango, por SKU completo"
+          className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-ink shadow-soft transition hover:bg-surface2 disabled:opacity-60"
+        >
+          {exportando ? <Loader2 size={15} aria-hidden className="animate-spin" /> : <FileSpreadsheet size={15} aria-hidden className="text-emerald-500" />} Excel artículos
+        </button>
         <button
           onClick={() => void cargar()}
           disabled={cargando}
@@ -203,6 +283,7 @@ function VentasResumen() {
         >
           <RefreshCw size={15} aria-hidden className={cargando ? 'animate-spin' : ''} /> Recargar
         </button>
+        </div>
       </header>
 
       {/* Rango */}
