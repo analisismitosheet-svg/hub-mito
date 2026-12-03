@@ -73,7 +73,7 @@ CREATE POLICY tn_dragon_sync_ver ON public.tn_dragon_sync FOR SELECT TO authenti
 
 -- Circuito de estados de Tiendanube para los retiros en un local (puente-sql/scripts/tn-estados.js,
 -- tarea «MITO - Estados Tiendanube» cada 1 min). Una fila por pedido de la ventana (21 días):
--- nivel 0 sin factura · 1 en preparación · 2 empaquetada · 3 en traslado · 4 listo para retirar · 5 entregado
+-- nivel 0 sin factura · 1 en preparación · 2 en traslado · 3 listo para retirar · 4 entregado
 CREATE TABLE IF NOT EXISTS public.tn_estados (
   pedido     integer PRIMARY KEY,           -- número del pedido de Tiendanube
   base       text,                          -- base de Transporte del local de retiro

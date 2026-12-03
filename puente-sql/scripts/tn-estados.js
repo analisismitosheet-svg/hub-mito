@@ -1,10 +1,10 @@
 /**
  * Circuito de estados de Tiendanube para los pedidos web que RETIRAN EN UN LOCAL (no 9 de Julio).
- * Pedido del usuario, 03/12/2026:
+ * Pedido del usuario, 03/12/2026 (sin el paso «Empaquetada» desde la misma tarde):
  *   factura en Dragon (PV 39)                           -> «En preparación»     (IN_PREPARATION)
- *   la app de Transporte lo escanea en 9 de Julio       -> «Empaquetada»        (PACKED)
  *   lo escanea un transportista (o el depósito central) -> «En traslado»        (TN_ESTADO_TRASLADO)
  *   lo recibe el local destino (RECIBIDO)               -> «Listo para retirar» (READY_FOR_PICKUP)
+ * El escaneo en 9 de Julio (usuario de local) no mueve el estado: solo queda como último evento.
  *
  *   node scripts/tn-estados.js             mueve los estados (tarea «MITO - Estados Tiendanube», cada 1 min)
  *   node scripts/tn-estados.js --simular   solo muestra lo que haría, no toca Tiendanube
@@ -82,16 +82,18 @@ const LOCALES = [
 ]
 const baseDe = (opcion) => LOCALES.find(([re]) => re.test(opcion ?? ''))?.[1] ?? null
 
-// Orden del circuito (solo se avanza)
-const NIVEL = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 2, READY_FOR_PICKUP: 4, DELIVERED: 5 }
-if (TRASLADO) NIVEL[TRASLADO] = 3
-const ESTADO_DE = { 1: 'IN_PREPARATION', 2: 'PACKED', 3: TRASLADO, 4: 'READY_FOR_PICKUP' }
+// Orden del circuito (solo se avanza):
+// 0 sin factura · 1 en preparación · 2 en traslado · 3 listo para retirar · 4 entregado
+// PACKED (si alguien lo marcó a mano) cuenta como «en preparación»: el transportista lo lleva a «en traslado».
+const NIVEL = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 1, READY_FOR_PICKUP: 3, DELIVERED: 4 }
+if (TRASLADO) NIVEL[TRASLADO] = 2
+const ESTADO_DE = { 1: 'IN_PREPARATION', 2: TRASLADO, 3: 'READY_FOR_PICKUP' }
 const nivelDe = (status) => {
   const s = String(status ?? '').toUpperCase()
   if (s in NIVEL) return NIVEL[s]
   // Estado que no conocemos (seguramente el de «en traslado»): no se lo pisa hacia atrás
   anotar(`  estado desconocido de Tiendanube: ${s} (si es «en traslado», ponerlo en TN_ESTADO_TRASLADO)`)
-  return 3
+  return 2
 }
 
 /** Sube los estados al hub (Ventas web > Cruce con Dragon, columna «Estado en Tiendanube») */
@@ -209,7 +211,7 @@ async function escaneos() {
   }
   const desde = new Date(Date.now() - DIAS * 86400000).toISOString()
   const bultos = await get(`bultos?select=codigo,nro_interno,estado&origen_base_id=eq.${ORIGEN}&nro_interno=like.WEB*&created_at=gte.${desde}`)
-  const nivel = new Map() // pedido -> { nivel: 2 empaquetada / 3 en traslado / 4 recibido, ultimo: {evento, quien, at} }
+  const nivel = new Map() // pedido -> { nivel: 0 solo escaneo 9 de Julio / 2 en traslado / 3 recibido, ultimo: {evento, quien, at} }
   if (bultos.length === 0) return nivel
   const usuarios = new Map((await get('usuarios?select=id,rol,nombre')).map((u) => [u.id, u]))
   const sumar = (n, v, ev) => {
@@ -223,7 +225,7 @@ async function escaneos() {
     const n = Number(String(b.nro_interno).replace(/^WEB/i, ''))
     if (!Number.isFinite(n) || n <= 0) continue
     pedidoDe.set(b.codigo, n)
-    sumar(n, b.estado === 'RECIBIDO' ? 4 : 2, null)
+    sumar(n, b.estado === 'RECIBIDO' ? 3 : 0, null)
   }
   const codigos = [...pedidoDe.keys()]
   for (let i = 0; i < codigos.length; i += 40) {
@@ -232,8 +234,9 @@ async function escaneos() {
     for (const x of hist) {
       const n = pedidoDe.get(x.codigo)
       const u = usuarios.get(x.usuario_registro_id)
-      const v = x.estado === 'RECIBIDO' ? 4 : u?.rol === 'TRANSPORTISTA' || u?.rol === 'CENTRAL' ? 3 : 2
-      const evento = v === 4 ? 'Recibido en el local' : v === 3 ? 'Escaneo transporte' : 'Escaneo 9 de Julio'
+      // El escaneo en 9 de Julio (usuario de local) no mueve el estado (nivel 0), solo queda como último evento
+      const v = x.estado === 'RECIBIDO' ? 3 : u?.rol === 'TRANSPORTISTA' || u?.rol === 'CENTRAL' ? 2 : 0
+      const evento = v === 3 ? 'Recibido en el local' : v === 2 ? 'Escaneo transporte' : 'Escaneo 9 de Julio'
       sumar(n, v, { evento, quien: u?.nombre ?? null, at: x.registrado_en ? new Date(x.registrado_en).toISOString() : null })
     }
   }
@@ -241,6 +244,22 @@ async function escaneos() {
 }
 
 /* ---------------- Circuito ---------------- */
+/** PATCH del estado. Si Tiendanube no deja saltar directo (p. ej. de «por empaquetar» a «en traslado»),
+ *  pasa por los estados intermedios (IN_PREPARATION, PACKED) y vuelve a intentar. */
+async function pasarA(orderId, fo, estado) {
+  const ruta = `/orders/${orderId}/fulfillment-orders/${fo.id}`
+  try {
+    await tn('PATCH', ruta, { cuerpo: { status: estado } })
+  } catch (e) {
+    const orden = ['UNPACKED', 'IN_PREPARATION', 'PACKED']
+    const desde = orden.indexOf(String(fo.status ?? '').toUpperCase())
+    const intermedios = desde < 0 || estado === 'IN_PREPARATION' ? [] : orden.slice(desde + 1)
+    if (intermedios.length === 0) throw e
+    anotar(`  #${orderId}: no deja pasar directo a ${estado} (${e.message.slice(0, 120)}); paso por ${intermedios.join(' → ')}`)
+    for (const s of intermedios) await tn('PATCH', ruta, { cuerpo: { status: s } })
+    await tn('PATCH', ruta, { cuerpo: { status: estado } })
+  }
+}
 function leerCache() {
   try { return JSON.parse(fs.readFileSync(CACHE, 'utf8')) } catch { return {} }
 }
@@ -260,7 +279,7 @@ async function main() {
     const tr = nivelTransporte.get(p.numero)
     const facturaAt = conFactura.get(p.numero) ?? null
     let meta = Math.max(facturaAt ? 1 : 0, tr?.nivel ?? 0)
-    if (meta === 3 && !TRASLADO) meta = 2 // falta saber cómo se llama «en traslado» en la API
+    if (meta === 2 && !TRASLADO) meta = 1 // falta saber cómo se llama «en traslado» en la API
     // Último paso que vio el circuito (escaneo de Transporte o la factura)
     const ultimo = tr?.ultimo ?? (facturaAt ? { evento: 'Factura Dragon', quien: null, at: new Date(facturaAt).toISOString() } : null)
     const fila = (nivel, aMano) => filasHub.push({
@@ -276,13 +295,13 @@ async function main() {
       const fos = await tn('GET', `/orders/${p.id}/fulfillment-orders`)
       let visto = meta
       for (const fo of Array.isArray(fos) ? fos : []) {
-        visto = Math.max(visto, Math.min(nivelDe(fo.status), 5))
+        visto = Math.max(visto, Math.min(nivelDe(fo.status), 4))
         if (nivelDe(fo.status) >= meta) continue
         const estado = ESTADO_DE[meta]
         if (SIMULAR) {
           anotar(`  #${p.numero} → ${p.base}: ${fo.status} → ${estado}`)
         } else {
-          await tn('PATCH', `/orders/${p.id}/fulfillment-orders/${fo.id}`, { cuerpo: { status: estado } })
+          await pasarA(p.id, fo, estado)
           anotar(`  #${p.numero} → ${p.base}: ${fo.status} → ${estado}`)
         }
         cambios++

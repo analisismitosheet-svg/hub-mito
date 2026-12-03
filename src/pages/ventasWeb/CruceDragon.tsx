@@ -83,19 +83,19 @@ const ESTADO_ENVIO: Record<string, string> = {
 const estadoEnvio = (p: { estado_envio: string | null; envio_tipo: string | null }) =>
   p.envio_tipo === 'pickup' && p.estado_envio === 'unshipped' ? 'Listo para retirar' : ESTADO_ENVIO[p.estado_envio ?? ''] ?? p.estado_envio ?? '—'
 
-// Circuito: factura Dragon -> En preparación · escaneo 9 de Julio -> Empaquetada ·
-// escaneo transportista -> En traslado · recibe el local -> Listo para retirar
-const PASOS_TN = ['Sin factura', 'En preparación', 'Empaquetada', 'En traslado', 'Listo para retirar', 'Entregado']
-const COLOR_TN = ['bg-slate-400', 'bg-amber-500', 'bg-sky-500', 'bg-violet-500', 'bg-emerald-500', 'bg-emerald-600']
-const TEXTO_TN = ['text-sub', 'text-amber-500', 'text-sky-500', 'text-violet-400', 'text-emerald-500', 'text-emerald-600']
+// Circuito: factura Dragon -> En preparación · escaneo transportista -> En traslado ·
+// recibe el local -> Listo para retirar (el escaneo en 9 de Julio no mueve el estado)
+const PASOS_TN = ['Sin factura', 'En preparación', 'En traslado', 'Listo para retirar', 'Entregado']
+const COLOR_TN = ['bg-slate-400', 'bg-amber-500', 'bg-violet-500', 'bg-emerald-500', 'bg-emerald-600']
+const TEXTO_TN = ['text-sub', 'text-amber-500', 'text-violet-400', 'text-emerald-500', 'text-emerald-600']
 function EstadoTn({ tn }: { tn: PedidoCruce['tn'] }) {
   if (!tn) return <span className="text-sub">—</span>
-  const n = Math.max(0, Math.min(5, tn.nivel))
+  const n = Math.max(0, Math.min(4, tn.nivel))
   const hora = tn.at ? new Date(tn.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null
   return (
     <div className="min-w-[9rem]" title={tn.evento ? `${tn.evento}${tn.quien ? ` · ${tn.quien}` : ''}${hora ? ` · ${hora}` : ''}` : undefined}>
       <div className="flex gap-0.5" aria-hidden>
-        {[1, 2, 3, 4].map((i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i <= n ? COLOR_TN[n] : 'bg-line'}`} />)}
+        {[1, 2, 3].map((i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i <= n ? COLOR_TN[n] : 'bg-line'}`} />)}
       </div>
       <span className={`mt-0.5 block text-[11px] font-semibold ${TEXTO_TN[n]}`}>{PASOS_TN[n]}</span>
       {tn.evento && <span className="block max-w-[11rem] truncate text-[10px] text-sub">{hora ? `${hora} · ` : ''}{tn.quien ?? tn.evento}</span>}
@@ -295,7 +295,7 @@ export default function CruceDragon() {
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.map((f) => ({
       Pedido: f.numero, Pagado: f.pagado_at ? new Date(f.pagado_at).toLocaleString('es-AR') : '', Cliente: f.cliente ?? '',
-      'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío', 'Estado en Tiendanube': f.tn ? PASOS_TN[Math.max(0, Math.min(5, f.tn.nivel))] : '',
+      'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío', 'Estado en Tiendanube': f.tn ? PASOS_TN[Math.max(0, Math.min(4, f.tn.nivel))] : '',
       'Local / transporte': f.entrega.lugar, 'Estado del envío': estadoEnvio(f), 'Total Tiendanube': Number(f.total ?? 0), Estado: ESTADO[f.est], Motivo: f.motivo,
       Remito: f.remito == null ? '' : rem(f.remito), Comprobantes: f.comprobantes.map((c) => `${comp(c)}${c.anulado ? ' (anulado)' : ''}`).join(', '),
       'Neto Dragon': f.validos.length ? f.neto : '', Diferencia: f.validos.length ? Math.round(f.diferencia * 100) / 100 : '',
