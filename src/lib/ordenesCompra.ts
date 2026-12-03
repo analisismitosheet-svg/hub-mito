@@ -102,7 +102,7 @@ export const PASOS: PasoDef[] = [
   { k: 'valid', titulo: 'Validación Dto. Compras', quien: 'compras', permiso: 'ordenes_compra.compras', tambien: 'ordenes_compra.tildar' },
   { k: 'acomp', titulo: 'Autorización de compra', quien: 'autorizador_compra', permiso: 'ordenes_compra.autorizar_compra' },
   { k: 'autor', titulo: 'Autorización financiera', quien: 'autorizador', permiso: 'ordenes_compra.autorizar' },
-  { k: 'env', titulo: 'Enviada al proveedor', quien: 'compras', permiso: 'ordenes_compra.compras', tambien: 'ordenes_compra.tildar' },
+  { k: 'env', titulo: 'Enviada al proveedor', quien: 'administracion', permiso: 'ordenes_compra.flexxus', tambien: 'ordenes_compra.tildar' },
   { k: 'acep', titulo: 'Aceptada por el proveedor', quien: 'compras', permiso: 'ordenes_compra.compras', tambien: 'ordenes_compra.tildar' },
   { k: 'f_oc', titulo: 'OC cargada en Flexxus', quien: 'administracion', permiso: 'ordenes_compra.flexxus' },
   { k: 'f_rem', titulo: 'Remito cargado en Flexxus', quien: 'administracion', permiso: 'ordenes_compra.flexxus' },

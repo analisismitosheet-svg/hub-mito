@@ -12,8 +12,8 @@ Reemplaza la planilla «Alta Órdenes de Compras Mito» (Google Sheets). Alta: 0
 |---|---|---|
 | `ordenes_compra.view` | ver la pantalla, cargar, ver las propias y las de su área | compras, deposito, arquitecto, administracion (Diseño: no hay rol, se da por persona) |
 | `ordenes_compra.ver_todas` | ver todas | compras, administracion |
-| `ordenes_compra.compras` | validar, enviada/aceptada, cancelar, editar, crear en Dragon | compras |
-| `ordenes_compra.flexxus` | OC / remito / factura en Flexxus | administracion |
+| `ordenes_compra.compras` | validar, aceptada, cancelar, editar, crear en Dragon | compras |
+| `ordenes_compra.flexxus` | **Enviada al proveedor** (desde 03/12/2026 es solo de Administración) y OC / remito / factura en Flexxus | administracion |
 | `ordenes_compra.autorizar` | autorizar desde el hub | (por persona) |
 Admin todo; borrar y Autorizadores solo admin. Borrar (`oc_borrar`, con confirmación; se va con su historial): tachito rojo al final de cada fila de la lista o «🗑 Borrar» en el detalle. Área del usuario = sus permisos `area_*.view` (`private.oc_mis_areas`). Las importadas no tienen área: solo las ven quienes tienen `ver_todas`.
 

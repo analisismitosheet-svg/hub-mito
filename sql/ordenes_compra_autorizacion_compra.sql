@@ -250,7 +250,8 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   o public.ordenes_compra;
   permiso text := case p_paso
-    when 'valid' then 'ordenes_compra.compras' when 'env' then 'ordenes_compra.compras' when 'acep' then 'ordenes_compra.compras'
+    when 'valid' then 'ordenes_compra.compras' when 'acep' then 'ordenes_compra.compras'
+    when 'env' then 'ordenes_compra.flexxus'  -- «Enviada al proveedor» es de Administración (03/12/2026)
     when 'acomp' then 'ordenes_compra.autorizar_compra'
     when 'autor' then 'ordenes_compra.autorizar'
     when 'f_oc' then 'ordenes_compra.flexxus' when 'f_rem' then 'ordenes_compra.flexxus' when 'f_fac' then 'ordenes_compra.flexxus' end;
@@ -406,3 +407,7 @@ end $function$;
 -- Los envíos de la autorización de compra van con motivo «compra»
 alter table public.ordenes_compra_whatsapp drop constraint if exists ordenes_compra_whatsapp_motivo_check;
 alter table public.ordenes_compra_whatsapp add constraint ordenes_compra_whatsapp_motivo_check check (motivo in ('pedido', 'ampliado', 'compra'));
+
+-- «Enviada al proveedor» pasa a Administración (permiso ordenes_compra.flexxus)
+update public.permisos set label = 'Órdenes de compras: enviada al proveedor y OC, remito y factura en Flexxus' where clave = 'ordenes_compra.flexxus';
+update public.permisos set label = 'Órdenes de compras: validar, aceptada, cancelar y crear en Dragon' where clave = 'ordenes_compra.compras';
