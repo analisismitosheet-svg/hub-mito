@@ -238,6 +238,7 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
       { clave: 'ordenes_compra.ver_todas', label: 'Ver todas las OC (no solo las propias y las de su área)' },
       { clave: 'ordenes_compra.flexxus', label: 'Tildar OC / remito / factura en Flexxus' },
       { clave: 'ordenes_compra.autorizar', label: 'Autorizar desde el hub' },
+      { clave: 'ordenes_compra.autorizar_compra', label: 'Autorización de compra desde el hub (OC del área Compras)' },
       { clave: 'ordenes_compra.tildar', label: 'Tildar validación, enviada y aceptada (sin editar, cancelar ni Dragon)' },
       { clave: 'ordenes_compra.admin', label: 'Administrador del módulo: borrar, autorizadores y claves' },
     ],

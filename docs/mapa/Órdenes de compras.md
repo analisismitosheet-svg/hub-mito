@@ -34,8 +34,17 @@ Antes había tres al pie («Guardar y crear OC en Dragon», «Guardar y pedir au
 - Claves: tabla `ordenes_compra_claves` (por contacto, encriptada con bcrypt, sin acceso directo). Las carga el admin en Autorizadores (4 a 6 números). A los 5 intentos errados seguidos se bloquea; el admin toca «Desbloquear» y sigue valiendo la misma (cambiarla es otro botón). Sin clave cargada esa persona no puede abrir el link.
 - Autorizadores → recuadro «Bot de Telegram» (06/11/2026, reemplaza al de la plantilla de WhatsApp): estado del bot con `POST /api/informe {telegram:'estado'}` y botón «Conectar el bot» (`{telegram:'conectar'}`, webhook con `callback_query`) si no está conectado. La plantilla `oc_autorizar_link` de Meta ya no se usa (`{ocPlantilla}` sigue en el API).
 
-## Responsable por defecto
-- En una OC nueva, «Responsable» arranca con el nombre (en mayúsculas) del usuario que la crea. Si la crea la cuenta del admin (se llama «admin», no es una persona) queda vacío para escribirlo (06/11/2026). Si el perfil carga después de abrir el formulario, se completa igual mientras siga vacío. Ojo: en Gastos el responsable decide a quién se le pide la autorización (`oc_reparto`).
+## Responsable por legajo (03/12/2026)
+- «Responsable (legajo)» es un buscador sobre `empleados` (no dados de baja) por número de legajo o nombre: RPC `oc_empleados(p_q)` (la tabla es de RR. HH., la RPC solo devuelve legajo + nombre). Guarda el nombre en `responsable` y el número en `responsable_legajo`; si se escribe sin elegir de la lista no deja guardar. El detalle muestra «Leg. N · NOMBRE».
+- OC nueva: si el usuario tiene `usuarios.legajo`, arranca con el suyo (`oc_mi_legajo()`); si no, con su nombre (sin legajo); la cuenta admin arranca vacía.
+
+## Autorización de compra (OC del área Compras, 03/12/2026)
+- `sql/ordenes_compra_autorizacion_compra.sql`. Paso `acomp` «Autorización de compra» entre la validación y la financiera, solo si `area = 'Compras'` y no importada (`private.oc_requiere_compra` / `requiereCompra` en la lib; las de Compras ya autorizadas sin el paso no lo piden). Lista y detalle usan `pasosDe(o)`.
+- «Pedir autorización» en una OC de Compras sin `acomp` le manda a los de `ordenes_compra_config.autorizadores_compra` (arranca con el contacto «Facundo» = Facundo Roca, leg. 14) envíos con `motivo = 'compra'` (`compra_pedida_at`, `compra_pedida_a`). Telegram dice «AUTORIZACIÓN DE COMPRA»; el link `/oc/<token>` también (`etapa` en `oc_link_datos`).
+- La respuesta (`private.oc_responder`, usado por `oc_telegram_responder` y `oc_link_responder`) tilda `acomp` o cancela con `no_autorizada`. Dada la de compra, **la financiera se pide sola**: desde Telegram al instante (`oc_financiera_pendiente(numero)`), desde el link o el tilde del hub en ≤ 5 min (cron de diarios → `ampliarAvisosOc` → `oc_financiera_pendiente(null)`).
+- Tilde desde el hub: permiso `ordenes_compra.autorizar_compra`. `oc_paso` no deja tildar la financiera sin la de compra. Cambiar quién autoriza la compra: `oc_autorizadores_compra_guardar(ids)` (solo admin; todavía sin pantalla en Autorizadores).
+
+Mockup «Ver lo que va a Dragon» (vista tipo PDF de Dragon en el detalle): `mockups/oc-vista-dragon.html`.
 
 ## Datos del proveedor (autocompletar)
 - En el alta, el buscador de **Razón social** trae las razones sociales de OC anteriores y además el maestro de Dragon (marcado «Dragon CÓDIGO»). Al elegir uno se completan CUIT, Contacto, Teléfono y Mail de ventas **solo si están vacíos** (lo cargado a mano no se pisa y todo sigue editable). Elegir el proveedor en la sección Dragon también completa lo vacío.

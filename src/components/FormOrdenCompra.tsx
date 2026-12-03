@@ -4,6 +4,7 @@ import { useAuth } from '@/context/AuthContext'
 import {
   AREAS, AREA_POR_PERMISO, BASES_DRAGON, CONDICIONES_DRAGON, IVA, LISTAS_DRAGON, MOTIVOS_DRAGON, PLAZOS, PLAZO_A_CONDICION, TIPOS,
   buscarArticulos, buscarProveedoresDragon, buscarProveedoresOc, datosArticulosDragon, datosProveedorDragon, datosProveedorHistorial, datosProveedorPorCodigo, guardarOrden, leerTxtArticulos, mandarADragon, pedirAutorizacion, pesos,
+  buscarEmpleadosOc, miLegajoOc, type EmpleadoOc,
   cargarSubtipos, netoItem, separarVariante, subirArchivo, totalItems, variantesArticulo, type SubtipoOc,
   type ArticuloBusqueda, type DatosProveedor, type ItemDragon, type OrdenCompra, type ProveedorDragon, type Variantes,
 } from '@/lib/ordenesCompra'
@@ -132,6 +133,7 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
     metodo: oc?.metodo ?? 'Sin anticipo',
     area: oc ? oc.area ?? '' : areaInicial,
     responsable: oc ? oc.responsable ?? '' : responsableInicial,
+    responsable_legajo: oc?.responsable_legajo ?? '',
     proveedor: oc?.proveedor ?? '',
     proveedor_cuit: oc?.proveedor_cuit ?? '',
     contacto: oc?.contacto ?? '',
@@ -168,6 +170,23 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
 
   // Si el perfil terminó de cargar después de abrir el formulario, el responsable se completa igual (si sigue vacío)
   useEffect(() => { if (!oc && responsableInicial) setF((x) => (x.responsable.trim() ? x : { ...x, responsable: responsableInicial })) }, [oc, responsableInicial])
+  /* Responsable por legajo (tabla empleados): se elige por número o nombre. Lo que se ve es «legajo — nombre». */
+  const textoResp = (legajo: string, nombre: string) => (legajo ? `${legajo} — ${nombre}` : nombre)
+  const [respTxt, setRespTxt] = useState(() => textoResp(oc?.responsable_legajo ?? '', oc?.responsable ?? responsableInicial))
+  // OC nueva: si el usuario tiene legajo cargado, arranca con el suyo
+  useEffect(() => {
+    if (oc || isAdmin) return
+    void miLegajoOc().then((e) => {
+      if (!e) return
+      setF((x) => (x.responsable_legajo ? x : { ...x, responsable: e.nombre, responsable_legajo: e.legajo }))
+      setRespTxt((t) => (t.trim() && t.trim().toUpperCase() !== responsableInicial ? t : textoResp(e.legajo, e.nombre)))
+    }).catch(() => {})
+  }, [oc, isAdmin, responsableInicial])
+  useEffect(() => { if (!oc && responsableInicial && !f.responsable_legajo) setRespTxt((t) => t || responsableInicial) }, [oc, responsableInicial, f.responsable_legajo])
+  const buscarResp = useMemo(() => async (t: string) => (await buscarEmpleadosOc(t)).map((e) => ({
+    clave: e.legajo, valor: e,
+    render: <><b className="tabular-nums text-ink">{e.legajo}</b> <span className="text-sub">— {e.nombre}</span></>,
+  })), [])
   useEffect(() => { if (!oc && areaInicial) setF((x) => (x.area ? x : { ...x, area: areaInicial })) }, [oc, areaInicial])
   /** Subtipos del árbol de autorizadores (Autorizadores → «Quién autoriza cada tipo»). */
   const [subtipos, setSubtipos] = useState<SubtipoOc[]>([])
@@ -312,6 +331,7 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
     if (subsDelTipo.length > 0 && f.subtipo_id == null) { setError(`Elegí el subtipo de ${f.tipo}: define a quién le llega la autorización.`); return }
     if (!f.fecha_compra || !f.fecha_entrega) { setError('Completá la fecha de compra y la fecha de entrega: sin las fechas no se puede guardar la OC.'); return }
     if (f.fecha_entrega < f.fecha_compra) { setError('La fecha de entrega no puede ser anterior a la fecha de compra.'); return }
+    if (respTxt.trim() && !f.responsable) { setError('Elegí el responsable de la lista (por número de legajo o nombre).'); return }
     setGuardando(despues ?? 'guardar')
     setError(null)
     try {
@@ -340,6 +360,12 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
         }
       }
       return { accion: 'guardar', texto: 'Guardar OC', ayuda: oc.dragon_estado === 'ok' ? 'Ya está creada en Dragon. Los cambios quedan en el historial.' : 'Ya está autorizada. Los cambios quedan en el historial.' }
+    }
+    if (oc?.compra_pedida_at && !oc.pasos?.acomp && !oc.pedida_at) {
+      return { accion: 'guardar', texto: 'Guardar OC', ayuda: `Autorización de compra pedida${oc.compra_pedida_a?.length ? ` a ${oc.compra_pedida_a.join(', ')}` : ''}; después se pide sola la financiera.${enDragon}` }
+    }
+    if (f.area === 'Compras' && !oc?.pasos?.acomp && !oc?.importada) {
+      return { accion: 'pedir', texto: 'Guardar y pedir autorización', ayuda: `OC de Compras: primero le llega la autorización de compra al autorizador de compra por Telegram y, cuando la da, la financiera.${enDragon} «Solo guardar» la deja sin avisar.` }
     }
     if (oc?.pedida_at) {
       return { accion: 'guardar', texto: 'Guardar OC', ayuda: `Autorización pedida${oc.pedida_a?.length ? ` a ${oc.pedida_a.join(', ')}` : ''}.${enDragon}` }
@@ -530,7 +556,12 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
           <div className="sm:col-span-2"><span className={lbl}>Observación (qué se compra)</span>
             <textarea value={f.observacion} onChange={(e) => set('observacion', e.target.value)} className="min-h-[60px] w-full rounded-xl border border-line bg-surface2 p-2.5 text-sm text-ink outline-none"
               placeholder="Ej.: PROCESO DE CONFECCIÓN PO5008 CF265730 // Vidrieras octubre" /></div>
-          <div><span className={lbl}>Responsable</span><input value={f.responsable} onChange={(e) => set('responsable', e.target.value)} className={campoCls} /></div>
+          <div><span className={lbl}>Responsable (legajo)</span>
+            <Buscador<EmpleadoOc> valor={respTxt} buscar={buscarResp} placeholder="N° de legajo o nombre…"
+              onTexto={(t) => { setRespTxt(t); setF((x) => ({ ...x, responsable: '', responsable_legajo: '' })) }}
+              onElegir={(e) => { setRespTxt(textoResp(e.legajo, e.nombre)); setF((x) => ({ ...x, responsable: e.nombre, responsable_legajo: e.legajo })) }} />
+            {!f.responsable_legajo && respTxt.trim() && !f.responsable && <p className="mt-1 text-xs text-amber-300">Elegilo de la lista</p>}
+            {!f.responsable_legajo && f.responsable && <p className="mt-1 text-xs text-sub">Sin legajo: buscalo para asignarlo</p>}</div>
           <div><span className={lbl}>Área</span>
             <select value={f.area} onChange={(e) => set('area', e.target.value)} className={campoCls}>
               <option value="">—</option>{AREAS.map((a) => <option key={a}>{a}</option>)}

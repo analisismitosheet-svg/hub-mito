@@ -24,6 +24,8 @@ interface OcPublica {
   fecha_entrega: string | null
   archivo_url: string | null
   items: ItemOc[]
+  /** «compra» = autorización de compra (OC de Compras, antes de la financiera) */
+  etapa?: 'compra' | 'financiera'
   autorizada_por: string | null
   autorizada_at: string | null
   cancelada_por: string | null
@@ -105,7 +107,7 @@ export default function AutorizarOc() {
       <header className="bg-neutral-950 px-4 pb-4 pt-5 text-white">
         <div className="mx-auto max-w-xl">
           <p className="font-display text-xl font-black tracking-tight text-red-500">MITO</p>
-          <h1 className="mt-1 text-lg font-bold">Orden de compra para autorizar</h1>
+          <h1 className="mt-1 text-lg font-bold">{oc?.etapa === 'compra' ? 'Autorización de compra' : 'Orden de compra para autorizar'}</h1>
           {oc && <p className="text-xs text-white/70">OC N° {oc.numero} · {oc.tipo}</p>}
         </div>
       </header>
@@ -141,7 +143,7 @@ export default function AutorizarOc() {
           <>
             {oc.autorizada_at && (
               <p className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">
-                <Check size={18} aria-hidden className="shrink-0" /> Autorizada por {oc.autorizada_por} · {fechaHora(oc.autorizada_at)}
+                <Check size={18} aria-hidden className="shrink-0" /> {oc.etapa === 'compra' ? 'Autorización de compra dada por' : 'Autorizada por'} {oc.autorizada_por} · {fechaHora(oc.autorizada_at)}
               </p>
             )}
             {oc.cancelada_at && (

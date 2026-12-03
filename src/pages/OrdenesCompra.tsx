@@ -8,7 +8,7 @@ import BackButton from '@/components/BackButton'
 import { useAuth } from '@/context/AuthContext'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import {
-  PASOS, QUIEN_TXT, cancelarOrden, borrarOrden, cargarEventos, cargarOrden, cargarOrdenes, etapaDe, fechaCorta, fechaHora,
+  QUIEN_TXT, pasosDe, requiereCompra, type Sugerido, cancelarOrden, borrarOrden, cargarEventos, cargarOrden, cargarOrdenes, etapaDe, fechaCorta, fechaHora,
   guardarObsPropias, mandarADragon, nombreCorto, nombresSubtipos, pedirAutorizacion, pesos, sugeridoDe, tildarPaso, urlArchivo, vencida,
   type EventoOc, type OrdenCompra, type PasoClave,
 } from '@/lib/ordenesCompra'
@@ -26,6 +26,7 @@ const PAGINA = 100
 
 const KPIS: Array<{ k: string; titulo: string; pie: string; color: string; Icono: typeof Bell }> = [
   { k: 'valid', titulo: 'Validación compras', pie: 'pendientes', color: '#f59e0b', Icono: ClipboardCheck },
+  { k: 'acomp', titulo: 'Autorización de compra', pie: 'pendientes (Compras)', color: '#84cc16', Icono: ShieldCheck },
   { k: 'autor', titulo: 'Autorización financiera', pie: 'pendientes', color: '#a78bfa', Icono: ShieldCheck },
   { k: 'env', titulo: 'Envío al proveedor', pie: 'pendientes', color: '#38bdf8', Icono: Send },
   { k: 'acep', titulo: 'Aceptación proveedor', pie: 'pendientes', color: '#2dd4bf', Icono: Lock },
@@ -181,7 +182,7 @@ export default function OrdenesCompra() {
       {error && <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
 
       {/* KPIs: los 6 contadores de la hoja «Desempeño Compras» */}
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
         {KPIS.map((k, i) => {
           const n = (lista ?? []).filter((o) => enKpi(o, k.k)).length
           const on = kpi === k.k
@@ -257,7 +258,7 @@ export default function OrdenesCompra() {
                         <span>{nombreCorto(o.responsable)}</span>
                       </div>
                       <div className="mt-2 flex gap-0.5">
-                        {PASOS.map((p) => (
+                        {pasosDe(o).map((p) => (
                           <i key={p.k} title={p.titulo} className={`h-1.5 flex-1 rounded ${o.pasos?.[p.k] ? 'bg-emerald-500' : et.clave === p.k ? 'bg-amber-400' : 'bg-white/10'}`} />
                         ))}
                       </div>
@@ -303,7 +304,7 @@ export default function OrdenesCompra() {
                       <td className="px-3 py-2">{o.forma_pago}<div className="text-xs text-sub">{o.plazo}</div></td>
                       <td className="px-3 py-2">
                         <div className="flex gap-0.5">
-                          {PASOS.map((p) => (
+                          {pasosDe(o).map((p) => (
                             <i key={p.k} title={p.titulo} className={`h-1.5 w-3.5 rounded ${o.pasos?.[p.k] ? 'bg-emerald-500' : et.clave === p.k ? 'bg-amber-400' : o.cancelada_at && et.clave === 'canc' ? 'bg-white/10' : 'bg-white/10'}`} />
                           ))}
                         </div>
@@ -375,6 +376,11 @@ function BotonPedir({ o, chico, userId, esCompras, onListo }: {
   const [enviando, setEnviando] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   if (o.cancelada_at || o.pasos?.autor) return null
+  if (requiereCompra(o) && !o.pasos?.acomp && o.compra_pedida_at) {
+    return chico
+      ? <span title={`Autorización de compra pedida a ${o.compra_pedida_a?.join(', ') ?? ''} · ${fechaHora(o.compra_pedida_at)}`} className="rounded-full border border-orange-400/40 px-2 py-0.5 text-[11px] text-orange-300">💬 Pedida (compra)</span>
+      : null
+  }
   if (o.pedida_at) {
     return chico
       ? <span title={`Pedida a ${o.pedida_a?.join(', ') ?? ''} · ${fechaHora(o.pedida_at)}`} className="rounded-full border border-emerald-400/40 px-2 py-0.5 text-[11px] text-emerald-300">💬 Pedida</span>
@@ -413,7 +419,7 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
   const { isAdmin: esAdminHub, can, user } = useAuth()
   const isAdmin = esAdminHub || can('ordenes_compra.admin')
   const [eventos, setEventos] = useState<EventoOc[]>([])
-  const [sug, setSug] = useState<{ nombres: string[]; resto: string[]; motivo: string | null; horas: number } | null>(null)
+  const [sug, setSug] = useState<Sugerido | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [nota, setNota] = useState(oc.obs_propias ?? '')
@@ -485,7 +491,7 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
           {campo('Proveedor', <>{oc.proveedor}{oc.proveedor_cuit && <span className="block text-xs text-sub">{oc.proveedor_cuit}</span>}</>)}
           {campo('Observación', oc.observacion)}
           {campo('Creada por', <>{oc.creada_por_nombre} <span className="text-xs text-sub">· {oc.importada ? fechaCorta(oc.fecha_compra) : fechaHora(oc.creada_at)}</span></>)}
-          {campo('Responsable', <>{oc.responsable}{oc.area && <span className="text-xs text-sub"> ({oc.area})</span>}</>)}
+          {campo('Responsable', <>{oc.responsable_legajo && <span className="text-xs text-sub">Leg. {oc.responsable_legajo} · </span>}{oc.responsable}{oc.area && <span className="text-xs text-sub"> ({oc.area})</span>}</>)}
           {campo('Compra / entrega', `${fechaCorta(oc.fecha_compra)} → ${fechaCorta(oc.fecha_entrega)}`)}
           {campo('Pago', [oc.forma_pago, oc.plazo].filter(Boolean).join(' · '))}
           {campo('Monto bruto', <span className="text-base">{pesos(oc.monto_bruto)}</span>)}
@@ -498,7 +504,7 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
         <div>
           <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-sub">Recorrido · <span className={TONO[et.tono]}>{et.texto}</span></p>
           <ol className="divide-y divide-dashed divide-line">
-            {PASOS.map((p, i) => {
+            {pasosDe(oc).map((p, i) => {
               const h = oc.pasos?.[p.k]
               const puede = can(p.permiso) || (!!p.tambien && can(p.tambien))
               const toca = !h && et.clave === p.k
@@ -509,10 +515,12 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
                     <p className="text-[13px] font-semibold text-ink">{p.titulo}</p>
                     <p className="text-[11.5px] text-sub">
                       {h ? <>✓ Tildó <b className="text-ink">{h.por}</b> · {h.via === 'planilla' ? 'planilla' : fechaHora(h.at)}{h.via === 'whatsapp' && ' · por el link'}{h.via === 'telegram' && ' · por Telegram'}</>
+                        : p.k === 'acomp' && !oc.cancelada_at ? <AvisoCompra oc={oc} sug={sug} />
+                        : p.k === 'autor' && !oc.cancelada_at && requiereCompra(oc) && !oc.pasos?.acomp ? 'Se pide sola cuando esté la autorización de compra.'
                         : p.k === 'autor' && !oc.cancelada_at ? <AvisoAutorizacion oc={oc} sug={sug} />
                           : toca ? `Le toca a: ${QUIEN_TXT[p.quien]}` : ''}
                     </p>
-                    {p.k === 'autor' && !h && <div className="mt-1.5"><BotonPedir o={oc} userId={user?.id} esCompras={esCompras} onListo={onCambio} /></div>}
+                    {((p.k === 'acomp' && !h) || (p.k === 'autor' && !h && (!requiereCompra(oc) || !!oc.pasos?.acomp))) && <div className="mt-1.5"><BotonPedir o={oc} userId={user?.id} esCompras={esCompras} onListo={onCambio} /></div>}
                   </div>
                   <div>
                     {!oc.cancelada_at && puede && (h
@@ -520,7 +528,7 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
                         className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs text-sub hover:bg-surface2"><Undo2 size={12} /> Deshacer</button>
                       : <button disabled={!!ocupado} onClick={() => void hacer(p.k, () => tildarPaso(oc.numero, p.k as PasoClave, true))}
                         className="inline-flex items-center gap-1 rounded-lg bg-lime-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-lime-700">
-                        {ocupado === p.k ? <Loader2 size={12} className="animate-spin" /> : <CheckSquare size={12} />} {p.k === 'autor' ? 'Autorizar' : 'Tildar'}</button>)}
+                        {ocupado === p.k ? <Loader2 size={12} className="animate-spin" /> : <CheckSquare size={12} />} {p.k === 'autor' || p.k === 'acomp' ? 'Autorizar' : 'Tildar'}</button>)}
                     {!h && !puede && <span className="rounded-full border border-line px-2 py-0.5 text-[10.5px] text-sub">{QUIEN_TXT[p.quien]}</span>}
                   </div>
                 </li>
@@ -595,7 +603,14 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
   )
 }
 
-function AvisoAutorizacion({ oc, sug }: { oc: OrdenCompra; sug: { nombres: string[]; resto: string[]; motivo: string | null; horas: number } | null }) {
+function AvisoCompra({ oc, sug }: { oc: OrdenCompra; sug: Sugerido | null }) {
+  if (oc.compra_pedida_at) {
+    return <>🔔 Pedida por <b className="text-ink">{nombreCorto(oc.pedida_por)}</b> · {fechaHora(oc.compra_pedida_at)}. Le llegó por Telegram a <b className="text-ink">{oc.compra_pedida_a?.join(', ')}</b>. Cuando la dé, se pide sola la financiera.</>
+  }
+  return <>Va antes de la financiera (OC de Compras). Le va a llegar a <b className="text-ink">{sug?.compra?.join(', ') || '(no hay autorizador de compra)'}</b></>
+}
+
+function AvisoAutorizacion({ oc, sug }: { oc: OrdenCompra; sug: Sugerido | null }) {
   if (oc.pedida_at) {
     return (
       <>

@@ -5,7 +5,7 @@
  */
 import { supabase } from '@/lib/supabase'
 
-export type PasoClave = 'valid' | 'autor' | 'env' | 'acep' | 'f_oc' | 'f_rem' | 'f_fac'
+export type PasoClave = 'valid' | 'acomp' | 'autor' | 'env' | 'acep' | 'f_oc' | 'f_rem' | 'f_fac'
 export interface PasoHecho {
   por: string
   uid?: string | null
@@ -33,6 +33,8 @@ export interface OrdenCompra {
   metodo: 'Sin anticipo' | 'Con anticipo' | 'Compra directa'
   area: string | null
   responsable: string | null
+  /** Legajo de `empleados` del responsable (desde 03/12/2026; las viejas no lo tienen) */
+  responsable_legajo: string | null
   proveedor: string
   proveedor_cuit: string | null
   contacto: string | null
@@ -52,6 +54,9 @@ export interface OrdenCompra {
   cancelada_por: string | null
   cancelada_motivo: string | null
   no_autorizada: boolean
+  /** Autorización de compra (OC de área Compras): cuándo y a quién se pidió */
+  compra_pedida_at: string | null
+  compra_pedida_a: string[] | null
   pedida_at: string | null
   pedida_por: string | null
   pedida_a: string[] | null
@@ -88,13 +93,14 @@ export interface EventoOc {
 export interface PasoDef {
   k: PasoClave
   titulo: string
-  quien: 'compras' | 'autorizador' | 'administracion'
+  quien: 'compras' | 'autorizador_compra' | 'autorizador' | 'administracion'
   permiso: string
   /** Permiso extra que también deja tildar el paso (Administración tilda los de Compras, no la autorización). */
   tambien?: string
 }
 export const PASOS: PasoDef[] = [
   { k: 'valid', titulo: 'Validación Dto. Compras', quien: 'compras', permiso: 'ordenes_compra.compras', tambien: 'ordenes_compra.tildar' },
+  { k: 'acomp', titulo: 'Autorización de compra', quien: 'autorizador_compra', permiso: 'ordenes_compra.autorizar_compra' },
   { k: 'autor', titulo: 'Autorización financiera', quien: 'autorizador', permiso: 'ordenes_compra.autorizar' },
   { k: 'env', titulo: 'Enviada al proveedor', quien: 'compras', permiso: 'ordenes_compra.compras', tambien: 'ordenes_compra.tildar' },
   { k: 'acep', titulo: 'Aceptada por el proveedor', quien: 'compras', permiso: 'ordenes_compra.compras', tambien: 'ordenes_compra.tildar' },
@@ -102,7 +108,7 @@ export const PASOS: PasoDef[] = [
   { k: 'f_rem', titulo: 'Remito cargado en Flexxus', quien: 'administracion', permiso: 'ordenes_compra.flexxus' },
   { k: 'f_fac', titulo: 'Factura cargada en Flexxus', quien: 'administracion', permiso: 'ordenes_compra.flexxus' },
 ]
-export const QUIEN_TXT = { compras: 'Compras', autorizador: 'Autorizador', administracion: 'Administración' } as const
+export const QUIEN_TXT = { compras: 'Compras', autorizador_compra: 'Autorizador de compra', autorizador: 'Autorizador', administracion: 'Administración' } as const
 
 export const TIPOS = ['Producto', 'Gastos', 'Servicios', 'Talleres'] as const
 export const AREAS = ['Compras', 'Depósito', 'Diseño', 'Arquitectura', 'Administración', 'Marketing', 'RRHH', 'Sistemas', 'Recepción', 'Producción'] as const
@@ -176,12 +182,21 @@ export interface Etapa {
   texto: string
   tono: 'amber' | 'green' | 'red'
 }
+/** Las OC del área Compras llevan «Autorización de compra» antes de la financiera (desde 03/12/2026).
+    Las que ya estaban autorizadas sin ese paso no lo piden. Igual que private.oc_requiere_compra. */
+export const requiereCompra = (o: OrdenCompra) =>
+  o.area === 'Compras' && !o.importada && (!o.pasos?.autor || !!o.pasos?.acomp)
+/** Pasos de esta OC (sin «Autorización de compra» si no la lleva). */
+export const pasosDe = (o: OrdenCompra) => PASOS.filter((p) => p.k !== 'acomp' || requiereCompra(o))
+
 export function etapaDe(o: OrdenCompra): Etapa {
   if (o.cancelada_at) return { clave: 'canc', texto: o.no_autorizada ? 'No autorizada' : 'Cancelada', tono: 'red' }
-  const falta = PASOS.find((p) => !o.pasos?.[p.k])
+  const falta = pasosDe(o).find((p) => !o.pasos?.[p.k])
   if (!falta) return { clave: 'ok', texto: 'Completa', tono: 'green' }
   const txt: Record<PasoClave, string> = {
-    valid: 'Falta validar compras', autor: o.pedida_at ? 'Esperando autorización' : 'Falta autorizar', env: 'Falta enviar',
+    valid: 'Falta validar compras',
+    acomp: o.compra_pedida_at ? 'Esperando autorización de compra' : 'Falta autorización de compra',
+    autor: o.pedida_at ? 'Esperando autorización' : 'Falta autorizar', env: 'Falta enviar',
     acep: 'Falta aceptación', f_oc: 'Falta OC en Flexxus', f_rem: 'Falta remito', f_fac: 'Falta factura',
   }
   return { clave: falta.k, texto: txt[falta.k], tono: 'amber' }
@@ -231,18 +246,28 @@ export const cancelarOrden = (numero: number, motivo: string, reabrir = false) =
 export const borrarOrden = (numero: number) => rpc('oc_borrar', { p_numero: numero })
 export const guardarObsPropias = (numero: number, texto: string) => rpc('oc_obs_propias', { p_numero: numero, p_texto: texto })
 export const mandarADragon = (numero: number) => rpc('oc_mandar_dragon', { p_numero: numero })
-export const sugeridoDe = (numero: number) =>
-  rpc<{ nombres: string[]; resto: string[]; motivo: string | null; horas: number }>('oc_sugerido', { p_numero: numero })
+export interface Sugerido { nombres: string[]; resto: string[]; motivo: string | null; horas: number; /** autorizadores de compra */ compra?: string[] }
+export const sugeridoDe = (numero: number) => rpc<Sugerido>('oc_sugerido', { p_numero: numero })
+
+/* ---------------- Responsable por legajo ---------------- */
+export interface EmpleadoOc { legajo: string; nombre: string }
+/** Empleados no dados de baja por número de legajo o nombre (RPC: `empleados` es de RR. HH.). */
+export const buscarEmpleadosOc = (q: string) => rpc<EmpleadoOc[]>('oc_empleados', { p_q: q })
+/** El empleado del usuario actual (por usuarios.legajo), para el responsable por defecto. */
+export const miLegajoOc = async () => (await rpc<EmpleadoOc[]>('oc_mi_legajo', {}))?.[0] ?? null
+export const guardarAutorizadoresCompra = (ids: string[]) => rpc('oc_autorizadores_compra_guardar', { p_ids: ids })
 
 export interface ConfigOc {
   autorizadores: string[]
+  /** Quién da la autorización de compra (OC de Compras); ids de la agenda */
+  autorizadores_compra?: string[]
   reparto_auto: boolean
   horas_espera: number
   /** Elegidos a mano por categoría: «tipo:Producto», «tipo:Gastos» (el resto) o «gastos:RESPONSABLE» → ids de contactos. */
   reglas: Record<string, string[]>
 }
 export async function cargarConfig(): Promise<ConfigOc | null> {
-  const { data } = await sb().from('ordenes_compra_config').select('autorizadores,reparto_auto,horas_espera,reglas').eq('id', 1).maybeSingle()
+  const { data } = await sb().from('ordenes_compra_config').select('autorizadores,autorizadores_compra,reparto_auto,horas_espera,reglas').eq('id', 1).maybeSingle()
   return (data as ConfigOc | null) ?? null
 }
 export const guardarConfig = (c: ConfigOc) =>

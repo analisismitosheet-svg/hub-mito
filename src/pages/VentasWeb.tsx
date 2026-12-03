@@ -72,6 +72,21 @@ function rangoDe(p: (typeof PRESETS)[number]['id']): [string, string] {
   return [iso(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), iso(new Date(hoy.getFullYear(), hoy.getMonth(), 0))]
 }
 
+/**
+ * Tiendanube guarda el SKU de la variante como "COLOR-_-TALLE" (ej. "02-_-8"), sin el artículo.
+ * El código del artículo va entre paréntesis al final del nombre ("CHANCLAS VANS ... (VS211404)").
+ * SKU completo = ARTICULO-COLOR-TALLE (ej. "VS211404-02-8"); si falta algo se arma con lo que haya.
+ */
+function skuCompleto(sku: string | null, nombre: string | null): string {
+  const art = (nombre ?? '').match(/\(([A-Za-z0-9][A-Za-z0-9.\-]*)\)\s*$/)?.[1]?.toUpperCase() ?? ''
+  const crudo = (sku ?? '').trim()
+  const partes = crudo.split('-').map((x) => x.trim()).filter((x) => x && x !== '_')
+  if (!art) return crudo
+  if (partes.length === 0) return art
+  if (partes[0].toUpperCase() === art) return partes.join('-')
+  return [art, ...partes].join('-')
+}
+
 export default function VentasWeb() {
   const [params, setParams] = useSearchParams()
   const vista = params.get('vista') === 'cruce' ? 'cruce' : 'ventas'
@@ -187,10 +202,11 @@ function VentasResumen() {
       }
       if (lineas.length === 0) { setError('No hay artículos vendidos en el rango elegido.'); return }
 
-      const porSku = new Map<string, { sku: string; nombre: string; variante: string; unidades: number; venta: number; pedidos: Set<number> }>()
+      const porSku = new Map<string, { completo: string; sku: string; nombre: string; variante: string; unidades: number; venta: number; pedidos: Set<number> }>()
       for (const l of lineas) {
-        const clave = l.sku || `${l.nombre ?? ''} · ${l.variante ?? ''}`
-        const g = porSku.get(clave) ?? { sku: l.sku ?? '', nombre: l.nombre ?? '', variante: l.variante ?? '', unidades: 0, venta: 0, pedidos: new Set<number>() }
+        const completo = skuCompleto(l.sku, l.nombre)
+        const clave = `${completo}|${l.nombre ?? ''}|${l.variante ?? ''}`
+        const g = porSku.get(clave) ?? { completo, sku: l.sku ?? '', nombre: l.nombre ?? '', variante: l.variante ?? '', unidades: 0, venta: 0, pedidos: new Set<number>() }
         const cant = Number(l.cantidad ?? 0)
         g.unidades += cant
         g.venta += cant * Number(l.precio ?? 0)
@@ -198,23 +214,23 @@ function VentasResumen() {
         porSku.set(clave, g)
       }
       const hoja1 = [...porSku.values()]
-        .sort((a, b) => b.unidades - a.unidades || a.sku.localeCompare(b.sku))
+        .sort((a, b) => b.unidades - a.unidades || a.completo.localeCompare(b.completo))
         .map((g) => ({
-          SKU: g.sku, Producto: g.nombre, Variante: g.variante, Unidades: g.unidades, Pedidos: g.pedidos.size,
+          'SKU completo': g.completo, SKU: g.sku, Producto: g.nombre, Variante: g.variante, Unidades: g.unidades, Pedidos: g.pedidos.size,
           'Venta $': Math.round(g.venta), 'Precio prom.': g.unidades ? Math.round(g.venta / g.unidades) : '',
         }))
       const hoja2 = lineas.map((l) => ({
         Fecha: new Date(l.tn_pedidos.creado_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }),
         Pedido: l.tn_pedidos.numero ?? '', Cliente: l.tn_pedidos.cliente ?? '',
-        SKU: l.sku ?? '', Producto: l.nombre ?? '', Variante: l.variante ?? '',
+        'SKU completo': skuCompleto(l.sku, l.nombre), SKU: l.sku ?? '', Producto: l.nombre ?? '', Variante: l.variante ?? '',
         Cantidad: Number(l.cantidad ?? 0), 'Precio $': Number(l.precio ?? 0), 'Subtotal $': Number(l.cantidad ?? 0) * Number(l.precio ?? 0),
       }))
       const XLSX = await import('xlsx')
       const wb = XLSX.utils.book_new()
       const h1 = XLSX.utils.json_to_sheet(hoja1)
-      h1['!cols'] = [{ wch: 22 }, { wch: 40 }, { wch: 22 }, { wch: 10 }, { wch: 9 }, { wch: 12 }, { wch: 12 }]
+      h1['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 40 }, { wch: 22 }, { wch: 10 }, { wch: 9 }, { wch: 12 }, { wch: 12 }]
       const h2 = XLSX.utils.json_to_sheet(hoja2)
-      h2['!cols'] = [{ wch: 15 }, { wch: 9 }, { wch: 28 }, { wch: 22 }, { wch: 40 }, { wch: 22 }, { wch: 9 }, { wch: 11 }, { wch: 12 }]
+      h2['!cols'] = [{ wch: 15 }, { wch: 9 }, { wch: 28 }, { wch: 20 }, { wch: 14 }, { wch: 40 }, { wch: 22 }, { wch: 9 }, { wch: 11 }, { wch: 12 }]
       XLSX.utils.book_append_sheet(wb, h1, 'Por SKU')
       XLSX.utils.book_append_sheet(wb, h2, 'Detalle por pedido')
       XLSX.writeFile(wb, `ventas-web-articulos-${desde}_a_${hasta}.xlsx`)

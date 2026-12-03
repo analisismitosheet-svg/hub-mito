@@ -52,7 +52,11 @@ async function rpcUsuario<T>(token: string, nombre: string, params: Record<strin
 }
 
 interface EnvioCola { id: number; nombre: string; telefono: string }
-interface DatosOc { numero: number; tipo: string; proveedor: string; monto: number | null; observacion: string | null; cargo: string | null }
+interface DatosOc {
+  numero: number; tipo: string; proveedor: string; monto: number | null; observacion: string | null; cargo: string | null
+  /** «compra» = autorización de compra (OC de Compras, antes de la financiera) */
+  etapa?: 'compra' | 'financiera'
+}
 interface Lote { envios: EnvioCola[] | null; oc: DatosOc }
 
 const pesos = (v: number | null) => (v == null ? 'sin monto' : '$ ' + Number(v).toLocaleString('es-AR', { maximumFractionDigits: 0 }))
@@ -101,6 +105,9 @@ async function mandarPlantilla(envio: EnvioCola, oc: DatosOc): Promise<{ ok: boo
     if (telegramActivo()) {
       const extra = lineasExtraOc(await extrasOc(oc.numero))
       const cuerpo = texto
+        .replace('hay una orden de compra para autorizar.', oc.etapa === 'compra'
+          ? 'hay una orden de compra para la AUTORIZACIÓN DE COMPRA (después pasa a la financiera).'
+          : 'hay una orden de compra para la autorización financiera.')
         .replace(/\nQué es:/, extra ? `\n${extra}\nQué es:` : '\nQué es:')
         .replace(/Entrá para verla y responder:[\s\S]*$/, 'Respondé con los botones.')
       const t = await enviarTelegram(envio.telefono, cuerpo, null, botonesOc(envio.id, link))
@@ -157,7 +164,7 @@ export async function procesarBotonOc(b: BotonPulsado): Promise<void> {
   const dueno = envio ? await chatDe(envio.telefono) : null
   if (!envio || !dueno || dueno !== chat || b.from?.id !== chat) return void (await responder('Este pedido no es para vos.'))
 
-  let resultado: { oc?: { autorizada_por?: string | null; cancelada_por?: string | null; no_autorizada?: boolean } | null; error?: string }
+  let resultado: { oc?: { etapa?: string; autorizada_por?: string | null; cancelada_por?: string | null; no_autorizada?: boolean } | null; error?: string }
   try {
     resultado = await rpcServicio('oc_telegram_responder', { p_envio: Number(id), p_autoriza: accion === 'a' })
   } catch {
@@ -166,13 +173,23 @@ export async function procesarBotonOc(b: BotonPulsado): Promise<void> {
   const oc = resultado.oc
   if (!oc) return void (await responder('No se encontró la orden.'))
   const estado = oc.autorizada_por
-    ? `Autorizada por ${oc.autorizada_por}.`
+    ? (oc.etapa === 'compra' ? `Autorización de compra dada por ${oc.autorizada_por}. Pasa a la financiera.` : `Autorizada por ${oc.autorizada_por}.`)
     : oc.no_autorizada
       ? `No autorizada por ${oc.cancelada_por ?? '—'}.`
       : `Cancelada por ${oc.cancelada_por ?? '—'}.`
   const base = (b.message?.text ?? `OC N° ${envio.numero}`).replace(/\n*Respondé con los botones\.$/, '')
   await llamar('editMessageText', { chat_id: chat, message_id: mensaje, text: `${base}\n\n${estado}`.slice(0, 4096) })
   await responder()
+  // Dada la autorización de compra, la financiera se pide sola
+  if (oc.etapa === 'compra' && oc.autorizada_por) await pedirFinancieraPendiente(envio.numero).catch(() => undefined)
+}
+
+/** OC con la autorización de compra dada y la financiera sin pedir: la pide (una o todas). */
+async function pedirFinancieraPendiente(numero: number | null): Promise<number> {
+  const lotes = await rpcServicio<Lote[]>('oc_financiera_pendiente', { p_numero: numero })
+  let enviados = 0
+  for (const l of lotes ?? []) enviados += (await mandarLote(l)).enviados
+  return enviados
 }
 
 async function mandarLote(l: Lote): Promise<{ enviados: number; errores: string[]; destinatarios: string[] }> {
@@ -197,7 +214,8 @@ export async function pedirAutorizacionOc(token: string, numero: number) {
 
 export async function ampliarAvisosOc(): Promise<{ ocs: number; enviados: number }> {
   const lotes = await rpcServicio<Lote[]>('oc_ampliar_avisos', {})
-  let enviados = 0
+  // También las que recibieron la autorización de compra por el link o el hub (Telegram la pide al instante)
+  let enviados = await pedirFinancieraPendiente(null).catch(() => 0)
   for (const l of lotes ?? []) enviados += (await mandarLote(l)).enviados
   return { ocs: lotes?.length ?? 0, enviados }
 }
