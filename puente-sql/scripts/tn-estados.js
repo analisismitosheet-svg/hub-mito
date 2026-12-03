@@ -8,6 +8,9 @@
  *
  *   node scripts/tn-estados.js             mueve los estados (tarea «MITO - Estados Tiendanube», cada 1 min)
  *   node scripts/tn-estados.js --simular   solo muestra lo que haría, no toca Tiendanube
+ *   node scripts/tn-estados.js --pedido=N  solo ese pedido, sin mirar la memoria (botón «Actualizar estado
+ *                                          en Tienda Nube» de la app Transporte, por el puente). La última
+ *                                          línea dice qué pasó: «OK #N: …» o «ERROR: …».
  *
  * Solo avanza: nunca vuelve un pedido atrás (si alguien lo adelantó a mano, se respeta).
  * No avisa al cliente (PATCH solo del estado, sin notify_customer).
@@ -32,6 +35,12 @@ const CACHE = path.join(RAIZ, 'data', 'tn-estados.json')
 const LOCK = path.join(RAIZ, 'data', 'tn-estados.lock')
 const DIAS = 21
 const SIMULAR = process.argv.includes('--simular')
+const PEDIDO = (() => {
+  const a = process.argv.find((x) => x.startsWith('--pedido='))
+  const n = a ? Number(a.slice('--pedido='.length)) : null
+  return n && Number.isInteger(n) && n > 0 ? n : null
+})()
+const NOMBRE_NIVEL = { 0: 'Por empaquetar', 1: 'En preparación', 2: 'En traslado', 3: 'Listo para retirar', 4: 'Entregado' }
 const ORIGEN = '9DEJU2'
 
 function leerEnv(archivo) {
@@ -271,7 +280,14 @@ async function main() {
   const t0 = Date.now()
   const cache = leerCache()
 
-  const pedidos = await pedidosRetiro()
+  const todos = await pedidosRetiro()
+  const pedidos = PEDIDO ? todos.filter((p) => p.numero === PEDIDO) : todos
+  if (PEDIDO && pedidos.length === 0) {
+    // No es un retiro en un local (o es en 9 de Julio, no pagado, cancelado o de hace más de DIAS días)
+    anotar(`OK #${PEDIDO}: no es un retiro pagado en un local de los últimos ${DIAS} días; su estado no se mueve automáticamente`)
+    return
+  }
+  let antesPedido = null // nivel que tenía en Tiendanube el pedido del botón
   const [conFactura, nivelTransporte] = await Promise.all([facturados(pedidos), escaneos()])
   const filasHub = []
   const eventosHub = []
@@ -306,7 +322,7 @@ async function main() {
     const c = cache[p.id]
     // (los marcados a mano de antes del 03/12 no tienen manoAt: se vuelven a leer una vez para tomar la fecha)
     const sinFecha = c && c.nivel > meta && c.manoAt === undefined
-    if (meta === 0 || (c && c.nivel >= meta && !sinFecha)) { fila(Math.max(meta, c?.nivel ?? 0), !!c && c.nivel > meta, c?.manoAt); continue }
+    if (!PEDIDO && (meta === 0 || (c && c.nivel >= meta && !sinFecha))) { fila(Math.max(meta, c?.nivel ?? 0), !!c && c.nivel > meta, c?.manoAt); continue }
 
     try {
       const fos = await tn('GET', `/orders/${p.id}/fulfillment-orders`)
@@ -318,6 +334,7 @@ async function main() {
           const at = h.happened_at ? new Date(h.happened_at).toISOString() : null
           if (nh != null && nh > meta && at && (!manoHist || nh > manoHist.n || (nh === manoHist.n && at < manoHist.at))) manoHist = { n: nh, at }
         }
+        if (PEDIDO) antesPedido = Math.max(antesPedido ?? 0, Math.min(nivelDe(fo.status), 4))
         visto = Math.max(visto, Math.min(nivelDe(fo.status), 4))
         if (nivelDe(fo.status) >= meta) continue
         const estado = ESTADO_DE[meta]
@@ -342,12 +359,24 @@ async function main() {
 
   if (!SIMULAR) {
     // Se olvidan los pedidos que ya salieron de la ventana
-    const vigentes = new Set(pedidos.map((p) => String(p.id)))
-    for (const id of Object.keys(cache)) if (!vigentes.has(id)) delete cache[id]
+    if (!PEDIDO) {
+      const vigentes = new Set(pedidos.map((p) => String(p.id)))
+      for (const id of Object.keys(cache)) if (!vigentes.has(id)) delete cache[id]
+    }
     fs.mkdirSync(path.dirname(CACHE), { recursive: true })
     fs.writeFileSync(CACHE, JSON.stringify(cache))
     if (cfg('PUENTE_TOKEN') && SUPABASE_URL) await subirHub(filasHub, cambios, eventosHub)
     else anotar('  sin PUENTE_TOKEN / SUPABASE_URL: no se sube al hub')
+  }
+  if (PEDIDO) {
+    const f = filasHub[0]
+    const ahora = f ? NOMBRE_NIVEL[f.nivel] ?? `nivel ${f.nivel}` : '—'
+    if (errores) { anotar(`ERROR: no se pudo actualizar el pedido #${PEDIDO} en Tiendanube`); process.exitCode = 1; return }
+    const texto = cambios
+      ? `pasó de «${NOMBRE_NIVEL[antesPedido] ?? 'otro estado'}» a «${ahora}» en Tiendanube`
+      : `ya estaba en «${ahora}» en Tiendanube (no hay un paso nuevo para avanzar)`
+    anotar(`OK #${PEDIDO}: ${texto}`)
+    return
   }
   const linea = `${pedidos.length} retiros en locales, ${conFactura.size} facturados, ${nivelTransporte.size} escaneados en Transporte; ${cambios} cambios${errores ? `, ${errores} errores` : ''}; ${((Date.now() - t0) / 1000).toFixed(1)} s`
   if (errores) { anotar(`ERROR: ${linea}`); process.exitCode = 1 } else if (cambios || SIMULAR) anotar(`OK ${linea}`)
@@ -355,11 +384,16 @@ async function main() {
 }
 
 // Una corrida a la vez (la tarea de 1 min y el botón «Actualizar ahora» del hub)
-function conCandado(fn) {
-  try {
-    const st = fs.statSync(LOCK)
-    if (Date.now() - st.mtimeMs < 5 * 60_000) { console.log('OK otra corrida en curso'); return Promise.resolve() }
-  } catch { /* sin candado */ }
+async function conCandado(fn) {
+  // El botón de un pedido espera hasta 40 s a que termine la tarea de 1 min (no se la saltea)
+  for (let i = 0; ; i++) {
+    let ocupado = false
+    try { ocupado = Date.now() - fs.statSync(LOCK).mtimeMs < 5 * 60_000 } catch { /* sin candado */ }
+    if (!ocupado) break
+    if (!PEDIDO) { console.log('OK otra corrida en curso'); return }
+    if (i >= 40) { anotar('ERROR: el circuito de estados está ocupado, probá de nuevo en un minuto'); process.exitCode = 1; return }
+    await esperar(1000)
+  }
   fs.mkdirSync(path.dirname(LOCK), { recursive: true })
   fs.writeFileSync(LOCK, String(process.pid))
   return fn().finally(() => { try { fs.unlinkSync(LOCK) } catch { /* ya no está */ } })

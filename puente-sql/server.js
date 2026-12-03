@@ -58,6 +58,7 @@
  *   POST /          body: { accion: 'stock_mayorista', forzar? } -> { deposito, tapera, articulos, colores, calculado }
  *                   (Mayorista > Stock: sql/stock-mayorista.sql, DRAGONFISH_MITO, cache 1 min)
  *   POST /          body: { accion: 'stock_tienda', prefijos|articulos, locales? } -> { filas } (tienda cf-zimith-mayorista)
+ *   POST /          body: { accion: 'tn_estado_pedido', pedido } -> { ok, mensaje } (Transporte: estado de un pedido web en Tiendanube al instante)
  *   POST /          body: { accion: 'polo_bulto', origen, numeros: [{pv, num}] } (Polo 52 > Mapeo de bultos, ver poloBulto.js)
  *   POST /          body: { accion: 'ingresos_vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, forzar? }
  *                   (Compras > Planificación: ingresos aceptados por los locales que se venden rápido, ver ingresos-vuelan.js)
@@ -1917,7 +1918,8 @@ function ejecutarCargaDragon(plan) {
 /* ---- Pedidos de compra / venta: copia forzada desde el hub (una a la vez por script) ---- */
 const syncEnCurso = new Map()
 function correrSync(script, args = []) {
-  if (syncEnCurso.has(script)) return syncEnCurso.get(script)
+  const clave = [script, ...args].join(' ')
+  if (syncEnCurso.has(clave)) return syncEnCurso.get(clave)
   const promesa = new Promise((resolve) => {
     execFile(
       process.execPath,
@@ -1932,9 +1934,9 @@ function correrSync(script, args = []) {
       },
     )
   }).finally(() => {
-    syncEnCurso.delete(script)
+    syncEnCurso.delete(clave)
   })
-  syncEnCurso.set(script, promesa)
+  syncEnCurso.set(clave, promesa)
   return promesa
 }
 
@@ -1968,6 +1970,13 @@ const server = http.createServer(async (req, res) => {
     // + Dragon de los últimos 3 días. La tarea de 20 min sigue con la ventana de 45 días.
     if (body?.accion === 'sync_tiendanube') {
       return enviar(res, 200, await correrSync('sync-tiendanube.js', ['--dias-dragon=3']))
+    }
+    // App Transporte > seguimiento de un bulto web > «Actualizar estado en Tienda Nube»:
+    // corre el circuito de estados (tn-estados.js) solo para ese pedido, al instante.
+    if (body?.accion === 'tn_estado_pedido') {
+      const pedido = String(body?.pedido ?? '')
+      if (!/^\d{1,9}$/.test(pedido)) return enviar(res, 400, { error: 'Número de pedido inválido' })
+      return enviar(res, 200, await correrSync('tn-estados.js', [`--pedido=${pedido}`]))
     }
 
     // Detalle de un pedido de venta leído en vivo de Dragonfish (Mayorista > Pedidos de venta).
