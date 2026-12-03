@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, Loader2, Printer, RefreshCw, Repeat, Route, Search, Store, Truck } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, List, Loader2, Printer, RefreshCw, Repeat, Route, Search, Store, Truck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import { localRetiro, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
@@ -154,6 +154,15 @@ function Movimientos({ tn }: { tn: NonNullable<PedidoCruce['tn']> }) {
   )
 }
 
+const ESTADO_TXT: Record<Estado, string> = {
+  sin_remito: 'Sin remito', remito_sin_factura: 'Remito sin factura', facturado: 'Facturado',
+  cancelado_facturado: 'Cancelado con factura', cancelado: 'Cancelado',
+}
+const ESTADO_CLS: Record<Estado, string> = {
+  sin_remito: 'bg-red-500/15 text-red-500', remito_sin_factura: 'bg-amber-500/15 text-amber-500', facturado: 'bg-emerald-500/15 text-emerald-500',
+  cancelado_facturado: 'bg-rose-500/15 text-rose-400', cancelado: 'bg-surface2 text-sub',
+}
+
 function clasificar(p: PedidoCruce): Fila {
   const validos = p.comprobantes.filter((c) => !c.anulado)
   const neto = validos.reduce((a, c) => a + (c.tipo === 'nc' ? -c.total : c.total), 0)
@@ -183,6 +192,7 @@ function clasificar(p: PedidoCruce): Fila {
 }
 
 const PESTANAS = [
+  { id: 'todos', texto: 'Todos', icono: List },
   { id: 'sin_remito', texto: 'Sin remito', icono: ClipboardX },
   { id: 'remito_sin_factura', texto: 'Remito sin factura', icono: FileClock },
   { id: 'diferencias', texto: 'Diferencias', icono: AlertTriangle },
@@ -301,6 +311,8 @@ export default function CruceDragon() {
     const vivos = filas.filter((f) => f.est !== 'cancelado')
     const porEspera = (a: Fila, b: Fila) => (a.pagado_at ?? '').localeCompare(b.pagado_at ?? '')
     return {
+      // Todos los pedidos del rango (también los cancelados), los más nuevos arriba
+      todos: [...filas].sort((a, b) => (b.pagado_at ?? b.creado_at).localeCompare(a.pagado_at ?? a.creado_at)),
       sin_remito: vivos.filter((f) => f.est === 'sin_remito').sort(porEspera),
       remito_sin_factura: vivos.filter((f) => f.est === 'remito_sin_factura').sort(porEspera),
       diferencias: vivos.filter((f) => f.est === 'cancelado_facturado' || (f.est === 'facturado' && Math.abs(f.diferencia) >= 1)),
@@ -322,7 +334,7 @@ export default function CruceDragon() {
     .some((v) => String(v ?? '').toUpperCase().includes(q))
   const lista = pestana === 'sin_pedido' ? [] : grupos[pestana].filter(coincide)
   // Con búsqueda: en qué otras solapas está lo que se busca (la búsqueda es por solapa)
-  const enOtras = q ? PESTANAS.filter((t) => t.id !== pestana && t.id !== 'sin_pedido')
+  const enOtras = q ? PESTANAS.filter((t) => t.id !== pestana && t.id !== 'sin_pedido' && t.id !== 'todos')
     .map((t) => ({ ...t, n: grupos[t.id as Exclude<Pestana, 'sin_pedido'>].filter(coincide).length })).filter((t) => t.n > 0) : []
   // Pedidos con retiro en un local que no es 9 de Julio (de ahí sale el stock web: esos no viajan)
   const aMembrete = (f: Fila): PedidoMembrete | null => f.entrega.local ? {
@@ -334,8 +346,8 @@ export default function CruceDragon() {
 
   const suma = (xs: Fila[]) => xs.reduce((a, f) => a + Number(f.total ?? 0), 0)
   const vivos = filas.filter((f) => f.est !== 'cancelado')
-  // Tarjetas (5), solapas (7) y retiros (1): trece colores distintos en la pantalla
-  const colores = coloresUnicos(['#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#f43f5e', '#eab308', '#f97316', '#d946ef', '#22c55e', '#3b82f6', '#84cc16', '#14b8a6'])
+  // Tarjetas (5), solapas (8) y retiros (1): catorce colores distintos en la pantalla («Todos» en gris)
+  const colores = coloresUnicos(['#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#64748b', '#f43f5e', '#eab308', '#f97316', '#d946ef', '#22c55e', '#3b82f6', '#84cc16', '#14b8a6'])
   const tarjetas = [
     { titulo: 'Pagados', valor: N0.format(vivos.length), pie: pesos(suma(vivos)), color: colores[0] },
     { titulo: 'Facturados', valor: N0.format(grupos.facturados.length), pie: pesos(suma(grupos.facturados)), color: colores[1] },
@@ -344,6 +356,7 @@ export default function CruceDragon() {
     { titulo: 'A revisar', valor: N0.format(grupos.diferencias.length + sinPedido.length), pie: 'diferencias y facturas sueltas', color: colores[4] },
   ]
   const cuenta: Record<Pestana, number> = {
+    todos: grupos.todos.length,
     sin_remito: grupos.sin_remito.length, remito_sin_factura: grupos.remito_sin_factura.length, diferencias: grupos.diferencias.length,
     refacturados: grupos.refacturados.length, facturados: grupos.facturados.length, sin_pedido: sinPedido.length,
     seguimiento: grupos.seguimiento.length,
@@ -352,10 +365,7 @@ export default function CruceDragon() {
   async function exportar() {
     const XLSX = await import('xlsx')
     const wb = XLSX.utils.book_new()
-    const ESTADO: Record<Estado, string> = {
-      sin_remito: 'Sin remito', remito_sin_factura: 'Remito sin factura', facturado: 'Facturado',
-      cancelado_facturado: 'Cancelado con factura', cancelado: 'Cancelado',
-    }
+    const ESTADO = ESTADO_TXT
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.map((f) => ({
       Pedido: f.numero, Pagado: f.pagado_at ? new Date(f.pagado_at).toLocaleString('es-AR') : '', Cliente: f.cliente ?? '',
       'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío', 'Estado en Tiendanube': f.tn ? PASOS_TN[Math.max(0, Math.min(4, f.tn.nivel))] : '',
@@ -373,6 +383,7 @@ export default function CruceDragon() {
 
   const th = 'px-3 py-2'
   const cabeceraBase: Record<Pestana, string[]> = {
+    todos: ['Pedido', 'Pagado', 'Cliente', 'Entrega', 'Remito', 'Cruce', 'Total'],
     sin_remito: ['Pedido', 'Pagado', 'Cliente', 'Entrega', 'Medio', 'Motivo', 'Total', 'Espera'],
     remito_sin_factura: ['Pedido', 'Pagado', 'Cliente', 'Entrega', 'Remito', 'Medio', 'Total', 'Espera'],
     diferencias: ['Pedido', 'Cliente', 'Entrega', 'Remito', 'Comprobantes', 'Tiendanube', 'Dragon', 'Diferencia'],
@@ -410,6 +421,9 @@ export default function CruceDragon() {
           <td className="whitespace-nowrap px-3 py-2 text-right">{f.est === 'cancelado_facturado' ? <span className="font-semibold text-red-500">Cancelado en TN</span> : dif(f.diferencia)}</td></>
       case 'refacturados':
         return <>{cli}<td className={mono}>{rem(f.remito)}</td>{comps}{total}<td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-ink">{pesos(f.neto)}</td><td className="px-3 py-2 text-right">{dif(f.diferencia)}</td></>
+      case 'todos':
+        return <>{pagado}{cli}<td className={mono}>{rem(f.remito)}</td>
+          <td className="whitespace-nowrap px-3 py-2 text-right"><span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${ESTADO_CLS[f.est]}`}>{ESTADO_TXT[f.est]}</span></td>{total}</>
       case 'seguimiento':
         return <>{cli}<td className="px-3 py-2 text-xs text-ink">{f.tn?.evento ?? '—'}
           <span className="block text-[11px] text-sub">{fechaHora(f.tn?.at ?? null)}{f.tn?.quien ? ` · ${f.tn.quien}` : ''}</span></td>
@@ -496,7 +510,7 @@ export default function CruceDragon() {
           {entrega !== 'envio' && retiros.length > 0 && (
             <div className="min-w-0 rounded-2xl border border-line bg-surface p-3">
               <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-sub">
-                <Store size={14} aria-hidden style={{ color: colores[12] }} /> Retiros en locales
+                <Store size={14} aria-hidden style={{ color: colores[13] }} /> Retiros en locales
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[34rem] text-sm">
