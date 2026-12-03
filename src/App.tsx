@@ -56,6 +56,7 @@ import LocalesPage from '@/pages/Locales'
 import EmpleadosPage from '@/pages/Empleados'
 import Cumpleanios from '@/pages/Cumpleanios'
 import FeriadosRrhh from '@/pages/FeriadosRrhh'
+import OrganigramaRrhh from '@/pages/OrganigramaRrhh'
 import CargaHoraria from '@/pages/CargaHoraria'
 import Marcaciones from '@/pages/Marcaciones'
 import CambiosHorario from '@/pages/CambiosHorario'
@@ -1132,6 +1133,14 @@ export default function App() {
             element={
               <PermissionRoute permiso="rrhh.feriados.view">
                 <FeriadosRrhh />
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/rrhh/organigrama"
+            element={
+              <PermissionRoute permiso="rrhh.organigrama.view">
+                <OrganigramaRrhh />
               </PermissionRoute>
             }
           />

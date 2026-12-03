@@ -1,0 +1,19 @@
+/* RR. HH. → Organigrama empresarial: líneas que unen los puestos del árbol */
+.org-arbol { display: flex; justify-content: center; min-width: max-content; }
+.org-arbol ul { display: flex; justify-content: center; position: relative; margin: 0; padding: 22px 0 0; list-style: none; }
+.org-arbol > ul { padding-top: 0; }
+.org-arbol li { display: flex; flex-direction: column; align-items: center; position: relative; padding: 22px 8px 0; }
+.org-arbol > ul > li { padding-top: 0; }
+.org-arbol li::before,
+.org-arbol li::after { content: ''; position: absolute; top: 0; width: 50%; height: 22px; border-top: 2px solid var(--line); }
+.org-arbol li::before { right: 50%; }
+.org-arbol li::after { left: 50%; border-left: 2px solid var(--line); }
+.org-arbol li:only-child::before { border-top: 0; }
+.org-arbol li:only-child::after { border-top: 0; }
+.org-arbol li:first-child::before,
+.org-arbol li:last-child::after { border: 0; }
+.org-arbol li:last-child::before { border-right: 2px solid var(--line); border-radius: 0 8px 0 0; }
+.org-arbol li:first-child::after { border-radius: 8px 0 0 0; }
+.org-arbol > ul > li::before,
+.org-arbol > ul > li::after { display: none; }
+.org-arbol ul ul::before { content: ''; position: absolute; top: 0; left: 50%; height: 22px; border-left: 2px solid var(--line); }

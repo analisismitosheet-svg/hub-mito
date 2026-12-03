@@ -73,7 +73,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/polo52/mapeo` (+posiciones) | PoloMapeo.tsx, PoloPosiciones.tsx | [[Mapeo Polo 52]] |
 | `/mayorista/consulta-articulos` | ConsultaArticulos.tsx | [[Artículos y F12]] |
 | `/mayorista/facturacion-fabrica`, `/guias`, `/notas-credito`, `/clientes`, `/transportes` | FacturacionFabrica, Guias, NotasCredito, Clientes, Transportes | [[Facturación, guías y notas de crédito]] |
-| `/rrhh/*` | Empleados, CargaNovedades, ResumenNovedades, MotivosNovedades, Cumpleanios | [[Otros módulos]] |
+| `/rrhh/*` | Empleados, CargaNovedades, ResumenNovedades, MotivosNovedades, Cumpleanios, OrganigramaRrhh (`/rrhh/organigrama`) | [[Otros módulos]] |
 | `/contador-clientes`, `/tasa-conversion`, `/ia-camaras` | ContadorClientes, TasaConversion, IaCamaras, CalibrarCamara | [[Otros módulos]] |
 | `/datos-sql`, `/configuraciones/sql`, `/replicas` | DatosSql, SqlConexion, Replicas | [[Puente SQL y syncs]] |
 | `/tareas/:areaId` | TareasTablero.tsx | [[Otros módulos]] |

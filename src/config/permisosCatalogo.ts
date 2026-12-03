@@ -39,6 +39,7 @@ import {
   Wallet,
   type LucideIcon,
   CalendarOff,
+  Network,
   Inbox,
   Wrench,
   Tags,
@@ -267,6 +268,10 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
     id: 'rrhh-feriados', areaId: 'rrhh', titulo: 'Feriados', descripcion: 'Días que un local no abre (sin objetivo)',
     icon: CalendarOff, color: '#f97316', acciones: { ver: 'rrhh.feriados.view', editar: 'rrhh.feriados.edit' },
     etiquetas: { editar: 'Cargar y quitar' },
+  },
+  {
+    id: 'rrhh-organigrama', areaId: 'rrhh', titulo: 'Organigrama empresarial', descripcion: 'Puestos por lugar, áreas y tareas de cada legajo (modifican solo admin y RR. HH.)',
+    icon: Network, color: '#14b8a6', acciones: { ver: 'rrhh.organigrama.view' },
   },
 
   {

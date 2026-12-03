@@ -53,6 +53,7 @@
 | `tablero_locales.view` | Administración → [[Tablero locales]] | administracion (desde el 01/12/2026) |
 | `stock_valorizado.view` | Administradores → [[Stock valorizado]] | ninguno (individual) |
 | `tareas.view` | WEB → Organizador de tareas | web |
+| `rrhh.organigrama.view` | RR. HH. → Organigrama empresarial | rr_hh (modificar: solo admin y rol rr_hh por `private.es_rrhh()`) |
 
 ### Sin permiso propio (a propósito)
 - **Mi repo y Control físico de Depósito**: los ve quien tiene rol `deposito` o legajo de Depósito Indo (`veMiRepoDeposito`, `soloDeposito` en `areas.ts`). La clave `deposito.mi_repo` de la ruta no existe en la tabla: no se da por permiso.
