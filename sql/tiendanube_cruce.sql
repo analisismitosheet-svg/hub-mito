@@ -88,12 +88,29 @@ CREATE TABLE IF NOT EXISTS public.tn_estados_sync (
   ultima_at  timestamptz,
   cambios    integer
 );
+-- Desde cuándo está en el nivel actual (para «En este estado hace» y los demorados)
+ALTER TABLE public.tn_estados ADD COLUMN IF NOT EXISTS desde timestamptz;
+-- Movimientos de cada pedido (pago, factura, escaneos de Transporte, recepción, marcado a mano).
+-- nivel: al que lleva el evento (NULL = informativo: pago, escaneo en 9 de Julio)
+CREATE TABLE IF NOT EXISTS public.tn_estados_eventos (
+  pedido  integer NOT NULL,
+  at      timestamptz NOT NULL,
+  evento  text NOT NULL,
+  nivel   smallint,
+  quien   text,
+  detalle text,
+  PRIMARY KEY (pedido, at, evento)
+);
+ALTER TABLE public.tn_estados_eventos ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.tn_estados_eventos FROM anon, authenticated;
 ALTER TABLE public.tn_estados ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tn_estados_sync ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.tn_estados, public.tn_estados_sync FROM anon, authenticated;
 
 -- Carga de la PC central: reemplaza la ventana completa y escribe solo lo que cambió
-CREATE OR REPLACE FUNCTION public.tn_estados_sync_lote(p_token text, p_filas jsonb, p_cambios integer)
+DROP FUNCTION IF EXISTS public.tn_estados_sync_lote(text, jsonb, integer);
+-- p_eventos NULL = no toca los movimientos (versión vieja del script)
+CREATE OR REPLACE FUNCTION public.tn_estados_sync_lote(p_token text, p_filas jsonb, p_cambios integer, p_eventos jsonb DEFAULT NULL)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public
@@ -105,21 +122,40 @@ BEGIN
   END IF;
   DELETE FROM public.tn_estados e
   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_filas) f WHERE (f->>'pedido')::integer = e.pedido);
-  INSERT INTO public.tn_estados AS e (pedido, base, nivel, evento, quien, evento_at)
-  SELECT (f->>'pedido')::integer, f->>'base', coalesce((f->>'nivel')::smallint, 0), f->>'evento', f->>'quien', (f->>'evento_at')::timestamptz
+  INSERT INTO public.tn_estados AS e (pedido, base, nivel, evento, quien, evento_at, desde)
+  SELECT (f->>'pedido')::integer, f->>'base', coalesce((f->>'nivel')::smallint, 0), f->>'evento', f->>'quien',
+         (f->>'evento_at')::timestamptz, (f->>'desde')::timestamptz
   FROM jsonb_array_elements(p_filas) f
   ON CONFLICT (pedido) DO UPDATE SET base = excluded.base, nivel = excluded.nivel, evento = excluded.evento,
-    quien = excluded.quien, evento_at = excluded.evento_at, sync_at = now()
-  WHERE (e.base, e.nivel, e.evento, e.quien, e.evento_at) IS DISTINCT FROM
-        (excluded.base, excluded.nivel, excluded.evento, excluded.quien, excluded.evento_at);
+    quien = excluded.quien, evento_at = excluded.evento_at, desde = excluded.desde, sync_at = now()
+  WHERE (e.base, e.nivel, e.evento, e.quien, e.evento_at, e.desde) IS DISTINCT FROM
+        (excluded.base, excluded.nivel, excluded.evento, excluded.quien, excluded.evento_at, excluded.desde);
   GET DIAGNOSTICS v_n = ROW_COUNT;
+  IF p_eventos IS NOT NULL THEN
+    -- Solo lo que cambió: se borra lo que ya no viene y se agrega lo nuevo
+    WITH n AS (
+      SELECT DISTINCT ON ((x->>'pedido')::integer, (x->>'at')::timestamptz, x->>'evento')
+             (x->>'pedido')::integer AS pedido, (x->>'at')::timestamptz AS at, x->>'evento' AS evento
+      FROM jsonb_array_elements(p_eventos) x
+      WHERE x->>'at' IS NOT NULL AND x->>'evento' IS NOT NULL
+    )
+    DELETE FROM public.tn_estados_eventos v
+    WHERE NOT EXISTS (SELECT 1 FROM n WHERE n.pedido = v.pedido AND n.at = v.at AND n.evento = v.evento);
+    INSERT INTO public.tn_estados_eventos AS v (pedido, at, evento, nivel, quien, detalle)
+    SELECT DISTINCT ON ((x->>'pedido')::integer, (x->>'at')::timestamptz, x->>'evento')
+           (x->>'pedido')::integer, (x->>'at')::timestamptz, x->>'evento', (x->>'nivel')::smallint, x->>'quien', x->>'detalle'
+    FROM jsonb_array_elements(p_eventos) x
+    WHERE x->>'at' IS NOT NULL AND x->>'evento' IS NOT NULL
+    ON CONFLICT (pedido, at, evento) DO UPDATE SET nivel = excluded.nivel, quien = excluded.quien, detalle = excluded.detalle
+    WHERE (v.nivel, v.quien, v.detalle) IS DISTINCT FROM (excluded.nivel, excluded.quien, excluded.detalle);
+  END IF;
   INSERT INTO public.tn_estados_sync (id, ultima_at, cambios) VALUES (1, now(), p_cambios)
   ON CONFLICT (id) DO UPDATE SET ultima_at = now(), cambios = excluded.cambios;
   RETURN v_n;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer, jsonb) TO anon, authenticated;
 
 -- Carga de la PC central. Reemplaza la ventana [p_desde, hoy] completa: lo que ya no
 -- está en Dragon (remito borrado, comprobante que no llegó) deja de figurar.
@@ -243,7 +279,9 @@ BEGIN
         'comprobantes', coalesce((SELECT jsonb_agg(jsonb_build_object('tipo', f.tipo, 'letra', f.letra, 'numero', f.numero, 'fecha', f.fecha,
                    'hora', f.hora, 'total', f.total, 'anulado', f.anulado, 'remito', f.remito) ORDER BY f.fecha, f.hora, f.numero)
                  FROM fac f WHERE f.pedido = ped.numero), '[]'::jsonb),
-        'tn', (SELECT jsonb_build_object('nivel', e.nivel, 'evento', e.evento, 'quien', e.quien, 'at', e.evento_at)
+        'tn', (SELECT jsonb_build_object('nivel', e.nivel, 'evento', e.evento, 'quien', e.quien, 'at', e.evento_at, 'desde', e.desde,
+                   'eventos', coalesce((SELECT jsonb_agg(jsonb_build_object('at', v.at, 'evento', v.evento, 'nivel', v.nivel, 'quien', v.quien, 'detalle', v.detalle) ORDER BY v.at)
+                                        FROM public.tn_estados_eventos v WHERE v.pedido = ped.numero), '[]'::jsonb))
                  FROM public.tn_estados e WHERE e.pedido = ped.numero)
       ) ORDER BY ped.pagado_at NULLS LAST)
       FROM ped), '[]'::jsonb),

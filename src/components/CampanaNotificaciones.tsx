@@ -734,7 +734,11 @@ export default function CampanaNotificaciones() {
                                     if (n.tipo === 'sistema' && n.destinoId && supabase) {
                                       const id = n.destinoId
                                       setItems((xs) => xs.filter((x) => x.id !== n.id))
-                                      void supabase.rpc('aviso_sistema_visto', { p_id: id })
+                                      // El rpc de supabase-js no sale hasta que alguien lo espera: sin el .then
+                                      // nunca se marcaba visto y el aviso volvía en el siguiente sondeo
+                                      void supabase.rpc('aviso_sistema_visto', { p_id: id }).then(({ error }) => {
+                                        if (error) console.warn('aviso_sistema_visto', error.message)
+                                      })
                                     }
                                     navigate(n.ruta)
                                   }}
