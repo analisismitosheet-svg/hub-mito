@@ -69,7 +69,8 @@ BEGIN
     -- Se cruza por artículo + color + talle: los renglones del pedido se renumeran cuando
     -- se vuelve a copiar de Dragon y no coinciden con los del armado.
     CREATE TEMP TABLE IF NOT EXISTS _falta_armado (linea integer, articulo text, descripcion text, color text, talle text, falta integer) ON COMMIT DROP;
-    DELETE FROM _falta_armado;
+    -- WHERE true: la base rechaza DELETE sin WHERE («DELETE requires a WHERE clause», 03/12/2026)
+    DELETE FROM _falta_armado WHERE true;
     INSERT INTO _falta_armado
     SELECT min(i.linea), k.art, min(i.descripcion), k.col, k.tal,
            (sum(round(i.cantidad))::integer - coalesce((
