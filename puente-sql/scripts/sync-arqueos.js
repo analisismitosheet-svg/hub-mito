@@ -24,6 +24,7 @@ const sql = require('mssql')
 const RAIZ = path.join(__dirname, '..')
 const LOG = path.join(RAIZ, 'data', 'sync-arqueos.log')
 const MARCA = path.join(RAIZ, 'data', 'sync-arqueos.ultimo')
+const BASES_OK = path.join(RAIZ, 'data', 'sync-arqueos.bases-locales.json')
 const CADA_MS = 2 * 60_000 - 5_000
 
 function leerEnv(archivo) {
@@ -132,6 +133,18 @@ async function main() {
   }
   const desde = isoLocal(new Date(Date.now() - (todo ? 30 : 1) * 86_400_000))
 
+  // Las bases del SQL de esta PC (DESKTOP-OA4GU6I) salen SOLO de ahí. Desde el 03/12/2026 la vista del DWH también
+  // lee esas bases de esta misma réplica, así que al DWH se le piden solo las demás (con todas tarda ~35 s en vez de
+  // ~4 s). Se excluyen las que la corrida anterior leyó bien del SQL local (BASES_OK); el DWH va primero porque
+  // cargar msnodesqlv8 antes rompe la conexión tedious del principal.
+  let excluidas = []
+  try {
+    excluidas = JSON.parse(fs.readFileSync(BASES_OK, 'utf8')).filter((b) => /^[A-Z0-9]+$/.test(b))
+  } catch {
+    excluidas = []
+  }
+  const fuera = excluidas.map((b) => `'DRAGONFISH_${b}'`)
+
   const [host, port] = String(cfg('SQL_SERVER') || '').split(':')
   const pool = await sql.connect({
     server: host,
@@ -149,7 +162,7 @@ async function main() {
       SELECT TIENDA, SECCION, CAJA, ARQUEO, CONVERT(char(10), FECHA, 23) AS FECHA, LEFT(CONVERT(varchar(8), HORA, 108), 8) AS HORA,
              VENDEDOR, DIVISA, TIPO, MONTO, CANTIDAD, TOTAL
         FROM DWH.dbo.vw_FACT_ARQUEO
-       WHERE FECHA >= @desde`)
+       WHERE FECHA >= @desde${fuera.length ? ` AND TIENDA NOT IN (${fuera.join(', ')})` : ''}`)
     filas = r.recordset
   } finally {
     await pool.close().catch(() => undefined)
@@ -162,6 +175,15 @@ async function main() {
     anotar(`SQL local: ${e.message} (todo se toma del DWH)`)
     return { filas: [], basesOk: new Set() }
   })
+  fs.mkdirSync(path.dirname(BASES_OK), { recursive: true })
+  fs.writeFileSync(BASES_OK, JSON.stringify([...locales.basesOk].sort()))
+  // Una base que se excluyó del DWH y ahora no se pudo leer acá quedaría sin arqueos y el sync los borraría:
+  // esta vez no se sube nada; la próxima corrida la pide al DWH.
+  const perdidas = excluidas.filter((b) => !locales.basesOk.has(b))
+  if (perdidas.length) {
+    anotar(`Sin subir: ${perdidas.join(', ')} no se leyó del SQL local y se había sacado del DWH (reintenta en la próxima)`)
+    return
+  }
   const baseDe = (f) => String(f.TIENDA || '').replace(/^DRAGONFISH_/i, '').toUpperCase()
 
   // Lo que el Replicador todavía no trajo a esta PC (a veces viene atrasado horas) lo completa el DWH,
@@ -215,6 +237,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  anotar(`ERROR ${e.message}`)
+  anotar(`ERROR ${require('util').inspect(e, { depth: 3 }).slice(0, 800)}`)
   process.exit(1)
 })
