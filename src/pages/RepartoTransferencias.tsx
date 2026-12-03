@@ -373,7 +373,16 @@ export default function RepartoTransferencias() {
   )
   const valores = (k: 'color' | 'talle' | 'grupo') => {
     const s = [...new Set(modelo.current.map((f) => f[k]).filter(Boolean))]
-    return k === 'talle' ? s.sort(ordenTalle) : s.sort()
+    return k === 'talle' ? s.sort(ordenTalle) : s.sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
+  }
+  // Nombre de cada color y grupo (de las opciones del paso 1): «04 - AZUL», «H51 - REMERAS MC»
+  const nombresGrilla = useMemo(() => {
+    const m = (l?: { cod: string; nom: string }[]) => new Map((l ?? []).filter((o) => o.nom).map((o) => [o.cod.toUpperCase(), o.nom]))
+    return { color: m(opciones?.color), grupo: m(opciones?.grupo) }
+  }, [opciones])
+  const conNombre = (k: 'color' | 'talle' | 'grupo', v: string) => {
+    const n = k === 'talle' ? '' : nombresGrilla[k].get(v.toUpperCase())
+    return n ? `${v} - ${n}` : v
   }
 
   // Marcas de la ruta: local → [{vehículo, clase, hora}] (Master m1, Mercedes m2)
@@ -594,7 +603,7 @@ export default function RepartoTransferencias() {
                 <FiltroDesplegable
                   titulo={k[0].toUpperCase() + k.slice(1)}
                   todos="Todos"
-                  opciones={valores(k).map((v) => ({ id: v, label: v }))}
+                  opciones={valores(k).map((v) => ({ id: v, label: conNombre(k, v) }))}
                   valor={k === 'color' ? fColor : k === 'talle' ? fTalle : fGrupo}
                   onChange={k === 'color' ? setFColor : k === 'talle' ? setFTalle : setFGrupo}
                 />

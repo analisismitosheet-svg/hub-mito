@@ -13,7 +13,7 @@ import { supabase } from './supabase'
 export interface OpcionFiltro { cod: string; nom: string }
 export type ClaveFiltro = 'prov' | 'mat' | 'temp' | 'anio' | 'linea' | 'flia' | 'gen' | 'grupo'
 /** art: artículos con stock o venta de la foto general del Puente, [código, nombre, proveedor] (si ya está; si no, no viene) */
-export type Opciones = Record<ClaveFiltro, OpcionFiltro[]> & { art?: [string, string, string][] }
+export type Opciones = Record<ClaveFiltro, OpcionFiltro[]> & { art?: [string, string, string][]; /** solo nombres, para el desplegable Color de la grilla */ color?: OpcionFiltro[] }
 /** MITO = proveedores que empiezan con MO; MARCAS = el resto; '' = todos */
 export type Origen = '' | 'MITO' | 'MARCAS'
 /** Línea del artículo que contiene una X (X, XG, XU60, W50OFF-XG…) o no ('' = todos) */

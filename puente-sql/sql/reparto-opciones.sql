@@ -2,7 +2,7 @@
  * REPARTO MANUAL (Reposiciones / Transferencias > Reparto manual) — opciones de los filtros del paso 1.
  * Solo lectura. Una fila por opción: k = filtro, cod = valor, nom = nombre para mostrar.
  * Las mismas dimensiones que el tablero de Power BI (proveedor, material, temporada, año, línea,
- * familia, género por código de grupo (regla del tablero de locales), grupo). Tarda ~2 s; el puente la guarda 1 hora.
+ * familia, género por código de grupo (regla del tablero de locales), grupo) + nombres de color. Tarda ~2 s; el puente la guarda 1 hora.
  */
 SET NOCOUNT ON;
 
@@ -62,6 +62,11 @@ SELECT DISTINCT 'gen', CASE
          WHEN x.ID_GRUPO LIKE 'N[0-9]%' OR x.ID_GRUPO LIKE '[09]N[0-9]%' THEN N'NIÑO'
          WHEN x.ID_GRUPO LIKE 'B[0-9]%' OR x.ID_GRUPO LIKE '[09]B[0-9]%' THEN 'BEBE'
          ELSE 'UNISEX' END, NULL
-  FROM #a x WHERE x.ID_GRUPO <> '';
+  FROM #a x WHERE x.ID_GRUPO <> ''
+UNION ALL
+-- Colores: solo el nombre, para mostrar «04 AZUL» en el desplegable Color de la grilla (no es un filtro del paso 1)
+SELECT 'color', RTRIM(c.COLCOD), MAX(LTRIM(RTRIM(c.COLDES)))
+  FROM [DRAGONFISH_INDOD].[ZooLogic].[COL] c
+ WHERE RTRIM(c.COLCOD) <> '' GROUP BY RTRIM(c.COLCOD);
 
 DROP TABLE #a;

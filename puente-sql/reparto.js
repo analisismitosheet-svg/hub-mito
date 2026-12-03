@@ -129,7 +129,7 @@ function crear(deps) {
     const pool = await conexionLarga()
     try {
       const r = await pool.request().query(fs.readFileSync(SQL_OPCIONES, 'utf8'))
-      const out = { prov: [], mat: [], temp: [], anio: [], linea: [], flia: [], grupo: [], gen: [] }
+      const out = { prov: [], mat: [], temp: [], anio: [], linea: [], flia: [], grupo: [], gen: [], color: [] }
       for (const f of r.recordset ?? []) {
         const k = txt(f.k), cod = txt(f.cod).toUpperCase()
         if (!out[k] || !cod) continue
