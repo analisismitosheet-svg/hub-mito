@@ -605,6 +605,15 @@ export default function CruceDragon() {
                           <td className="px-3 py-2 font-semibold text-ink">
                             <span className="inline-flex items-center gap-1">
                               <ChevronDown size={13} aria-hidden className={`text-sub transition ${abierto === f.id ? 'rotate-180' : ''}`} />#{f.numero}
+                              {/* Membrete a la vista en la fila (retiros en otro local, los que viajan) */}
+                              {(() => { const m = aMembrete(f); return m && m.local.base !== ORIGEN_WEB && (
+                                <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
+                                  title={m.impreso ? `Membrete ya impreso ${fechaHora(m.impreso.ultima_at)}${m.impreso.ultima_por ? ` por ${m.impreso.ultima_por}` : ''}` : 'Imprimir membrete para Transporte'}
+                                  aria-label={`Imprimir membrete del pedido ${f.numero}`}
+                                  className={`ml-1 inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[11px] font-semibold ${m.impreso ? 'border-amber-500/40 text-amber-500 hover:bg-amber-500/10' : 'border-line text-ink hover:bg-surface2'}`}>
+                                  <Printer size={12} aria-hidden /> {m.impreso ? 'Impreso' : 'Membrete'}
+                                </button>
+                              ) })()}
                             </span>
                           </td>
                           {celdas(f)}
