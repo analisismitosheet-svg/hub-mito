@@ -157,6 +157,41 @@ $$;
 REVOKE ALL ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.tn_estados_sync_lote(text, jsonb, integer, jsonb) TO anon, authenticated;
 
+-- Membretes con QR para Transporte ya impresos (Ventas web › Cruce con Dragon). Se imprimen una
+-- sola vez: para volver a imprimir uno, la pantalla pide confirmación. 03/12/2026.
+CREATE TABLE IF NOT EXISTS public.tn_membretes (
+  pedido      integer PRIMARY KEY,          -- número del pedido de Tiendanube
+  primera_at  timestamptz NOT NULL DEFAULT now(),
+  primera_por text,
+  ultima_at   timestamptz NOT NULL DEFAULT now(),
+  ultima_por  text,
+  veces       integer NOT NULL DEFAULT 1
+);
+ALTER TABLE public.tn_membretes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.tn_membretes FROM anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.tn_membretes_impresos(p_pedidos integer[])
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE v_quien text;
+BEGIN
+  IF NOT private.tengo_permiso('tiendanube.view') THEN
+    RAISE EXCEPTION 'Sin permiso para ver las ventas web' USING ERRCODE = '42501';
+  END IF;
+  SELECT coalesce(nullif(trim(u.nombre), ''), u.email) INTO v_quien FROM public.usuarios u WHERE u.id = auth.uid();
+  INSERT INTO public.tn_membretes AS m (pedido, primera_por, ultima_por)
+  SELECT DISTINCT x, v_quien, v_quien FROM unnest(p_pedidos) x WHERE x IS NOT NULL
+  ON CONFLICT (pedido) DO UPDATE SET ultima_at = now(), ultima_por = excluded.ultima_por, veces = m.veces + 1;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('pedido', m.pedido, 'primera_at', m.primera_at, 'primera_por', m.primera_por,
+                     'ultima_at', m.ultima_at, 'ultima_por', m.ultima_por, 'veces', m.veces))
+                   FROM public.tn_membretes m WHERE m.pedido = ANY (p_pedidos)), '[]'::jsonb);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.tn_membretes_impresos(integer[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tn_membretes_impresos(integer[]) TO authenticated;
+
 -- Carga de la PC central. Reemplaza la ventana [p_desde, hoy] completa: lo que ya no
 -- está en Dragon (remito borrado, comprobante que no llegó) deja de figurar.
 CREATE OR REPLACE FUNCTION public.tn_dragon_sync_lote(p_token text, p_desde date, p_ops jsonb, p_comprobantes jsonb)
@@ -282,7 +317,10 @@ BEGIN
         'tn', (SELECT jsonb_build_object('nivel', e.nivel, 'evento', e.evento, 'quien', e.quien, 'at', e.evento_at, 'desde', e.desde,
                    'eventos', coalesce((SELECT jsonb_agg(jsonb_build_object('at', v.at, 'evento', v.evento, 'nivel', v.nivel, 'quien', v.quien, 'detalle', v.detalle) ORDER BY v.at)
                                         FROM public.tn_estados_eventos v WHERE v.pedido = ped.numero), '[]'::jsonb))
-                 FROM public.tn_estados e WHERE e.pedido = ped.numero)
+                 FROM public.tn_estados e WHERE e.pedido = ped.numero),
+        'membrete', (SELECT jsonb_build_object('pedido', m.pedido, 'primera_at', m.primera_at, 'primera_por', m.primera_por,
+                   'ultima_at', m.ultima_at, 'ultima_por', m.ultima_por, 'veces', m.veces)
+                 FROM public.tn_membretes m WHERE m.pedido = ped.numero)
       ) ORDER BY ped.pagado_at NULLS LAST)
       FROM ped), '[]'::jsonb),
     'sin_pedido', coalesce((

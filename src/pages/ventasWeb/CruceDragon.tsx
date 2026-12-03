@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import { localRetiro, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
-import type { PedidoMembrete } from './MembretesWeb'
+import type { MembreteImpreso, PedidoMembrete } from './MembretesWeb'
 
 // Plantilla de membretes con QR para Transporte (misma que Facturación fábrica)
 const MembretesWeb = lazy(() => import('./MembretesWeb'))
@@ -44,6 +44,8 @@ interface PedidoCruce {
     /** Movimientos: pago, factura, escaneos de Transporte, recepción (nivel null = informativo) */
     eventos: { at: string; evento: string; nivel: number | null; quien: string | null; detalle: string | null }[]
   } | null
+  /** Membrete con QR ya impreso (se imprime una sola vez) */
+  membrete: MembreteImpreso | null
 }
 interface SinPedido { tipo: 'factura' | 'nc'; letra: string | null; numero: number; fecha: string; hora: string | null; total: number; cliente: string | null; remito: number | null }
 interface Respuesta { pedidos: PedidoCruce[]; sin_pedido: SinPedido[]; sync: { ultima_at: string | null } | null; estados_at: string | null }
@@ -321,7 +323,7 @@ export default function CruceDragon() {
   const lista = pestana === 'sin_pedido' ? [] : grupos[pestana].filter(coincide)
   // Pedidos con retiro en un local que no es 9 de Julio (de ahí sale el stock web: esos no viajan)
   const aMembrete = (f: Fila): PedidoMembrete | null => f.entrega.local ? {
-    numero: f.numero, cliente: f.cliente, local: f.entrega.local, remito: f.remito,
+    numero: f.numero, cliente: f.cliente, local: f.entrega.local, remito: f.remito, impreso: f.membrete,
     factura: (() => { const u = f.validos.filter((c) => c.tipo === 'factura').pop(); return u ? comp(u) : null })(),
   } : null
   const paraMembrete = lista.map(aMembrete).filter((m): m is PedidoMembrete => !!m && m.local.base !== ORIGEN_WEB)
@@ -544,7 +546,7 @@ export default function CruceDragon() {
               {pestana !== 'sin_pedido' && paraMembrete.length > 0 && (
                 <button type="button" onClick={() => setMembretes(paraMembrete)}
                   className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink shadow-soft transition hover:bg-surface2">
-                  <Printer size={15} aria-hidden /> Membretes ({paraMembrete.length})
+                  <Printer size={15} aria-hidden /> Membretes ({paraMembrete.filter((m) => !m.impreso).length} sin imprimir{paraMembrete.some((m) => m.impreso) ? ` · ${paraMembrete.filter((m) => m.impreso).length} ya impresos` : ''})
                 </button>
               )}
               <div className="relative w-full sm:w-64">
@@ -603,6 +605,7 @@ export default function CruceDragon() {
                                 <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
                                   className="btn-press mt-2 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface2">
                                   <Printer size={13} aria-hidden /> Membrete para Transporte{m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja)' : ''}
+                                  {m.impreso && <span className="font-semibold text-amber-500">· ya impreso {fechaHora(m.impreso.ultima_at)}{m.impreso.ultima_por ? ` por ${m.impreso.ultima_por}` : ''}</span>}
                                 </button>
                               ) })()}
                               </div>
@@ -622,7 +625,7 @@ export default function CruceDragon() {
           </div>
           {membretes && (
             <Suspense fallback={null}>
-              <MembretesWeb pedidos={membretes} onClose={() => setMembretes(null)} />
+              <MembretesWeb pedidos={membretes} onClose={() => setMembretes(null)} onImpresos={() => void cargar()} />
             </Suspense>
           )}
           <p className="text-[11px] text-sub/70">
