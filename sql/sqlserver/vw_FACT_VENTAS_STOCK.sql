@@ -282,192 +282,258 @@ CREATE OR ALTER VIEW [dbo].[vw_FACT_VENTAS_STOCK] AS
 
     UNION ALL
 
-    /* ===================== DRAGONFISH_CFD (M1T0O1\ZOOLOGIC) ===================== */
+    /* ===================== DRAGONFISH_CFD (DESKTOP-OA4GU6I) ===================== */
     SELECT CONVERT(VARCHAR(19), GETDATE(), 120) AS Fecha
-        , '00:00:00'        AS HORA
-        , ''                AS COMPROBANTE
-        , NULL              AS PUNTO_VENTA
-        , COART             AS ID_ART
-        , TALLE             AS ID_TALLE
-        , COCOL             AS ID_COLOR
-        , COCOD             AS ID_COMB
-        , COCANT            AS CANT
-        , NULL              AS MONTO
-        , ENTRANSITO
+        , '00:00:00'                        AS HORA
+        , ''                                AS COMPROBANTE
+        , NULL                              AS PUNTO_VENTA
+        , Q.COART COLLATE DATABASE_DEFAULT  AS ID_ART
+        , Q.TALLE COLLATE DATABASE_DEFAULT  AS ID_TALLE
+        , Q.COCOL COLLATE DATABASE_DEFAULT  AS ID_COLOR
+        , Q.COCOD COLLATE DATABASE_DEFAULT  AS ID_COMB
+        , Q.COCANT                          AS CANT
+        , NULL                              AS MONTO
+        , Q.ENTRANSITO
         , 'DRAGONFISH_CFD'            AS Tienda
-        , ''                AS COD_CLIENTE
-        , ''                AS Cliente
-        , 'STOCK'           AS Tipo
-        , ''                AS Observaciones
-        , NULL              AS PROMO
-        , NULL              AS ID_PROMO
-        , NULL              AS DESC_PROMO
-        , NULL              AS VENDEDOR
-    FROM [DRAGONFISH_CFD].ZooLogic.COMB
+        , ''                                AS COD_CLIENTE
+        , ''                                AS Cliente
+        , 'STOCK'                           AS Tipo
+        , ''                                AS Observaciones
+        , NULL                              AS PROMO
+        , NULL                              AS ID_PROMO
+        , NULL                              AS DESC_PROMO
+        , NULL                              AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT COART, TALLE, COCOL, COCOD, COCANT, ENTRANSITO
+        FROM [DRAGONFISH_CFD].ZooLogic.COMB
+    ') AS Q
 
     UNION ALL
 
-    SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
-        , cab.HALTAFW AS HORA
-        , CAST([DRAGONFISH_CFD].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
-        , cab.FPTOVEN AS PUNTO_VENTA
-        , FART        AS ID_ART
-        , det.TALLE   AS ID_TALLE
-        , CCOLOR      AS ID_COLOR
-        , COALESCE(COMB.COCOD, RTRIM(FART) + ' ' + RTRIM(CCOLOR) + ' ' + RTRIM(det.TALLE)) AS ID_COMB
-        , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
-        , MNTPTOT * SIGNOMOV AS MONTO
-        , 0           AS ENTRANSITO
+    SELECT Q.Fecha          COLLATE DATABASE_DEFAULT AS Fecha
+        , Q.HORA            COLLATE DATABASE_DEFAULT AS HORA
+        , Q.COMPROBANTE     COLLATE DATABASE_DEFAULT AS COMPROBANTE
+        , Q.PUNTO_VENTA
+        , Q.ID_ART          COLLATE DATABASE_DEFAULT AS ID_ART
+        , Q.ID_TALLE        COLLATE DATABASE_DEFAULT AS ID_TALLE
+        , Q.ID_COLOR        COLLATE DATABASE_DEFAULT AS ID_COLOR
+        , Q.ID_COMB         COLLATE DATABASE_DEFAULT AS ID_COMB
+        , Q.CANT
+        , Q.MONTO
+        , 0                                          AS ENTRANSITO
         , 'DRAGONFISH_CFD'      AS Tienda
-        , FPERSON     AS COD_CLIENTE
-        , FCLIENTE    AS Cliente
-        , 'VENTA'     AS Tipo
-        , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
-        , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
-        , PD.PROMO    AS ID_PROMO
-        , P.DESCRIP   AS DESC_PROMO
-        , V.CLNOM     AS VENDEDOR
-    FROM [DRAGONFISH_CFD].ZooLogic.COMPROBANTEV cab
-    INNER JOIN [DRAGONFISH_CFD].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
-    OUTER APPLY (
-        SELECT TOP 1 x.PROMO, x.CANTIDAD
-        FROM [DRAGONFISH_CFD].ZooLogic.PROMDET x
-        WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
-        ORDER BY x.PROMO
-    ) PD
-    LEFT JOIN [DRAGONFISH_CFD].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
-    LEFT JOIN [DRAGONFISH_CFD].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
-    LEFT JOIN [DRAGONFISH_CFD].ZooLogic.COMB  COMB ON COMB.COART = FART
-                                        AND COMB.COCOL = CCOLOR
-                                        AND COMB.TALLE = det.TALLE
-    WHERE [DRAGONFISH_CFD].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN ('TFC','FEN','TNC','CEN','FCV','NCV')
-      AND FFCH >= '2025-01-01'
+        , Q.COD_CLIENTE     COLLATE DATABASE_DEFAULT AS COD_CLIENTE
+        , Q.Cliente         COLLATE DATABASE_DEFAULT AS Cliente
+        , 'VENTA'                                    AS Tipo
+        , Q.Observaciones   COLLATE DATABASE_DEFAULT AS Observaciones
+        , Q.PROMO
+        , Q.ID_PROMO        COLLATE DATABASE_DEFAULT AS ID_PROMO
+        , Q.DESC_PROMO      COLLATE DATABASE_DEFAULT AS DESC_PROMO
+        , Q.VENDEDOR        COLLATE DATABASE_DEFAULT AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
+            , cab.HALTAFW AS HORA
+            , CAST([DRAGONFISH_CFD].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
+            , cab.FPTOVEN AS PUNTO_VENTA
+            , FART        AS ID_ART
+            , det.TALLE   AS ID_TALLE
+            , CCOLOR      AS ID_COLOR
+            , COALESCE(COMB.COCOD, RTRIM(FART) + '' '' + RTRIM(CCOLOR) + '' '' + RTRIM(det.TALLE)) AS ID_COMB
+            , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
+            , MNTPTOT * SIGNOMOV AS MONTO
+            , FPERSON     AS COD_CLIENTE
+            , FCLIENTE    AS Cliente
+            , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
+            , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
+            , PD.PROMO    AS ID_PROMO
+            , P.DESCRIP   AS DESC_PROMO
+            , V.CLNOM     AS VENDEDOR
+        FROM [DRAGONFISH_CFD].ZooLogic.COMPROBANTEV cab
+        INNER JOIN [DRAGONFISH_CFD].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
+        OUTER APPLY (
+            SELECT TOP 1 x.PROMO, x.CANTIDAD
+            FROM [DRAGONFISH_CFD].ZooLogic.PROMDET x
+            WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
+            ORDER BY x.PROMO
+        ) PD
+        LEFT JOIN [DRAGONFISH_CFD].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
+        LEFT JOIN [DRAGONFISH_CFD].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
+        LEFT JOIN [DRAGONFISH_CFD].ZooLogic.COMB  COMB ON COMB.COART = FART
+                                            AND COMB.COCOL = CCOLOR
+                                            AND COMB.TALLE = det.TALLE
+        WHERE [DRAGONFISH_CFD].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN (''TFC'',''FEN'',''TNC'',''CEN'',''FCV'',''NCV'')
+          AND FFCH >= ''2025-01-01''
+    ') AS Q
 
     UNION ALL
 
-    /* ===================== DRAGONFISH_CFPO (M1T0O1\ZOOLOGIC) ===================== */
+    /* ===================== DRAGONFISH_CFPO (DESKTOP-OA4GU6I) ===================== */
     SELECT CONVERT(VARCHAR(19), GETDATE(), 120) AS Fecha
-        , '00:00:00'        AS HORA
-        , ''                AS COMPROBANTE
-        , NULL              AS PUNTO_VENTA
-        , COART             AS ID_ART
-        , TALLE             AS ID_TALLE
-        , COCOL             AS ID_COLOR
-        , COCOD             AS ID_COMB
-        , COCANT            AS CANT
-        , NULL              AS MONTO
-        , ENTRANSITO
+        , '00:00:00'                        AS HORA
+        , ''                                AS COMPROBANTE
+        , NULL                              AS PUNTO_VENTA
+        , Q.COART COLLATE DATABASE_DEFAULT  AS ID_ART
+        , Q.TALLE COLLATE DATABASE_DEFAULT  AS ID_TALLE
+        , Q.COCOL COLLATE DATABASE_DEFAULT  AS ID_COLOR
+        , Q.COCOD COLLATE DATABASE_DEFAULT  AS ID_COMB
+        , Q.COCANT                          AS CANT
+        , NULL                              AS MONTO
+        , Q.ENTRANSITO
         , 'DRAGONFISH_CFPO'            AS Tienda
-        , ''                AS COD_CLIENTE
-        , ''                AS Cliente
-        , 'STOCK'           AS Tipo
-        , ''                AS Observaciones
-        , NULL              AS PROMO
-        , NULL              AS ID_PROMO
-        , NULL              AS DESC_PROMO
-        , NULL              AS VENDEDOR
-    FROM [DRAGONFISH_CFPO].ZooLogic.COMB
+        , ''                                AS COD_CLIENTE
+        , ''                                AS Cliente
+        , 'STOCK'                           AS Tipo
+        , ''                                AS Observaciones
+        , NULL                              AS PROMO
+        , NULL                              AS ID_PROMO
+        , NULL                              AS DESC_PROMO
+        , NULL                              AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT COART, TALLE, COCOL, COCOD, COCANT, ENTRANSITO
+        FROM [DRAGONFISH_CFPO].ZooLogic.COMB
+    ') AS Q
 
     UNION ALL
 
-    SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
-        , cab.HALTAFW AS HORA
-        , CAST([DRAGONFISH_CFPO].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
-        , cab.FPTOVEN AS PUNTO_VENTA
-        , FART        AS ID_ART
-        , det.TALLE   AS ID_TALLE
-        , CCOLOR      AS ID_COLOR
-        , COALESCE(COMB.COCOD, RTRIM(FART) + ' ' + RTRIM(CCOLOR) + ' ' + RTRIM(det.TALLE)) AS ID_COMB
-        , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
-        , MNTPTOT * SIGNOMOV AS MONTO
-        , 0           AS ENTRANSITO
+    SELECT Q.Fecha          COLLATE DATABASE_DEFAULT AS Fecha
+        , Q.HORA            COLLATE DATABASE_DEFAULT AS HORA
+        , Q.COMPROBANTE     COLLATE DATABASE_DEFAULT AS COMPROBANTE
+        , Q.PUNTO_VENTA
+        , Q.ID_ART          COLLATE DATABASE_DEFAULT AS ID_ART
+        , Q.ID_TALLE        COLLATE DATABASE_DEFAULT AS ID_TALLE
+        , Q.ID_COLOR        COLLATE DATABASE_DEFAULT AS ID_COLOR
+        , Q.ID_COMB         COLLATE DATABASE_DEFAULT AS ID_COMB
+        , Q.CANT
+        , Q.MONTO
+        , 0                                          AS ENTRANSITO
         , 'DRAGONFISH_CFPO'      AS Tienda
-        , FPERSON     AS COD_CLIENTE
-        , FCLIENTE    AS Cliente
-        , 'VENTA'     AS Tipo
-        , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
-        , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
-        , PD.PROMO    AS ID_PROMO
-        , P.DESCRIP   AS DESC_PROMO
-        , V.CLNOM     AS VENDEDOR
-    FROM [DRAGONFISH_CFPO].ZooLogic.COMPROBANTEV cab
-    INNER JOIN [DRAGONFISH_CFPO].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
-    OUTER APPLY (
-        SELECT TOP 1 x.PROMO, x.CANTIDAD
-        FROM [DRAGONFISH_CFPO].ZooLogic.PROMDET x
-        WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
-        ORDER BY x.PROMO
-    ) PD
-    LEFT JOIN [DRAGONFISH_CFPO].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
-    LEFT JOIN [DRAGONFISH_CFPO].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
-    LEFT JOIN [DRAGONFISH_CFPO].ZooLogic.COMB  COMB ON COMB.COART = FART
-                                        AND COMB.COCOL = CCOLOR
-                                        AND COMB.TALLE = det.TALLE
-    WHERE [DRAGONFISH_CFPO].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN ('TFC','FEN','TNC','CEN','FCV','NCV')
-      AND FFCH >= '2025-01-01'
+        , Q.COD_CLIENTE     COLLATE DATABASE_DEFAULT AS COD_CLIENTE
+        , Q.Cliente         COLLATE DATABASE_DEFAULT AS Cliente
+        , 'VENTA'                                    AS Tipo
+        , Q.Observaciones   COLLATE DATABASE_DEFAULT AS Observaciones
+        , Q.PROMO
+        , Q.ID_PROMO        COLLATE DATABASE_DEFAULT AS ID_PROMO
+        , Q.DESC_PROMO      COLLATE DATABASE_DEFAULT AS DESC_PROMO
+        , Q.VENDEDOR        COLLATE DATABASE_DEFAULT AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
+            , cab.HALTAFW AS HORA
+            , CAST([DRAGONFISH_CFPO].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
+            , cab.FPTOVEN AS PUNTO_VENTA
+            , FART        AS ID_ART
+            , det.TALLE   AS ID_TALLE
+            , CCOLOR      AS ID_COLOR
+            , COALESCE(COMB.COCOD, RTRIM(FART) + '' '' + RTRIM(CCOLOR) + '' '' + RTRIM(det.TALLE)) AS ID_COMB
+            , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
+            , MNTPTOT * SIGNOMOV AS MONTO
+            , FPERSON     AS COD_CLIENTE
+            , FCLIENTE    AS Cliente
+            , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
+            , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
+            , PD.PROMO    AS ID_PROMO
+            , P.DESCRIP   AS DESC_PROMO
+            , V.CLNOM     AS VENDEDOR
+        FROM [DRAGONFISH_CFPO].ZooLogic.COMPROBANTEV cab
+        INNER JOIN [DRAGONFISH_CFPO].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
+        OUTER APPLY (
+            SELECT TOP 1 x.PROMO, x.CANTIDAD
+            FROM [DRAGONFISH_CFPO].ZooLogic.PROMDET x
+            WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
+            ORDER BY x.PROMO
+        ) PD
+        LEFT JOIN [DRAGONFISH_CFPO].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
+        LEFT JOIN [DRAGONFISH_CFPO].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
+        LEFT JOIN [DRAGONFISH_CFPO].ZooLogic.COMB  COMB ON COMB.COART = FART
+                                            AND COMB.COCOL = CCOLOR
+                                            AND COMB.TALLE = det.TALLE
+        WHERE [DRAGONFISH_CFPO].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN (''TFC'',''FEN'',''TNC'',''CEN'',''FCV'',''NCV'')
+          AND FFCH >= ''2025-01-01''
+    ') AS Q
 
     UNION ALL
 
-    /* ===================== DRAGONFISH_CFR4 (M1T0O1\ZOOLOGIC) ===================== */
+    /* ===================== DRAGONFISH_CFR4 (DESKTOP-OA4GU6I) ===================== */
     SELECT CONVERT(VARCHAR(19), GETDATE(), 120) AS Fecha
-        , '00:00:00'        AS HORA
-        , ''                AS COMPROBANTE
-        , NULL              AS PUNTO_VENTA
-        , COART             AS ID_ART
-        , TALLE             AS ID_TALLE
-        , COCOL             AS ID_COLOR
-        , COCOD             AS ID_COMB
-        , COCANT            AS CANT
-        , NULL              AS MONTO
-        , ENTRANSITO
+        , '00:00:00'                        AS HORA
+        , ''                                AS COMPROBANTE
+        , NULL                              AS PUNTO_VENTA
+        , Q.COART COLLATE DATABASE_DEFAULT  AS ID_ART
+        , Q.TALLE COLLATE DATABASE_DEFAULT  AS ID_TALLE
+        , Q.COCOL COLLATE DATABASE_DEFAULT  AS ID_COLOR
+        , Q.COCOD COLLATE DATABASE_DEFAULT  AS ID_COMB
+        , Q.COCANT                          AS CANT
+        , NULL                              AS MONTO
+        , Q.ENTRANSITO
         , 'DRAGONFISH_CFR4'            AS Tienda
-        , ''                AS COD_CLIENTE
-        , ''                AS Cliente
-        , 'STOCK'           AS Tipo
-        , ''                AS Observaciones
-        , NULL              AS PROMO
-        , NULL              AS ID_PROMO
-        , NULL              AS DESC_PROMO
-        , NULL              AS VENDEDOR
-    FROM [DRAGONFISH_CFR4].ZooLogic.COMB
+        , ''                                AS COD_CLIENTE
+        , ''                                AS Cliente
+        , 'STOCK'                           AS Tipo
+        , ''                                AS Observaciones
+        , NULL                              AS PROMO
+        , NULL                              AS ID_PROMO
+        , NULL                              AS DESC_PROMO
+        , NULL                              AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT COART, TALLE, COCOL, COCOD, COCANT, ENTRANSITO
+        FROM [DRAGONFISH_CFR4].ZooLogic.COMB
+    ') AS Q
 
     UNION ALL
 
-    SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
-        , cab.HALTAFW AS HORA
-        , CAST([DRAGONFISH_CFR4].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
-        , cab.FPTOVEN AS PUNTO_VENTA
-        , FART        AS ID_ART
-        , det.TALLE   AS ID_TALLE
-        , CCOLOR      AS ID_COLOR
-        , COALESCE(COMB.COCOD, RTRIM(FART) + ' ' + RTRIM(CCOLOR) + ' ' + RTRIM(det.TALLE)) AS ID_COMB
-        , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
-        , MNTPTOT * SIGNOMOV AS MONTO
-        , 0           AS ENTRANSITO
+    SELECT Q.Fecha          COLLATE DATABASE_DEFAULT AS Fecha
+        , Q.HORA            COLLATE DATABASE_DEFAULT AS HORA
+        , Q.COMPROBANTE     COLLATE DATABASE_DEFAULT AS COMPROBANTE
+        , Q.PUNTO_VENTA
+        , Q.ID_ART          COLLATE DATABASE_DEFAULT AS ID_ART
+        , Q.ID_TALLE        COLLATE DATABASE_DEFAULT AS ID_TALLE
+        , Q.ID_COLOR        COLLATE DATABASE_DEFAULT AS ID_COLOR
+        , Q.ID_COMB         COLLATE DATABASE_DEFAULT AS ID_COMB
+        , Q.CANT
+        , Q.MONTO
+        , 0                                          AS ENTRANSITO
         , 'DRAGONFISH_CFR4'      AS Tienda
-        , FPERSON     AS COD_CLIENTE
-        , FCLIENTE    AS Cliente
-        , 'VENTA'     AS Tipo
-        , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
-        , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
-        , PD.PROMO    AS ID_PROMO
-        , P.DESCRIP   AS DESC_PROMO
-        , V.CLNOM     AS VENDEDOR
-    FROM [DRAGONFISH_CFR4].ZooLogic.COMPROBANTEV cab
-    INNER JOIN [DRAGONFISH_CFR4].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
-    OUTER APPLY (
-        SELECT TOP 1 x.PROMO, x.CANTIDAD
-        FROM [DRAGONFISH_CFR4].ZooLogic.PROMDET x
-        WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
-        ORDER BY x.PROMO
-    ) PD
-    LEFT JOIN [DRAGONFISH_CFR4].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
-    LEFT JOIN [DRAGONFISH_CFR4].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
-    LEFT JOIN [DRAGONFISH_CFR4].ZooLogic.COMB  COMB ON COMB.COART = FART
-                                        AND COMB.COCOL = CCOLOR
-                                        AND COMB.TALLE = det.TALLE
-    WHERE [DRAGONFISH_CFR4].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN ('TFC','FEN','TNC','CEN','FCV','NCV')
-      AND FFCH >= '2025-01-01'
+        , Q.COD_CLIENTE     COLLATE DATABASE_DEFAULT AS COD_CLIENTE
+        , Q.Cliente         COLLATE DATABASE_DEFAULT AS Cliente
+        , 'VENTA'                                    AS Tipo
+        , Q.Observaciones   COLLATE DATABASE_DEFAULT AS Observaciones
+        , Q.PROMO
+        , Q.ID_PROMO        COLLATE DATABASE_DEFAULT AS ID_PROMO
+        , Q.DESC_PROMO      COLLATE DATABASE_DEFAULT AS DESC_PROMO
+        , Q.VENDEDOR        COLLATE DATABASE_DEFAULT AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
+            , cab.HALTAFW AS HORA
+            , CAST([DRAGONFISH_CFR4].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
+            , cab.FPTOVEN AS PUNTO_VENTA
+            , FART        AS ID_ART
+            , det.TALLE   AS ID_TALLE
+            , CCOLOR      AS ID_COLOR
+            , COALESCE(COMB.COCOD, RTRIM(FART) + '' '' + RTRIM(CCOLOR) + '' '' + RTRIM(det.TALLE)) AS ID_COMB
+            , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
+            , MNTPTOT * SIGNOMOV AS MONTO
+            , FPERSON     AS COD_CLIENTE
+            , FCLIENTE    AS Cliente
+            , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
+            , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
+            , PD.PROMO    AS ID_PROMO
+            , P.DESCRIP   AS DESC_PROMO
+            , V.CLNOM     AS VENDEDOR
+        FROM [DRAGONFISH_CFR4].ZooLogic.COMPROBANTEV cab
+        INNER JOIN [DRAGONFISH_CFR4].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
+        OUTER APPLY (
+            SELECT TOP 1 x.PROMO, x.CANTIDAD
+            FROM [DRAGONFISH_CFR4].ZooLogic.PROMDET x
+            WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
+            ORDER BY x.PROMO
+        ) PD
+        LEFT JOIN [DRAGONFISH_CFR4].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
+        LEFT JOIN [DRAGONFISH_CFR4].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
+        LEFT JOIN [DRAGONFISH_CFR4].ZooLogic.COMB  COMB ON COMB.COART = FART
+                                            AND COMB.COCOL = CCOLOR
+                                            AND COMB.TALLE = det.TALLE
+        WHERE [DRAGONFISH_CFR4].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN (''TFC'',''FEN'',''TNC'',''CEN'',''FCV'',''NCV'')
+          AND FFCH >= ''2025-01-01''
+    ') AS Q
 
     UNION ALL
 
@@ -1019,66 +1085,88 @@ CREATE OR ALTER VIEW [dbo].[vw_FACT_VENTAS_STOCK] AS
 
     UNION ALL
 
-    /* ===================== DRAGONFISH_LIBERD (M1T0O1\ZOOLOGIC) ===================== */
+    /* ===================== DRAGONFISH_LIBERD (DESKTOP-OA4GU6I) ===================== */
     SELECT CONVERT(VARCHAR(19), GETDATE(), 120) AS Fecha
-        , '00:00:00'        AS HORA
-        , ''                AS COMPROBANTE
-        , NULL              AS PUNTO_VENTA
-        , COART             AS ID_ART
-        , TALLE             AS ID_TALLE
-        , COCOL             AS ID_COLOR
-        , COCOD             AS ID_COMB
-        , COCANT            AS CANT
-        , NULL              AS MONTO
-        , ENTRANSITO
+        , '00:00:00'                        AS HORA
+        , ''                                AS COMPROBANTE
+        , NULL                              AS PUNTO_VENTA
+        , Q.COART COLLATE DATABASE_DEFAULT  AS ID_ART
+        , Q.TALLE COLLATE DATABASE_DEFAULT  AS ID_TALLE
+        , Q.COCOL COLLATE DATABASE_DEFAULT  AS ID_COLOR
+        , Q.COCOD COLLATE DATABASE_DEFAULT  AS ID_COMB
+        , Q.COCANT                          AS CANT
+        , NULL                              AS MONTO
+        , Q.ENTRANSITO
         , 'DRAGONFISH_LIBERD'            AS Tienda
-        , ''                AS COD_CLIENTE
-        , ''                AS Cliente
-        , 'STOCK'           AS Tipo
-        , ''                AS Observaciones
-        , NULL              AS PROMO
-        , NULL              AS ID_PROMO
-        , NULL              AS DESC_PROMO
-        , NULL              AS VENDEDOR
-    FROM [DRAGONFISH_LIBERD].ZooLogic.COMB
+        , ''                                AS COD_CLIENTE
+        , ''                                AS Cliente
+        , 'STOCK'                           AS Tipo
+        , ''                                AS Observaciones
+        , NULL                              AS PROMO
+        , NULL                              AS ID_PROMO
+        , NULL                              AS DESC_PROMO
+        , NULL                              AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT COART, TALLE, COCOL, COCOD, COCANT, ENTRANSITO
+        FROM [DRAGONFISH_LIBERD].ZooLogic.COMB
+    ') AS Q
 
     UNION ALL
 
-    SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
-        , cab.HALTAFW AS HORA
-        , CAST([DRAGONFISH_LIBERD].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
-        , cab.FPTOVEN AS PUNTO_VENTA
-        , FART        AS ID_ART
-        , det.TALLE   AS ID_TALLE
-        , CCOLOR      AS ID_COLOR
-        , COALESCE(COMB.COCOD, RTRIM(FART) + ' ' + RTRIM(CCOLOR) + ' ' + RTRIM(det.TALLE)) AS ID_COMB
-        , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
-        , MNTPTOT * SIGNOMOV AS MONTO
-        , 0           AS ENTRANSITO
+    SELECT Q.Fecha          COLLATE DATABASE_DEFAULT AS Fecha
+        , Q.HORA            COLLATE DATABASE_DEFAULT AS HORA
+        , Q.COMPROBANTE     COLLATE DATABASE_DEFAULT AS COMPROBANTE
+        , Q.PUNTO_VENTA
+        , Q.ID_ART          COLLATE DATABASE_DEFAULT AS ID_ART
+        , Q.ID_TALLE        COLLATE DATABASE_DEFAULT AS ID_TALLE
+        , Q.ID_COLOR        COLLATE DATABASE_DEFAULT AS ID_COLOR
+        , Q.ID_COMB         COLLATE DATABASE_DEFAULT AS ID_COMB
+        , Q.CANT
+        , Q.MONTO
+        , 0                                          AS ENTRANSITO
         , 'DRAGONFISH_LIBERD'      AS Tienda
-        , FPERSON     AS COD_CLIENTE
-        , FCLIENTE    AS Cliente
-        , 'VENTA'     AS Tipo
-        , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
-        , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
-        , PD.PROMO    AS ID_PROMO
-        , P.DESCRIP   AS DESC_PROMO
-        , V.CLNOM     AS VENDEDOR
-    FROM [DRAGONFISH_LIBERD].ZooLogic.COMPROBANTEV cab
-    INNER JOIN [DRAGONFISH_LIBERD].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
-    OUTER APPLY (
-        SELECT TOP 1 x.PROMO, x.CANTIDAD
-        FROM [DRAGONFISH_LIBERD].ZooLogic.PROMDET x
-        WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
-        ORDER BY x.PROMO
-    ) PD
-    LEFT JOIN [DRAGONFISH_LIBERD].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
-    LEFT JOIN [DRAGONFISH_LIBERD].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
-    LEFT JOIN [DRAGONFISH_LIBERD].ZooLogic.COMB  COMB ON COMB.COART = FART
-                                        AND COMB.COCOL = CCOLOR
-                                        AND COMB.TALLE = det.TALLE
-    WHERE [DRAGONFISH_LIBERD].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN ('TFC','FEN','TNC','CEN','FCV','NCV')
-      AND FFCH >= '2025-01-01'
+        , Q.COD_CLIENTE     COLLATE DATABASE_DEFAULT AS COD_CLIENTE
+        , Q.Cliente         COLLATE DATABASE_DEFAULT AS Cliente
+        , 'VENTA'                                    AS Tipo
+        , Q.Observaciones   COLLATE DATABASE_DEFAULT AS Observaciones
+        , Q.PROMO
+        , Q.ID_PROMO        COLLATE DATABASE_DEFAULT AS ID_PROMO
+        , Q.DESC_PROMO      COLLATE DATABASE_DEFAULT AS DESC_PROMO
+        , Q.VENDEDOR        COLLATE DATABASE_DEFAULT AS VENDEDOR
+    FROM OPENQUERY([DESKTOP-OA4GU6I], '
+        SELECT CONVERT(NVARCHAR(30), FFCH, 120) AS Fecha
+            , cab.HALTAFW AS HORA
+            , CAST([DRAGONFISH_LIBERD].Funciones.IdentificadorDeComprobanteParaListado(cab.FACTTIPO, cab.FLETRA, cab.FPTOVEN, cab.FNUMCOMP) AS VARCHAR(26)) AS COMPROBANTE
+            , cab.FPTOVEN AS PUNTO_VENTA
+            , FART        AS ID_ART
+            , det.TALLE   AS ID_TALLE
+            , CCOLOR      AS ID_COLOR
+            , COALESCE(COMB.COCOD, RTRIM(FART) + '' '' + RTRIM(CCOLOR) + '' '' + RTRIM(det.TALLE)) AS ID_COMB
+            , CASE WHEN COMB.COART IS NULL THEN 0 ELSE FCANT * SIGNOMOV END AS CANT
+            , MNTPTOT * SIGNOMOV AS MONTO
+            , FPERSON     AS COD_CLIENTE
+            , FCLIENTE    AS Cliente
+            , CONVERT(VARCHAR(MAX), FOBS) AS Observaciones
+            , ISNULL(PD.CANTIDAD, 0) * SIGNOMOV AS PROMO
+            , PD.PROMO    AS ID_PROMO
+            , P.DESCRIP   AS DESC_PROMO
+            , V.CLNOM     AS VENDEDOR
+        FROM [DRAGONFISH_LIBERD].ZooLogic.COMPROBANTEV cab
+        INNER JOIN [DRAGONFISH_LIBERD].ZooLogic.COMPROBANTEVDET det ON det.codigo = cab.codigo
+        OUTER APPLY (
+            SELECT TOP 1 x.PROMO, x.CANTIDAD
+            FROM [DRAGONFISH_LIBERD].ZooLogic.PROMDET x
+            WHERE x.codigo = cab.codigo AND x.NROITEM = det.NROITEM
+            ORDER BY x.PROMO
+        ) PD
+        LEFT JOIN [DRAGONFISH_LIBERD].ZooLogic.PROMOS P ON P.CODIGO = PD.PROMO
+        LEFT JOIN [DRAGONFISH_LIBERD].ZooLogic.VEN    V ON V.CLCOD  = cab.FVEN
+        LEFT JOIN [DRAGONFISH_LIBERD].ZooLogic.COMB  COMB ON COMB.COART = FART
+                                            AND COMB.COCOL = CCOLOR
+                                            AND COMB.TALLE = det.TALLE
+        WHERE [DRAGONFISH_LIBERD].Funciones.ObtenerIdentificadorDeComprobante(cab.FACTTIPO) IN (''TFC'',''FEN'',''TNC'',''CEN'',''FCV'',''NCV'')
+          AND FFCH >= ''2025-01-01''
+    ') AS Q
 
     UNION ALL
 
