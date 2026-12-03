@@ -309,8 +309,8 @@ export default function CruceDragon() {
         const ua = a.validos[a.validos.length - 1], ub = b.validos[b.validos.length - 1]
         return `${ub?.fecha}${ub?.hora}`.localeCompare(`${ua?.fecha}${ua?.hora}`)
       }),
-      // Retiros en otro local en camino al cliente: facturados y todavía sin entregar (demorados arriba, listos al final)
-      seguimiento: vivos.filter((f) => f.tn && f.tn.nivel >= 1 && f.tn.nivel <= 3).sort((a, b) =>
+      // Retiros en otro local todavía sin entregar, facturados o no (demorados arriba, listos al final)
+      seguimiento: vivos.filter((f) => f.tn && f.tn.nivel <= 3).sort((a, b) =>
         Number(demorado(b.tn)) - Number(demorado(a.tn)) || Number(a.tn!.nivel === 3) - Number(b.tn!.nivel === 3) ||
         (a.tn!.desde ?? '').localeCompare(b.tn!.desde ?? '')),
     }
@@ -321,6 +321,9 @@ export default function CruceDragon() {
   const coincide = (f: Fila) => !q || [String(f.numero), f.cliente, f.entrega.lugar, rem(f.remito), String(f.remito ?? ''), ...f.comprobantes.flatMap((c) => [comp(c), String(c.numero)])]
     .some((v) => String(v ?? '').toUpperCase().includes(q))
   const lista = pestana === 'sin_pedido' ? [] : grupos[pestana].filter(coincide)
+  // Con búsqueda: en qué otras solapas está lo que se busca (la búsqueda es por solapa)
+  const enOtras = q ? PESTANAS.filter((t) => t.id !== pestana && t.id !== 'sin_pedido')
+    .map((t) => ({ ...t, n: grupos[t.id as Exclude<Pestana, 'sin_pedido'>].filter(coincide).length })).filter((t) => t.n > 0) : []
   // Pedidos con retiro en un local que no es 9 de Julio (de ahí sale el stock web: esos no viajan)
   const aMembrete = (f: Fila): PedidoMembrete | null => f.entrega.local ? {
     numero: f.numero, cliente: f.cliente, local: f.entrega.local, remito: f.remito, impreso: f.membrete,
@@ -555,6 +558,17 @@ export default function CruceDragon() {
                   className="h-10 w-full rounded-xl border border-line bg-surface pl-9 pr-3 text-sm text-ink outline-none placeholder:text-sub/70 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500/40" />
               </div>
             </div>
+            {enOtras.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2 text-xs text-sub">
+                {lista.length === 0 && pestana !== 'sin_pedido' ? 'No está en esta solapa; está en:' : 'También está en:'}
+                {enOtras.map((t) => (
+                  <button key={t.id} type="button" onClick={() => { setPestana(t.id); setAbierto(null) }}
+                    className="rounded-full border border-violet-500/40 bg-violet-500/10 px-2.5 py-0.5 font-semibold text-violet-400 hover:bg-violet-500/20">
+                    {t.texto} · {t.n}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="max-h-[36rem] overflow-auto">
               <table className="w-full min-w-[46rem] text-sm">
                 <thead className="sticky top-0 bg-surface text-left text-[11px] uppercase tracking-wide text-sub">
