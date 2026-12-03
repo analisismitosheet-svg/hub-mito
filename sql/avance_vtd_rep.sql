@@ -28,6 +28,8 @@ BEGIN
            coalesce((SELECT sum(round(i.cantidad)) FROM public.pedidos_venta_items i WHERE i.codigo = pv.codigo), 0)::integer AS uni
       FROM public.pedidos_venta pv
      WHERE pv.motivo IN ('VTD', 'REP') AND pv.fecha BETWEEN p_desde AND p_hasta AND NOT coalesce(pv.anulado, false)
+       -- sin franquicias (sql/vtd_sin_franquicias.sql, 03/12/2026)
+       AND NOT (pv.motivo = 'VTD' AND EXISTS (SELECT 1 FROM public.franquicias_clientes fc WHERE fc.cliente_id = btrim(pv.cliente)))
   )
   SELECT p.motivo,
          count(*)::integer,

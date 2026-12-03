@@ -42,6 +42,8 @@ BEGIN
          WHERE x.pedido_codigo = p.codigo ORDER BY x.creado_at DESC LIMIT 1
       ) a ON true
      WHERE p.motivo = 'VTD' AND p.fecha BETWEEN p_desde AND p_hasta AND NOT coalesce(p.anulado, false)
+       -- sin franquicias (sql/vtd_sin_franquicias.sql, 03/12/2026)
+       AND NOT EXISTS (SELECT 1 FROM public.franquicias_clientes fc WHERE fc.cliente_id = btrim(p.cliente))
   ),
   ub AS (
     SELECT upper(btrim(m.codigo)) AS art, string_agg(DISTINCT m.ubicacion, ', ' ORDER BY m.ubicacion) AS ubic
