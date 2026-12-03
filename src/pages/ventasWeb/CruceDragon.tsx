@@ -341,7 +341,8 @@ export default function CruceDragon() {
     numero: f.numero, cliente: f.cliente, local: f.entrega.local, remito: f.remito, impreso: f.membrete,
     factura: (() => { const u = f.validos.filter((c) => c.tipo === 'factura').pop(); return u ? comp(u) : null })(),
   } : null
-  const paraMembrete = lista.map(aMembrete).filter((m): m is PedidoMembrete => !!m && m.local.base !== ORIGEN_WEB)
+  // Membretes: todos los retiros en un local (9 de Julio incluido: no viaja, pero el local lo marca retirado en Transporte)
+  const paraMembrete = lista.map(aMembrete).filter((m): m is PedidoMembrete => !!m)
   const listaSinPedido = sinPedido.filter((c) => !q || [comp(c), String(c.numero), c.cliente, rem(c.remito)].some((v) => String(v ?? '').toUpperCase().includes(q)))
 
   const suma = (xs: Fila[]) => xs.reduce((a, f) => a + Number(f.total ?? 0), 0)
@@ -541,7 +542,7 @@ export default function CruceDragon() {
                   </tbody>
                 </table>
               </div>
-              <p className="mt-1 text-[11px] text-sub/70">Pedidos pagados del rango con retiro en cada local. Tocá un local para filtrar todo por ese local. «En preparación», «En traslado» y «Listos» son los pasos del circuito (factura Dragon → escaneo del transportista → lo recibe el local); los de 9 de Julio, según Tiendanube. Demorados: facturado hace más de 2 días sin salir o más de 1 día en traslado (tocalo para verlos en Seguimiento).</p>
+              <p className="mt-1 text-[11px] text-sub/70">Pedidos pagados del rango con retiro en cada local. Tocá un local para filtrar todo por ese local. «En preparación», «En traslado» y «Listos» son los pasos del circuito (factura Dragon → escaneo del transportista → lo recibe el local → lo marca retirado en Transporte); 9 de Julio no viaja: escaneo del membrete → listo para retirar. Demorados: facturado hace más de 2 días sin salir o más de 1 día en traslado (tocalo para verlos en Seguimiento).</p>
             </div>
           )}
 
@@ -605,8 +606,8 @@ export default function CruceDragon() {
                           <td className="px-3 py-2 font-semibold text-ink">
                             <span className="inline-flex items-center gap-1">
                               <ChevronDown size={13} aria-hidden className={`text-sub transition ${abierto === f.id ? 'rotate-180' : ''}`} />#{f.numero}
-                              {/* Membrete a la vista en la fila (retiros en otro local, los que viajan) */}
-                              {(() => { const m = aMembrete(f); return m && m.local.base !== ORIGEN_WEB && (
+                              {/* Membrete a la vista en la fila (todos los retiros en un local) */}
+                              {(() => { const m = aMembrete(f); return m && (
                                 <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
                                   title={m.impreso ? `Membrete ya impreso ${fechaHora(m.impreso.ultima_at)}${m.impreso.ultima_por ? ` por ${m.impreso.ultima_por}` : ''}` : 'Imprimir membrete para Transporte'}
                                   aria-label={`Imprimir membrete del pedido ${f.numero}`}
@@ -641,7 +642,7 @@ export default function CruceDragon() {
                               {f.entrega.local && (() => { const m = aMembrete(f); return m && (
                                 <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
                                   className="btn-press mt-2 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface2">
-                                  <Printer size={13} aria-hidden /> Membrete para Transporte{m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja)' : ''}
+                                  <Printer size={13} aria-hidden /> Membrete para Transporte{m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja, se marca retirado en Transporte)' : ''}
                                   {m.impreso && <span className="font-semibold text-amber-500">· ya impreso {fechaHora(m.impreso.ultima_at)}{m.impreso.ultima_por ? ` por ${m.impreso.ultima_por}` : ''}</span>}
                                 </button>
                               ) })()}

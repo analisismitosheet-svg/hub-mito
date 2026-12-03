@@ -1,10 +1,14 @@
 /**
- * Circuito de estados de Tiendanube para los pedidos web que RETIRAN EN UN LOCAL (no 9 de Julio).
+ * Circuito de estados de Tiendanube para los pedidos web que RETIRAN EN UN LOCAL.
  * Pedido del usuario, 03/12/2026 (sin el paso «Empaquetada» desde la misma tarde):
  *   factura en Dragon (PV 39)                           -> «En preparación»     (IN_PREPARATION)
  *   lo escanea un transportista (o el depósito central) -> «En traslado»        (TN_ESTADO_TRASLADO)
  *   lo recibe el local destino (RECIBIDO)               -> «Listo para retirar» (READY_FOR_PICKUP)
+ *   el local lo marca retirado en Transporte            -> «Entregado»          (DELIVERED)
+ *                                                          (bultos.retirado_en, pantalla «Retiro bultos web»)
  * El escaneo en 9 de Julio (usuario de local) no mueve el estado: solo queda como último evento.
+ * Retiro en 9 de Julio (no viaja): factura -> En preparación; escaneo del membrete en 9 de Julio o
+ * RECIBIDO -> Listo para retirar; retirado en Transporte -> Entregado.
  *
  *   node scripts/tn-estados.js             mueve los estados (tarea «MITO - Estados Tiendanube», cada 1 min)
  *   node scripts/tn-estados.js --simular   solo muestra lo que haría, no toca Tiendanube
@@ -96,7 +100,7 @@ const baseDe = (opcion) => LOCALES.find(([re]) => re.test(opcion ?? ''))?.[1] ??
 // PACKED (si alguien lo marcó a mano) cuenta como «en preparación»: el transportista lo lleva a «en traslado».
 const NIVEL = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 1, READY_FOR_PICKUP: 3, DELIVERED: 4 }
 if (TRASLADO) NIVEL[TRASLADO] = 2
-const ESTADO_DE = { 1: 'IN_PREPARATION', 2: TRASLADO, 3: 'READY_FOR_PICKUP' }
+const ESTADO_DE = { 1: 'IN_PREPARATION', 2: TRASLADO, 3: 'READY_FOR_PICKUP', 4: 'DELIVERED' }
 const nivelDe = (status) => {
   const s = String(status ?? '').toUpperCase()
   if (s in NIVEL) return NIVEL[s]
@@ -138,7 +142,7 @@ async function tn(metodo, ruta, { params, cuerpo } = {}) {
   throw new Error(`Tiendanube ${ruta}: demasiados 429`)
 }
 
-/** Pedidos pagados de los últimos DIAS días que retiran en un local distinto de 9 de Julio */
+/** Pedidos pagados de los últimos DIAS días que retiran en un local (9 de Julio incluido) */
 async function pedidosRetiro() {
   const desde = new Date(Date.now() - DIAS * 86400000).toISOString()
   const out = []
@@ -149,7 +153,7 @@ async function pedidosRetiro() {
       if (o.status === 'cancelled' || o.shipping_pickup_type !== 'pickup') continue
       const opcion = typeof o.shipping_option === 'string' ? o.shipping_option : o.shipping_option?.name
       const base = baseDe(opcion)
-      if (!base || base === ORIGEN) continue
+      if (!base) continue
       out.push({ id: o.id, numero: Number(o.number), base, pago: String(o.gateway_id ?? '').trim() || null, pagadoAt: o.paid_at ? new Date(o.paid_at).toISOString() : null })
     }
     if (filas.length < 200) break
@@ -220,8 +224,12 @@ async function escaneos() {
     return r.json()
   }
   const desde = new Date(Date.now() - DIAS * 86400000).toISOString()
-  const bultos = await get(`bultos?select=codigo,nro_interno,estado&origen_base_id=eq.${ORIGEN}&nro_interno=like.WEB*&created_at=gte.${desde}`)
-  const nivel = new Map() // pedido -> { nivel: 0 solo escaneo 9 de Julio / 2 en traslado / 3 recibido, ultimo: {evento, quien, at}, eventos: [...] }
+  // retirado_en: lo marca el local en Transporte cuando el cliente se lo lleva (si la columna todavía no existe, sin él)
+  const sel = 'codigo,nro_interno,estado,destino_base_id'
+  const filtro = `origen_base_id=eq.${ORIGEN}&nro_interno=like.WEB*&created_at=gte.${desde}`
+  const bultos = await get(`bultos?select=${sel},retirado_en,retirado_por&${filtro}`)
+    .catch((e) => (/retirado_/.test(e.message) ? get(`bultos?select=${sel}&${filtro}`) : Promise.reject(e)))
+  const nivel = new Map() // pedido -> { nivel: 0 solo escaneo 9 de Julio / 2 en traslado / 3 recibido / 4 retirado, ultimo: {evento, quien, at}, eventos: [...] }
   if (bultos.length === 0) return nivel
   const usuarios = new Map((await get('usuarios?select=id,rol,nombre')).map((u) => [u.id, u]))
   const sumar = (n, v, ev) => {
@@ -232,11 +240,16 @@ async function escaneos() {
     nivel.set(n, x)
   }
   const pedidoDe = new Map()
+  const en9 = new Set() // bultos que retiran en 9 de Julio (no viajan)
   for (const b of bultos) {
     const n = Number(String(b.nro_interno).replace(/^WEB/i, ''))
     if (!Number.isFinite(n) || n <= 0) continue
     pedidoDe.set(b.codigo, n)
-    sumar(n, b.estado === 'RECIBIDO' ? 3 : 0, null)
+    if (b.destino_base_id === ORIGEN) en9.add(b.codigo)
+    sumar(n, b.estado === 'RECIBIDO' || en9.has(b.codigo) ? 3 : 0, null)
+    if (b.retirado_en) {
+      sumar(n, 4, { evento: 'Retirado por el cliente', quien: usuarios.get(b.retirado_por)?.nombre ?? null, at: new Date(b.retirado_en).toISOString() })
+    }
   }
   const codigos = [...pedidoDe.keys()]
   for (let i = 0; i < codigos.length; i += 40) {
@@ -245,9 +258,10 @@ async function escaneos() {
     for (const x of hist) {
       const n = pedidoDe.get(x.codigo)
       const u = usuarios.get(x.usuario_registro_id)
-      // El escaneo en 9 de Julio (usuario de local) no mueve el estado (nivel 0), solo queda como último evento
-      const v = x.estado === 'RECIBIDO' ? 3 : u?.rol === 'TRANSPORTISTA' || u?.rol === 'CENTRAL' ? 2 : 0
-      const evento = v === 3 ? 'Recibido en el local' : v === 2 ? 'Escaneo transporte' : 'Escaneo 9 de Julio'
+      // El escaneo en 9 de Julio (usuario de local) no mueve el estado (nivel 0), solo queda como último evento.
+      // Si retira en 9 de Julio no viaja: cualquier escaneo lo deja listo para retirar.
+      const v = en9.has(x.codigo) || x.estado === 'RECIBIDO' ? 3 : u?.rol === 'TRANSPORTISTA' || u?.rol === 'CENTRAL' ? 2 : 0
+      const evento = en9.has(x.codigo) ? 'Escaneo 9 de Julio (listo para retirar)' : v === 3 ? 'Recibido en el local' : v === 2 ? 'Escaneo transporte' : 'Escaneo 9 de Julio'
       sumar(n, v, { evento, quien: u?.nombre ?? null, at: x.registrado_en ? new Date(x.registrado_en).toISOString() : null })
     }
   }
@@ -262,9 +276,11 @@ async function pasarA(orderId, fo, estado) {
   try {
     await tn('PATCH', ruta, { cuerpo: { status: estado } })
   } catch (e) {
-    const orden = ['UNPACKED', 'IN_PREPARATION', 'PACKED']
+    // Cadena de Tiendanube (el «en traslado» va antes de READY_FOR_PICKUP y no se usa de intermedio)
+    const orden = ['UNPACKED', 'IN_PREPARATION', 'PACKED', 'READY_FOR_PICKUP', 'DELIVERED']
     const desde = orden.indexOf(String(fo.status ?? '').toUpperCase())
-    const intermedios = desde < 0 || estado === 'IN_PREPARATION' ? [] : orden.slice(desde + 1)
+    const hasta = orden.includes(estado) ? orden.indexOf(estado) : orden.indexOf('READY_FOR_PICKUP')
+    const intermedios = desde < 0 || estado === 'IN_PREPARATION' ? [] : orden.slice(desde + 1, hasta).filter((x) => x !== estado)
     if (intermedios.length === 0) throw e
     anotar(`  #${orderId}: no deja pasar directo a ${estado} (${e.message.slice(0, 120)}); paso por ${intermedios.join(' → ')}`)
     for (const s of intermedios) await tn('PATCH', ruta, { cuerpo: { status: s } })
@@ -365,7 +381,9 @@ async function main() {
     }
     fs.mkdirSync(path.dirname(CACHE), { recursive: true })
     fs.writeFileSync(CACHE, JSON.stringify(cache))
-    if (cfg('PUENTE_TOKEN') && SUPABASE_URL) await subirHub(filasHub, cambios, eventosHub)
+    // Con --pedido no se sube: tn_estados_sync_lote reemplaza la ventana completa y borraría los demás
+    // pedidos del hub; la tarea de 1 min lo sube en la pasada siguiente.
+    if (PEDIDO) { /* nada */ } else if (cfg('PUENTE_TOKEN') && SUPABASE_URL) await subirHub(filasHub, cambios, eventosHub)
     else anotar('  sin PUENTE_TOKEN / SUPABASE_URL: no se sube al hub')
   }
   if (PEDIDO) {
