@@ -322,7 +322,7 @@ export default function CortesNuevos() {
     setReparto((r) => ({ ...r, [codigo]: { ...(r[codigo] ?? {}), [k]: v } }))
     setModo('manual')
   }
-  /* ---------- Tildes «completo»: cliente (fila) o talle (columna) del color elegido ---------- */
+  /* ---------- Tilde «completo» del cliente (fila) en el color elegido ---------- */
   const celdas = (filtro: (p: PedidoCorte, t: string) => boolean) => {
     const out: { cod: string; k: string; pe: number }[] = []
     if (!datos) return out
@@ -348,7 +348,6 @@ export default function CortesNuevos() {
     setModo('manual')
   }
   const delCliente = (cod: string) => celdas((p) => p.cab.codigo === cod)
-  const delTalle = (t: string) => celdas((_, tt) => tt === t)
 
   function alternarFuera(codigo: string) {
     setFuera((f) => { const s = new Set(f); if (s.has(codigo)) s.delete(codigo); else s.add(codigo); return s })
@@ -581,18 +580,7 @@ export default function CortesNuevos() {
                     <tr className="text-[11px] uppercase tracking-wide text-sub">
                       <th className="w-8 border-b border-line px-2 py-2" />
                       <th className="border-b border-line px-2 py-2 text-left">Cliente / pedido</th>
-                      {datos.talles.map((t) => {
-                        const cs = delTalle(t)
-                        return (
-                          <th key={t} className="border-b border-line px-1.5 py-2 text-center">
-                            <span className="block">{t}</span>
-                            <label className={`mt-1 inline-flex items-center gap-1 text-[10px] font-semibold normal-case tracking-normal ${cs.length ? 'cursor-pointer' : 'opacity-30'}`} title={`Completar el talle ${t} a todos los clientes`}>
-                              <input type="checkbox" checked={estaCompleto(cs)} disabled={!cs.length} onChange={() => alternarCompleto(cs)} className="h-3.5 w-3.5 accent-emerald-500" />
-                              Todo
-                            </label>
-                          </th>
-                        )
-                      })}
+                      {datos.talles.map((t) => <th key={t} className="border-b border-line px-1.5 py-2 text-center">{t}</th>)}
                       <th className="border-b border-line px-2 py-2 text-center">Total<span className="block text-[10px] font-semibold normal-case tracking-normal">✓ = completo</span></th>
                       <th className="border-b border-line px-2 py-2 text-center">Pedido de venta</th>
                     </tr>
