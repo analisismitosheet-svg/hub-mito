@@ -26,6 +26,7 @@ import PedidosVenta from '@/pages/PedidosVenta'
 import SeguimientoPedidos from '@/pages/SeguimientoPedidos'
 import CancelacionesVenta from '@/pages/CancelacionesVenta'
 import EstadoPedidosVenta from '@/pages/EstadoPedidosVenta'
+import CortesNuevos from '@/pages/CortesNuevos'
 import Mayorista from '@/pages/Mayorista'
 import MiRepo from '@/pages/MiRepo'
 import Deposito from '@/pages/Deposito'
@@ -345,6 +346,14 @@ export default function App() {
             element={
               <PermissionRoute permiso="pedidos_venta.view">
                 <EstadoPedidosVenta />
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/mayorista/cortes-nuevos"
+            element={
+              <PermissionRoute permiso="pedidos_venta.view">
+                <CortesNuevos />
               </PermissionRoute>
             }
           />

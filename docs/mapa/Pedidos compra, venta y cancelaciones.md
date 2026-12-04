@@ -42,3 +42,10 @@ Todo es copia de Dragonfish sincronizada por el puente ([[Puente SQL y syncs]]).
 - **Anulados en Dragon** (`sql/pedidos_venta_anulados.sql`, 20/11/2026): Dragon, al anular (`ANULADO=1`), le borra al pedido líneas, cliente y total, así que el sync (cabecera JOIN detalle) no lo volvía a ver y el hub lo seguía mostrando vigente. Ahora `sync-pedidos-venta.js` lee los anulados aparte y llama a `pedidos_venta_marcar_anulados` (anulado = true + `anulado_por`/`anulado_at` de UMODIFW/FMODIFW/HMODIFW), conservando lo copiado; la copia completa ya no los borra. En pantalla: chip «ANULADO · falta el motivo», total tachado, «Pedir armado» desactivado y un cartel que pide **¿Por qué se anuló?** (`pedido_venta_motivo_anulacion`, cualquiera con `pedidos_venta.view`; guarda quién y cuándo, se puede cambiar).
 - Borrar/anular un pedido **desde** el hub no se puede: la API de Dragon da 404 para GET/DELETE `/Pedido/{código}/` (re-probado 20/11 con el 10689). Pendiente de Zoo Logic.
 - Sync: `api/pedidos-sync.ts?tipo=compra|venta` (antes eran dos funciones).
+
+## Cortes nuevos (`/mayorista/cortes-nuevos`, 04/12/2026)
+- `CortesNuevos.tsx`, permiso `pedidos_venta.view` (marcar: admin o `pedidos_venta.separar`), en el menú de Mayorista. Maqueta `mockups/cortes-nuevos.html`.
+- Se busca un artículo (sugiere los que tienen más clientes esperando) y se ven todos los pedidos con saldo, por cliente × color × talle, más viejo primero.
+- **Pendiente** = `min(saldo, pedido − separado)` por SKU (`estado_pedidos_items` + `pedidos_venta_separado`). **Stock libre** = `/api/sql/stock-mito` del artículo menos lo separado que todavía tiene saldo (sigue en el depósito).
+- Reparto: más viejo primero / proporcional / manual (escribir un número pasa a manual); destildar un cliente lo deja afuera.
+- **Marcar armado** (por cliente) suma lo asignado a `pedidos_venta_separado` con `marcar_separado_pedido` (todos los colores del artículo) → se ve en la columna Separado de Pedidos de venta. «Deshacer» vuelve a la cantidad anterior. No crea armados ni toca `mayorista_armados`.

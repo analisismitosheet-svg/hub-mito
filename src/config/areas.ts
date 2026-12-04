@@ -72,6 +72,7 @@ import {
   BarChart3,
   ClipboardCheck,
   ListChecks,
+  Scissors,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 
@@ -486,6 +487,17 @@ export const APPS: AppDef[] = [
     kind: 'internal',
     target: '/mayorista/estado-pedidos',
     color: '#0891b2',
+    permiso: 'pedidos_venta.view',
+  },
+  {
+    id: 'mayorista-cortes-nuevos',
+    areaId: 'mayorista',
+    title: 'Cortes nuevos',
+    description: 'Buscá un artículo que entró y repartí el corte entre los clientes que lo tienen pendiente; se marca como separado en Pedidos de venta.',
+    icon: Scissors,
+    kind: 'internal',
+    target: '/mayorista/cortes-nuevos',
+    color: '#a21caf',
     permiso: 'pedidos_venta.view',
   },
   {

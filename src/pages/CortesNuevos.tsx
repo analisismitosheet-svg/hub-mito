@@ -1,0 +1,657 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Loader2, Search, RefreshCw, Scissors, Check, Undo2, ExternalLink, X } from 'lucide-react'
+import Layout from '@/components/Layout'
+import BackButton from '@/components/BackButton'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
+
+/**
+ * ============================================================
+ *  Mayorista > Cortes nuevos (mockups/cortes-nuevos.html)
+ * ============================================================
+ * Se busca un artículo que entró y se ven todos los pedidos de venta que lo
+ * tienen pendiente, por cliente, color y talle, para repartir el corte.
+ *
+ * - Pendiente = saldo de Dragon (estado_pedidos_items.saldo, el mismo de
+ *   Estado de pedidos) menos lo que ya se marcó Separado en Pedidos de venta:
+ *   min(saldo, pedido − separado).
+ * - Stock = depósito MITO por SKU (/api/sql/stock-mito). Lo ya separado y
+ *   todavía no remitido sigue en el depósito, así que se descuenta: libre.
+ * - «Marcar armado» va por cliente y escribe en pedidos_venta_separado
+ *   (RPC marcar_separado_pedido, admin o pedidos_venta.separar): la línea se
+ *   pinta en la columna Separado de Pedidos de venta. No le pide nada al piso.
+ */
+
+interface FilaSaldo {
+  codigo: string
+  articulo: string | null
+  descripcion: string | null
+  color: string | null
+  color_nombre: string | null
+  talle: string | null
+  pedido: number | null
+  saldo: number | null
+}
+interface Cabecera {
+  codigo: string
+  numero: number | null
+  fecha: string | null
+  cliente: string | null
+  cliente_nombre: string | null
+  motivo: string | null
+}
+interface Linea { pedido: number; saldo: number; sep: number }
+interface PedidoCorte { cab: Cabecera; lineas: Map<string, Linea> }
+type Modo = 'fifo' | 'prop' | 'manual'
+type Reparto = Record<string, Record<string, number>> // codigo -> "color|talle" -> unidades
+
+const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
+const up = (v: unknown) => String(v ?? '').trim().toUpperCase()
+const sku = (c: unknown, t: unknown) => `${up(c)}|${up(t)}`
+const ORDEN_TALLES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL']
+function compararTalles(a: string, b: string) {
+  const ia = ORDEN_TALLES.indexOf(a), ib = ORDEN_TALLES.indexOf(b)
+  if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+  const na = Number(a), nb = Number(b)
+  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb
+  return a.localeCompare(b, 'es', { numeric: true })
+}
+const fechaCorta = (f: string | null) => (f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(2, 4) : '—')
+const diasDesde = (f: string | null) => (f ? Math.max(0, Math.round((Date.now() - new Date(f + 'T12:00:00').getTime()) / 864e5)) : 0)
+
+export default function CortesNuevos() {
+  const { isAdmin, can } = useAuth()
+  const puedeMarcar = isAdmin || can('pedidos_venta.separar')
+
+  const [filas, setFilas] = useState<FilaSaldo[]>([])
+  const [cabs, setCabs] = useState<Map<string, Cabecera>>(new Map())
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [busqueda, setBusqueda] = useState('')
+  const [art, setArt] = useState<string | null>(null)
+
+  const [separados, setSeparados] = useState<Map<string, number | null>>(new Map()) // codigo|color|talle
+  const [stock, setStock] = useState<Map<string, number> | null>(null)
+  const [stockError, setStockError] = useState<string | null>(null)
+  const [cargandoArt, setCargandoArt] = useState(false)
+
+  const [color, setColor] = useState<string>('')
+  const [modo, setModo] = useState<Modo>('fifo')
+  const [fuera, setFuera] = useState<Set<string>>(new Set())
+  const [reparto, setReparto] = useState<Reparto>({})
+  const [ver, setVer] = useState<string | null>(null)
+  const [marcando, setMarcando] = useState<string | null>(null)
+  const [deshacer, setDeshacer] = useState<Record<string, { c: string; t: string; antes: number }[]>>({})
+  const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
+
+  /* ---------- Todo lo pendiente (son pocos cientos de líneas) ---------- */
+  const cargar = useCallback(async () => {
+    if (!supabase) return
+    setCargando(true)
+    setError(null)
+    try {
+      const todas: FilaSaldo[] = []
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error: e } = await supabase
+          .from('estado_pedidos_items')
+          .select('codigo,articulo,descripcion,color,color_nombre,talle,pedido,saldo')
+          .gt('saldo', 0)
+          .order('codigo')
+          .range(desde, desde + 999)
+        if (e) throw e
+        todas.push(...((data ?? []) as FilaSaldo[]))
+        if (!data || data.length < 1000) break
+      }
+      const { data: c, error: e2 } = await supabase
+        .from('estado_pedidos')
+        .select('codigo,numero,fecha,cliente,cliente_nombre,motivo')
+        .gt('u_saldo', 0)
+        .limit(5000)
+      if (e2) throw e2
+      setFilas(todas)
+      setCabs(new Map(((c ?? []) as Cabecera[]).map((x) => [x.codigo, x])))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron cargar los pedidos pendientes.')
+    } finally {
+      setCargando(false)
+    }
+  }, [])
+  useEffect(() => { void cargar() }, [cargar])
+
+  /* ---------- Artículos con saldo (para sugerir) ---------- */
+  const articulos = useMemo(() => {
+    const m = new Map<string, { art: string; desc: string; clientes: Set<string>; saldo: number }>()
+    for (const f of filas) {
+      const a = up(f.articulo)
+      if (!a) continue
+      const x = m.get(a) ?? { art: a, desc: f.descripcion ?? '', clientes: new Set<string>(), saldo: 0 }
+      x.clientes.add(cabs.get(f.codigo)?.cliente ?? f.codigo)
+      x.saldo += Number(f.saldo ?? 0)
+      m.set(a, x)
+    }
+    return [...m.values()].sort((a, b) => b.clientes.size - a.clientes.size || b.saldo - a.saldo)
+  }, [filas, cabs])
+  const q = busqueda.trim().toUpperCase()
+  const sugerencias = useMemo(
+    () => (q ? articulos.filter((a) => a.art.includes(q) || a.desc.toUpperCase().includes(q)) : articulos).slice(0, 12),
+    [articulos, q],
+  )
+
+  function elegir(a: string) {
+    setArt(a)
+    setBusqueda(a)
+    setModo('fifo')
+    setFuera(new Set())
+    setDeshacer({})
+    setAviso(null)
+    setVer(null)
+  }
+  function buscar() {
+    if (!q) return
+    const exacto = articulos.find((a) => a.art === q)
+    elegir(exacto ? exacto.art : sugerencias.length === 1 ? sugerencias[0].art : q)
+  }
+
+  /* ---------- Separado y stock del artículo elegido ---------- */
+  const codigosArt = useMemo(
+    () => (art ? [...new Set(filas.filter((f) => up(f.articulo) === art).map((f) => f.codigo))] : []),
+    [filas, art],
+  )
+  const cargarSeparados = useCallback(async () => {
+    if (!supabase || !art || !codigosArt.length) { setSeparados(new Map()); return }
+    const m = new Map<string, number | null>()
+    for (let i = 0; i < codigosArt.length; i += 200) {
+      const { data } = await supabase
+        .from('pedidos_venta_separado')
+        .select('codigo,color,talle,cantidad')
+        .eq('articulo', art)
+        .in('codigo', codigosArt.slice(i, i + 200))
+      for (const s of (data ?? []) as { codigo: string; color: string; talle: string; cantidad: number | null }[]) {
+        m.set(`${s.codigo}|${sku(s.color, s.talle)}`, s.cantidad)
+      }
+    }
+    setSeparados(m)
+  }, [art, codigosArt])
+
+  useEffect(() => {
+    if (!art || !supabase) return
+    let vivo = true
+    setCargandoArt(true)
+    setStock(null)
+    setStockError(null)
+    void (async () => {
+      await cargarSeparados()
+      try {
+        const { data } = await supabase!.auth.getSession()
+        const r = await fetch(`/api/sql/stock-mito?articulos=${encodeURIComponent(art)}`, {
+          headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+        })
+        const cuerpo = (await r.json().catch(() => null)) as { filas?: { a: string; c: string; t: string; s: number }[]; error?: string } | null
+        if (!r.ok || !cuerpo?.filas) throw new Error(cuerpo?.error ?? `Error ${r.status}`)
+        const m = new Map<string, number>()
+        for (const f of cuerpo.filas) if (up(f.a) === art) m.set(sku(f.c, f.t), (m.get(sku(f.c, f.t)) ?? 0) + Number(f.s || 0))
+        if (vivo) setStock(m)
+      } catch (e) {
+        if (vivo) { setStock(new Map()); setStockError(e instanceof Error ? e.message : 'No se pudo traer el stock') }
+      } finally {
+        if (vivo) setCargandoArt(false)
+      }
+    })()
+    return () => { vivo = false }
+  }, [art, cargarSeparados])
+
+  /* ---------- Armado de la grilla ---------- */
+  const datos = useMemo(() => {
+    if (!art) return null
+    const pedidos = new Map<string, PedidoCorte>()
+    const colores = new Map<string, string>()
+    const talles = new Set<string>()
+    let desc = ''
+    for (const f of filas) {
+      if (up(f.articulo) !== art) continue
+      desc ||= f.descripcion ?? ''
+      const cab = cabs.get(f.codigo) ?? { codigo: f.codigo, numero: null, fecha: null, cliente: null, cliente_nombre: null, motivo: null }
+      const p = pedidos.get(f.codigo) ?? { cab, lineas: new Map<string, Linea>() }
+      const k = sku(f.color, f.talle)
+      const l = p.lineas.get(k) ?? { pedido: 0, saldo: 0, sep: 0 }
+      l.pedido += Number(f.pedido ?? 0)
+      l.saldo += Number(f.saldo ?? 0)
+      p.lineas.set(k, l)
+      pedidos.set(f.codigo, p)
+      colores.set(up(f.color), f.color_nombre?.trim() || up(f.color) || 'Sin color')
+      talles.add(up(f.talle))
+    }
+    for (const [codigo, p] of pedidos) {
+      for (const [k, l] of p.lineas) {
+        const s = separados.get(`${codigo}|${k}`)
+        l.sep = s === undefined ? 0 : Math.round(s ?? l.pedido)
+      }
+    }
+    const lista = [...pedidos.values()].sort(
+      (a, b) => (a.cab.fecha ?? '').localeCompare(b.cab.fecha ?? '') || (a.cab.numero ?? 0) - (b.cab.numero ?? 0),
+    )
+    return {
+      desc,
+      pedidos: lista,
+      colores: [...colores.entries()].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre)),
+      talles: [...talles].sort(compararTalles),
+    }
+  }, [art, filas, cabs, separados])
+
+  const pend = (p: PedidoCorte, k: string) => {
+    const l = p.lineas.get(k)
+    return l ? Math.max(0, Math.min(l.saldo, l.pedido - l.sep)) : 0
+  }
+  /** Stock libre: depósito menos lo separado que todavía no salió */
+  const libre = useCallback(
+    (k: string) => {
+      if (!datos || !stock) return 0
+      const separadoSinSalir = datos.pedidos.reduce((s, p) => {
+        const l = p.lineas.get(k)
+        return s + (l ? Math.min(l.sep, l.saldo) : 0)
+      }, 0)
+      return Math.max(0, (stock.get(k) ?? 0) - separadoSinSalir)
+    },
+    [datos, stock],
+  )
+
+  useEffect(() => {
+    if (datos && !datos.colores.some((c) => c.id === color)) setColor(datos.colores[0]?.id ?? '')
+  }, [datos, color])
+
+  // Reparto automático (más viejo primero / proporcional). En manual no se pisa lo escrito.
+  useEffect(() => {
+    if (!datos || !stock || modo === 'manual') return
+    const r: Reparto = {}
+    for (const p of datos.pedidos) r[p.cab.codigo] = {}
+    for (const c of datos.colores) {
+      for (const t of datos.talles) {
+        const k = sku(c.id, t)
+        let disp = libre(k)
+        const act = datos.pedidos.filter((p) => !fuera.has(p.cab.codigo) && pend(p, k) > 0)
+        if (modo === 'fifo') {
+          for (const p of act) { const n = Math.min(disp, pend(p, k)); r[p.cab.codigo][k] = n; disp -= n }
+        } else {
+          const tot = act.reduce((s, p) => s + pend(p, k), 0)
+          if (tot <= disp) { for (const p of act) r[p.cab.codigo][k] = pend(p, k); continue }
+          let usado = 0
+          for (const p of act) { const n = Math.floor((pend(p, k) * disp) / tot); r[p.cab.codigo][k] = n; usado += n }
+          let resto = disp - usado
+          for (const p of act) { if (resto <= 0) break; if (r[p.cab.codigo][k] < pend(p, k)) { r[p.cab.codigo][k]++; resto-- } }
+        }
+      }
+    }
+    setReparto(r)
+  }, [datos, stock, modo, fuera, libre])
+
+  const asig = (codigo: string, k: string) => (fuera.has(codigo) ? 0 : reparto[codigo]?.[k] ?? 0)
+  const totCol = (k: string) => (datos ? datos.pedidos.reduce((s, p) => s + asig(p.cab.codigo, k), 0) : 0)
+  const excedidos = useMemo(() => {
+    if (!datos || !stock) return []
+    const out: string[] = []
+    for (const c of datos.colores) for (const t of datos.talles) if (totCol(sku(c.id, t)) > libre(sku(c.id, t))) out.push(`${c.nombre} ${t}`)
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datos, stock, reparto, fuera, libre])
+
+  function escribir(codigo: string, k: string, valor: string, tope: number) {
+    const v = Math.max(0, Math.min(tope, Math.round(Number(valor) || 0)))
+    setReparto((r) => ({ ...r, [codigo]: { ...(r[codigo] ?? {}), [k]: v } }))
+    setModo('manual')
+  }
+  function alternarFuera(codigo: string) {
+    setFuera((f) => { const s = new Set(f); if (s.has(codigo)) s.delete(codigo); else s.add(codigo); return s })
+  }
+
+  /* ---------- Marcar armado = Separado en Pedidos de venta ---------- */
+  async function marcar(p: PedidoCorte) {
+    if (!supabase || !art || !puedeMarcar) return
+    const codigo = p.cab.codigo
+    const cambios: { c: string; t: string; antes: number; nuevo: number }[] = []
+    for (const [k, l] of p.lineas) {
+      const v = asig(codigo, k)
+      if (v <= 0) continue
+      const [c, t] = k.split('|')
+      cambios.push({ c, t, antes: l.sep, nuevo: Math.min(l.pedido, l.sep + v) })
+    }
+    if (!cambios.length) return
+    setMarcando(codigo)
+    setAviso(null)
+    let falla: string | null = null
+    for (const x of cambios) {
+      const { error: e } = await supabase.rpc('marcar_separado_pedido', {
+        p_codigo: codigo, p_articulo: art, p_color: x.c, p_talle: x.t, p_cantidad: x.nuevo,
+      })
+      if (e) { falla = e.message; break }
+    }
+    setDeshacer((d) => ({ ...d, [codigo]: cambios.map(({ c, t, antes }) => ({ c, t, antes })) }))
+    setReparto((r) => ({ ...r, [codigo]: {} }))
+    await cargarSeparados()
+    setMarcando(null)
+    setVer(codigo)
+    const nombre = p.cab.cliente_nombre || p.cab.cliente || ''
+    setAviso(falla
+      ? { ok: false, texto: `No se pudo marcar todo: ${falla}` }
+      : { ok: true, texto: `${nombre}: pedido N° ${p.cab.numero ?? '—'} marcado en Pedidos de venta (${n0.format(cambios.reduce((s, x) => s + x.nuevo - x.antes, 0))} u.).` })
+  }
+  async function deshacerMarca(p: PedidoCorte) {
+    if (!supabase || !art) return
+    const codigo = p.cab.codigo
+    const lista = deshacer[codigo]
+    if (!lista) return
+    setMarcando(codigo)
+    for (const x of lista) {
+      await supabase.rpc('marcar_separado_pedido', { p_codigo: codigo, p_articulo: art, p_color: x.c, p_talle: x.t, p_cantidad: x.antes })
+    }
+    setDeshacer((d) => { const n = { ...d }; delete n[codigo]; return n })
+    await cargarSeparados()
+    setMarcando(null)
+    setAviso({ ok: true, texto: `Se deshizo la marca del pedido N° ${p.cab.numero ?? '—'}.` })
+  }
+
+  /* ---------- Totales ---------- */
+  const tot = useMemo(() => {
+    if (!datos) return null
+    let pendiente = 0, separado = 0, aSeparar = 0, stockLibre = 0
+    for (const p of datos.pedidos) for (const [k, l] of p.lineas) { pendiente += pend(p, k); separado += Math.min(l.sep, l.saldo); aSeparar += asig(p.cab.codigo, k) }
+    for (const c of datos.colores) for (const t of datos.talles) stockLibre += libre(sku(c.id, t))
+    return { pendiente, separado, aSeparar, stockLibre }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datos, reparto, fuera, libre])
+
+  const colorSel = datos?.colores.find((c) => c.id === color)
+  const pedidosColor = datos ? datos.pedidos.filter((p) => datos.talles.some((t) => p.lineas.has(sku(color, t)))) : []
+  const pedidoVer = datos?.pedidos.find((p) => p.cab.codigo === ver) ?? pedidosColor[0] ?? null
+
+  return (
+    <Layout>
+      <BackButton />
+      <header className="mb-3 mt-2 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink"><Scissors size={22} aria-hidden className="text-fuchsia-400" /> Cortes nuevos</h1>
+          <p className="text-sm text-sub">Buscá un artículo que entró y repartí el corte entre los clientes que lo tienen pendiente.</p>
+        </div>
+        <button
+          onClick={() => { void cargar(); if (art) void cargarSeparados() }}
+          disabled={cargando}
+          className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-ink transition hover:bg-surface2 disabled:opacity-60"
+        >
+          <RefreshCw size={15} aria-hidden className={cargando ? 'animate-spin' : ''} /> Actualizar
+        </button>
+      </header>
+
+      {error && <p role="alert" className="mb-3 rounded-xl border border-brand-600/30 bg-brand-600/10 p-3 text-sm text-brand-400">{error}</p>}
+
+      {/* ---------- Buscador ---------- */}
+      <div className="rounded-2xl border border-line bg-surface p-3">
+        <form onSubmit={(e) => { e.preventDefault(); buscar() }} className="relative">
+          <Search size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sub" />
+          <input
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Código del artículo (o parte de la descripción) y Enter"
+            aria-label="Buscar artículo"
+            className="h-12 w-full rounded-xl border border-line bg-surface2 pl-10 pr-10 text-base font-semibold text-ink outline-none transition placeholder:font-normal placeholder:text-sub/70 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500/40"
+          />
+          {busqueda && (
+            <button type="button" aria-label="Limpiar" onClick={() => { setBusqueda(''); setArt(null) }} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-sub hover:bg-surface">
+              <X size={16} />
+            </button>
+          )}
+        </form>
+        {(!art || q !== art) && (
+          <div className="mt-2.5">
+            <p className="mb-1.5 text-xs font-medium text-sub">{q ? 'Coinciden:' : 'Con más clientes esperando:'}</p>
+            {cargando ? (
+              <p className="flex items-center gap-2 text-sm text-sub"><Loader2 size={14} className="animate-spin" /> Cargando pedidos pendientes…</p>
+            ) : sugerencias.length === 0 ? (
+              <p className="text-sm text-sub">Ningún pedido pendiente tiene ese artículo. Si recién entró, va directo a stock.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {sugerencias.map((a) => (
+                  <button key={a.art} onClick={() => elegir(a.art)} className="rounded-full border border-line bg-surface2 px-3 py-1.5 text-left text-xs font-semibold text-ink transition hover:border-fuchsia-400/50">
+                    {a.art} <span className="font-normal text-sub">· {a.desc.slice(0, 32)} · {a.clientes.size} cli · {n0.format(a.saldo)} u.</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {art && datos && datos.pedidos.length === 0 && !cargando && (
+        <p className="mt-3 rounded-2xl border border-line bg-surface px-4 py-10 text-center text-sm text-sub">
+          <b className="block text-base text-ink">Sin pedidos pendientes para {art}</b>
+          Ningún cliente tiene saldo de este artículo.
+        </p>
+      )}
+
+      {art && datos && datos.pedidos.length > 0 && tot && (
+        <>
+          {/* ---------- Artículo ---------- */}
+          <section className="mt-3 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-4">
+            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl border border-line bg-gradient-to-br from-fuchsia-500/30 to-brand-600/20 text-center font-display text-[11px] font-bold leading-tight text-ink">{art}</div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-sub">Artículo {art}</p>
+              <h2 className="font-display text-xl font-bold text-ink">{datos.desc || art}</h2>
+              <p className="text-xs text-sub">{datos.pedidos.length} pedidos con saldo · {datos.colores.length} colores · talles {datos.talles.join(' ')}</p>
+            </div>
+            <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:grid-cols-4">
+              {([
+                ['Stock libre', stock ? tot.stockLibre : null, '#38bdf8'],
+                ['Pendiente', tot.pendiente, '#f59e0b'],
+                ['A separar', tot.aSeparar, '#e2e8f0'],
+                ['Ya separado', tot.separado, '#22c55e'],
+              ] as const).map(([t, v, c]) => (
+                <div key={t} className="rounded-xl border border-line bg-surface2 px-3 py-2 text-right">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wide text-sub">{t}</p>
+                  <p className="font-display text-xl font-bold tabular-nums" style={{ color: c }}>{v === null ? <Loader2 size={16} className="ml-auto animate-spin" /> : n0.format(v)}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {stockError && <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-300">No se pudo traer el stock ({stockError}). Se puede repartir a mano.</p>}
+          {aviso && (
+            <p role="status" className={`mt-2 rounded-xl border p-2.5 text-sm ${aviso.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400' : 'border-brand-600/30 bg-brand-600/10 text-brand-400'}`}>{aviso.texto}</p>
+          )}
+
+          <div className="mt-3 grid items-start gap-4 pb-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+            {/* ---------- Grilla ---------- */}
+            <section className="min-w-0 rounded-2xl border border-line bg-surface">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {datos.colores.map((c) => {
+                    const p = datos.pedidos.reduce((s, x) => s + datos.talles.reduce((y, t) => y + pend(x, sku(c.id, t)), 0), 0)
+                    const st = datos.talles.reduce((y, t) => y + libre(sku(c.id, t)), 0)
+                    const on = c.id === color
+                    return (
+                      <button key={c.id} onClick={() => setColor(c.id)} className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${on ? 'border-fuchsia-400/60 bg-fuchsia-500/15 text-ink' : 'border-line text-sub hover:bg-surface2'}`}>
+                        {c.nombre} <span className="ml-1 rounded-full bg-surface2 px-1.5 py-0.5 font-semibold tabular-nums">{stock ? n0.format(st) : '…'} / {n0.format(p)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-sub">Reparto</span>
+                  <div className="inline-flex rounded-xl border border-line bg-surface2 p-0.5">
+                    {([['fifo', 'Más viejo primero'], ['prop', 'Proporcional'], ['manual', 'Manual']] as const).map(([m, t]) => (
+                      <button key={m} onClick={() => setModo(m)} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${modo === m ? 'bg-surface text-ink shadow-soft' : 'text-sub'}`}>{t}</button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-separate border-spacing-0 text-sm">
+                  <thead>
+                    <tr className="text-[11px] uppercase tracking-wide text-sub">
+                      <th className="w-8 border-b border-line px-2 py-2" />
+                      <th className="border-b border-line px-2 py-2 text-left">Cliente / pedido</th>
+                      {datos.talles.map((t) => <th key={t} className="border-b border-line px-1.5 py-2 text-center">{t}</th>)}
+                      <th className="border-b border-line px-2 py-2 text-center">Total</th>
+                      <th className="border-b border-line px-2 py-2 text-center">Pedido de venta</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pedidosColor.map((p) => {
+                      const cod = p.cab.codigo
+                      const out = fuera.has(cod)
+                      const pc = datos.talles.reduce((s, t) => s + pend(p, sku(color, t)), 0)
+                      const sc = datos.talles.reduce((s, t) => s + asig(cod, sku(color, t)), 0)
+                      const sepCol = datos.talles.reduce((s, t) => s + (p.lineas.get(sku(color, t))?.sep ?? 0), 0)
+                      const todoArt = [...p.lineas.keys()].reduce((s, k) => s + asig(cod, k), 0)
+                      const d = diasDesde(p.cab.fecha)
+                      return (
+                        <tr key={cod} className={`${out ? 'opacity-40' : ''} ${deshacer[cod] ? 'bg-emerald-500/5' : ''} hover:bg-surface2/50`}>
+                          <td className="border-b border-line/60 px-2 py-2 text-center">
+                            <input type="checkbox" checked={!out} onChange={() => alternarFuera(cod)} aria-label="Incluir en el corte" className="h-4 w-4 accent-fuchsia-500" />
+                          </td>
+                          <td className="border-b border-line/60 px-2 py-2">
+                            <button onClick={() => setVer(cod)} className="text-left">
+                              <span className="block font-display text-[14px] font-bold leading-tight text-ink">{p.cab.cliente_nombre || p.cab.cliente || '—'}</span>
+                              <span className="block text-[11px] text-sub">
+                                {p.cab.cliente} · N° {p.cab.numero ?? '—'} · <span className={d > 30 ? 'text-brand-400' : ''}>{fechaCorta(p.cab.fecha)} ({d} d)</span>
+                                {p.cab.motivo && <span className="ml-1 rounded bg-surface2 px-1 font-bold">{p.cab.motivo}</span>}
+                                {sepCol > 0 && <span className="ml-1 font-semibold text-emerald-400">· {sepCol} ya separadas</span>}
+                              </span>
+                            </button>
+                          </td>
+                          {datos.talles.map((t) => {
+                            const k = sku(color, t)
+                            const pe = pend(p, k)
+                            if (!p.lineas.has(k)) return <td key={t} className="border-b border-line/60 text-center text-sub/40">—</td>
+                            if (pe === 0) return <td key={t} className="border-b border-line/60 text-center text-[11px] font-bold text-emerald-400">✓</td>
+                            const v = asig(cod, k)
+                            const over = v > 0 && totCol(k) > libre(k)
+                            const cls = over ? 'border-brand-500 bg-brand-600/15 text-brand-300' : v >= pe ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : v > 0 ? 'border-amber-500/60 bg-amber-500/10 text-amber-300' : 'border-line text-sub'
+                            return (
+                              <td key={t} className="border-b border-line/60 px-1 py-1.5 text-center">
+                                <span className="block text-[10px] font-semibold text-sub">pide {pe}</span>
+                                <input
+                                  type="number" inputMode="numeric" min={0} max={pe} value={v} disabled={out}
+                                  onChange={(e) => escribir(cod, k, e.target.value, pe)}
+                                  aria-label={`${p.cab.cliente_nombre ?? ''} ${colorSel?.nombre ?? ''} ${t}`}
+                                  className={`h-9 w-14 rounded-lg border bg-surface2 text-center text-[15px] font-bold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-sky-400/40 ${cls}`}
+                                />
+                              </td>
+                            )
+                          })}
+                          <td className="border-b border-line/60 px-2 text-center font-bold tabular-nums text-ink">{sc}<span className="font-normal text-sub"> / {pc}</span></td>
+                          <td className="border-b border-line/60 px-2 py-2 text-center">
+                            {deshacer[cod] ? (
+                              <span className="inline-flex flex-col items-center gap-0.5">
+                                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"><Check size={13} /> Marcado</span>
+                                <button onClick={() => void deshacerMarca(p)} disabled={marcando === cod} className="inline-flex items-center gap-1 text-[11px] text-sub underline"><Undo2 size={11} /> Deshacer</button>
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => void marcar(p)}
+                                disabled={!puedeMarcar || out || todoArt === 0 || excedidos.length > 0 || marcando !== null}
+                                title={!puedeMarcar ? 'Solo admin o quien tenga «Marcar líneas separadas»' : `Marca ${todoArt} u. (todos los colores) como separadas en el pedido de venta`}
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-35"
+                              >
+                                {marcando === cod ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Marcar armado{todoArt > 0 ? ` · ${todoArt}` : ''}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                  <tfoot className="text-xs font-bold">
+                    <tr>
+                      <td /><td className="px-2 py-2 text-left text-ink">A separar</td>
+                      {datos.talles.map((t) => <td key={t} className="text-center tabular-nums text-ink">{totCol(sku(color, t))}</td>)}
+                      <td colSpan={2} />
+                    </tr>
+                    <tr className="text-sky-300">
+                      <td /><td className="px-2 py-2 text-left">Stock libre {colorSel?.nombre.toLowerCase()}</td>
+                      {datos.talles.map((t) => <td key={t} className="text-center tabular-nums">{stock ? libre(sku(color, t)) : '…'}</td>)}
+                      <td colSpan={2} />
+                    </tr>
+                    <tr>
+                      <td /><td className="px-2 py-2 text-left text-sub">Queda</td>
+                      {datos.talles.map((t) => {
+                        const b = libre(sku(color, t)) - totCol(sku(color, t))
+                        return <td key={t} className={`text-center tabular-nums ${b < 0 ? 'text-brand-400' : b > 0 ? 'text-lime-400' : 'text-emerald-400'}`}>{b < 0 ? `faltan ${-b}` : b > 0 ? `sobran ${b}` : '0'}</td>
+                      })}
+                      <td colSpan={2} />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p className="border-t border-line px-3 py-2 text-[11px] text-sub">
+                Verde: le llega todo · Ámbar: parcial · Rojo: se pasa del stock · ✓: ya separado en Pedidos de venta. Tocar un número pasa a Manual.
+                {!puedeMarcar && ' Para marcar hace falta el permiso «Marcar líneas separadas».'}
+              </p>
+            </section>
+
+            {/* ---------- Costado ---------- */}
+            <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-4">
+              {excedidos.length > 0 && (
+                <p className="rounded-xl border border-brand-600/40 bg-brand-600/10 p-2.5 text-xs text-brand-300">Se separa más de lo que hay en <b>{excedidos.join(', ')}</b>. Corregí antes de marcar.</p>
+              )}
+              {pedidoVer && (
+                <div className="rounded-2xl border border-line bg-surface">
+                  <div className="border-b border-line p-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-sub">Así queda en Pedidos de venta</p>
+                    <p className="mt-1 font-display text-[15px] font-bold text-ink">{pedidoVer.cab.cliente_nombre || pedidoVer.cab.cliente}</p>
+                    <Link to={`/mayorista/pedidos-venta?abrir=${encodeURIComponent(pedidoVer.cab.codigo)}`} className="inline-flex items-center gap-1 text-xs text-sky-300 hover:underline">
+                      Pedido N° {pedidoVer.cab.numero ?? '—'} · {fechaCorta(pedidoVer.cab.fecha)} <ExternalLink size={11} />
+                    </Link>
+                  </div>
+                  <ul className="max-h-[50vh] overflow-y-auto">
+                    {[...pedidoVer.lineas.entries()]
+                      .sort(([a], [b]) => { const [ca, ta] = a.split('|'), [cb, tb] = b.split('|'); return ca.localeCompare(cb) || compararTalles(ta, tb) })
+                      .map(([k, l]) => {
+                        const [c, t] = k.split('|')
+                        const nuevo = asig(pedidoVer.cab.codigo, k)
+                        const full = l.sep >= l.pedido
+                        const cls = full ? 'bg-emerald-500/15 text-emerald-300' : l.sep > 0 ? 'bg-amber-500/10 text-amber-300' : 'text-sub'
+                        return (
+                          <li key={k} className={`flex items-center justify-between gap-2 border-b border-line/60 px-3 py-1.5 text-xs last:border-0 ${cls}`}>
+                            <span className="min-w-0 truncate text-ink">{datos.colores.find((x) => x.id === c)?.nombre ?? c} · {t}</span>
+                            <span className="shrink-0 font-bold tabular-nums">
+                              {full ? '✓ ' : ''}{l.sep}/{l.pedido}
+                              {nuevo > 0 && <span className="ml-1 font-semibold text-sky-300">+{nuevo}</span>}
+                            </span>
+                          </li>
+                        )
+                      })}
+                  </ul>
+                  <p className="border-t border-line px-3 py-2 text-[11px] text-sub">Separadas / pedidas. En celeste lo que se suma al marcar.</p>
+                </div>
+              )}
+              <div className="rounded-2xl border border-line bg-surface p-3">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-sub">Por cliente (todos los colores)</p>
+                <ul className="space-y-1.5">
+                  {datos.pedidos.map((p) => {
+                    const pc = [...p.lineas.keys()].reduce((s, k) => s + pend(p, k), 0)
+                    const sc = [...p.lineas.keys()].reduce((s, k) => s + asig(p.cab.codigo, k), 0)
+                    const pct = pc ? Math.round((sc * 100) / pc) : 100
+                    return (
+                      <li key={p.cab.codigo}>
+                        <button onClick={() => setVer(p.cab.codigo)} className={`w-full rounded-lg px-2 py-1.5 text-left transition hover:bg-surface2 ${pedidoVer?.cab.codigo === p.cab.codigo ? 'bg-sky-500/10 ring-1 ring-sky-400/30' : ''} ${fuera.has(p.cab.codigo) ? 'opacity-40' : ''}`}>
+                          <span className="flex justify-between gap-2 text-xs">
+                            <b className="truncate text-ink">{p.cab.cliente_nombre || p.cab.cliente}{deshacer[p.cab.codigo] && <span className="ml-1 text-emerald-400">✓</span>}</b>
+                            <span className="shrink-0 font-bold tabular-nums text-ink">{sc} / {pc} u.</span>
+                          </span>
+                          <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-surface2">
+                            <span className={`block h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+              {cargandoArt && <p className="flex items-center gap-2 text-xs text-sub"><Loader2 size={13} className="animate-spin" /> Trayendo stock y separados…</p>}
+            </aside>
+          </div>
+        </>
+      )}
+    </Layout>
+  )
+}
