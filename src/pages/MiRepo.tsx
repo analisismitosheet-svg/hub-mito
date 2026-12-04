@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ScanLine, Loader2, Store, Check, Undo2, Camera, CameraOff, ChevronRight, AlertTriangle,
-  Play, Pause, Flag, Timer, BellRing, RefreshCcw,
+  Play, Pause, Flag, Timer, BellRing, RefreshCcw, ClipboardCheck,
 } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
@@ -1084,6 +1084,16 @@ export default function MiRepo() {
           className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-orange-500/30 bg-orange-500/10 p-4 text-sm font-semibold text-orange-400"
         >
           <span className="flex items-center gap-2"><ScanLine size={16} aria-hidden /> Mi repo Depósito Indo</span>
+          <ChevronRight size={16} aria-hidden />
+        </Link>
+      )}
+      {/* Control físico: lo hacen los legajos con ubicación Depósito Indo (RR. HH. → Empleados) */}
+      {!asignacionSel && soloPiso && veMiRepoDeposito && (
+        <Link
+          to="/deposito/control-fisico"
+          className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-4 text-sm font-semibold text-cyan-400"
+        >
+          <span className="flex items-center gap-2"><ClipboardCheck size={16} aria-hidden /> Control físico</span>
           <ChevronRight size={16} aria-hidden />
         </Link>
       )}

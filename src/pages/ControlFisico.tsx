@@ -37,7 +37,7 @@ type FiltroLinea = 'todos' | 'faltan' | 'desglosar' | 'dif'
  * Lo hace cualquiera con rol deposito (o legajo de Depósito Indo) y el admin.
  */
 export default function ControlFisico() {
-  const { veMiRepoDeposito, isAdmin } = useAuth()
+  const { veMiRepoDeposito, isAdmin, soloPiso, esLegajo } = useAuth()
   const puedeContar = veMiRepoDeposito || isAdmin
   const [params, setParams] = useSearchParams()
   const factura = params.get('f')
@@ -81,7 +81,14 @@ export default function ControlFisico() {
 
   return (
     <Layout>
-      <BackButton />
+      {soloPiso ? (
+        // Las cuentas de legajo no tienen menú: vuelven a su Mi repo
+        <Link to="/mayorista/mi-repo" className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-sub hover:text-ink">
+          <ArrowLeft size={15} aria-hidden /> Mi repo
+        </Link>
+      ) : (
+        <BackButton />
+      )}
       <div className="mb-3 flex items-center gap-3">
         <div className="rounded-xl border p-2.5" style={{ color: '#0d9488', backgroundColor: '#0d948824', borderColor: '#0d948840' }}>
           <ClipboardCheck size={24} aria-hidden />
@@ -95,9 +102,12 @@ export default function ControlFisico() {
         </button>
       </div>
       {puedeContar && <AvisosCelular texto="Activá los avisos para enterarte cuando terminan un control físico, aunque el celular esté bloqueado." />}
-      <Link to="/deposito/controles-fisicos" className="mb-3 inline-block text-sm font-semibold text-orange-400 hover:underline">
-        Ver todos los controles con detalle y precios →
-      </Link>
+      {/* Precios de compra: no para los legajos del piso */}
+      {!esLegajo && (
+        <Link to="/deposito/controles-fisicos" className="mb-3 inline-block text-sm font-semibold text-orange-400 hover:underline">
+          Ver todos los controles con detalle y precios →
+        </Link>
+      )}
 
       <div className="mb-3 grid grid-cols-3 gap-1.5">
         {([['pendientes', 'Pendientes'], ['en_curso', 'En curso'], ['hechos', 'Hechos']] as const).map(([k, t]) => (
