@@ -70,6 +70,12 @@
       <button data-d="15" class="pbtn rounded-lg px-3 py-1.5">15 días</button>
       <button data-d="30" class="pbtn rounded-lg px-3 py-1.5">30 días</button>
     </div>
+    <div class="glass flex items-center gap-1.5 rounded-xl px-2 py-1 text-xs font-semibold" id="rango">
+      <span class="text-slate-400">Desde</span>
+      <input id="fDesde" type="date" class="rounded-md bg-transparent px-1 py-0.5 text-slate-100 [color-scheme:dark] focus:outline-none">
+      <span class="text-slate-400">Hasta</span>
+      <input id="fHasta" type="date" class="rounded-md bg-transparent px-1 py-0.5 text-slate-100 [color-scheme:dark] focus:outline-none">
+    </div>
     <select id="fOrig" class="glass rounded-xl bg-transparent px-3 py-2 text-xs font-semibold"></select>
     <select id="fDest" class="glass rounded-xl bg-transparent px-3 py-2 text-xs font-semibold"></select>
     <input id="q" placeholder="Buscar remito o artículo…" class="glass w-full rounded-xl px-3 py-2 text-sm placeholder:text-slate-500 focus:outline-none md:w-72">
@@ -195,6 +201,12 @@ const ESTADOS = {
   huerf:{ t:'Entrada sin salida', c:'text-violet-300', b:'bg-violet-500/20 text-violet-300' },
 };
 
+// la fecha de un remito = cuándo salió (o cuándo entró, si no tiene salida)
+const iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+function rango() {
+  if (periodo) return { desde: new Date(HOY - periodo * 864e5), hasta: new Date(+HOY + 864e5) };
+  return { desde: new Date($('fDesde').value + 'T00:00'), hasta: new Date(+new Date($('fHasta').value + 'T00:00') + 864e5) };
+}
 let periodo = 15, tab = 'rem', est = 'todos', abierta = null;
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('es-AR');
@@ -213,8 +225,8 @@ $('fDest').innerHTML = '<option value="">Destino: todos</option>' + Object.keys(
 
 function filtrados(conEstado = true) {
   const q = $('q').value.trim().toUpperCase();
-  const lim = HOY - periodo * 864e5;
-  return remitos.filter(r => (r.salida || r.acept) >= lim
+  const { desde, hasta } = rango();
+  return remitos.filter(r => (r.salida || r.acept) >= desde && (r.salida || r.acept) < hasta
     && (!$('fOrig').value || r.orig === $('fOrig').value)
     && (!$('fDest').value || r.dest === $('fDest').value)
     && (!q || r.nro.includes(q) || r.lineas.some(l => l.cod.includes(q) || l.desc.includes(q)))
@@ -329,11 +341,20 @@ function tablaLocales() {
 
 function render() {
   document.querySelectorAll('.pbtn').forEach(b => b.classList.toggle('tab-on', +b.dataset.d === periodo));
+  $('rango').classList.toggle('chip-on', !periodo);
+  if (periodo) { $('fDesde').value = iso(new Date(HOY - periodo * 864e5)); $('fHasta').value = iso(HOY); }
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('tab-on', b.dataset.tab === tab));
   kpis();
   ({ rem: tablaRemitos, loc: tablaLocales })[tab]();
 }
 document.querySelectorAll('.pbtn').forEach(b => b.onclick = () => { periodo = +b.dataset.d; render(); });
+// elegir fechas a mano apaga los botones rápidos; si Desde queda después de Hasta, se acomoda
+['fDesde','fHasta'].forEach(id => $(id).onchange = () => {
+  if (!$('fDesde').value || !$('fHasta').value) return;
+  if ($('fDesde').value > $('fHasta').value) $(id === 'fDesde' ? 'fHasta' : 'fDesde').value = $(id).value;
+  periodo = 0; abierta = null; render();
+});
+$('fHasta').max = $('fDesde').max = iso(HOY);
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
 ['fOrig','fDest','q'].forEach(id => $(id).oninput = render);
 render();
