@@ -156,6 +156,31 @@
   .warn{padding:10px 12px;border-radius:12px;font-size:12.5px;background:rgba(239,68,68,.10);border:1px solid rgba(239,68,68,.35);color:#fecaca;display:none}
   .info{padding:10px 12px;border-radius:12px;font-size:12px;background:rgba(56,189,248,.07);border:1px solid rgba(56,189,248,.25);color:#bae6fd}
 
+  tr.cli.done td{background:rgba(34,197,94,.07)}
+  tr.cli.done .cname{color:#86efac}
+  .btn-mark{height:32px;padding:0 12px;border-radius:10px;border:1px solid rgba(34,197,94,.45);background:rgba(34,197,94,.10);color:#86efac;font-weight:800;font-size:12px}
+  .btn-mark:hover{background:rgba(34,197,94,.2)}
+  .btn-mark:disabled{opacity:.35;cursor:not-allowed}
+  .btn-mark.done{background:linear-gradient(180deg,#22c55e,#16a34a);border-color:#22c55e;color:#04210f}
+  .undo{display:block;margin-top:3px;font-size:11px;color:var(--sub);background:none;border:0;text-decoration:underline;padding:0}
+  .rrow{cursor:pointer;border-radius:10px}
+  .rrow:hover{background:rgba(255,255,255,.03)}
+  .rrow.sel{background:rgba(56,189,248,.08);box-shadow:inset 0 0 0 1px rgba(56,189,248,.3)}
+  .rrow .ok{color:#86efac;font-size:11px;font-weight:800}
+  .pv-h{padding:12px 16px;border-bottom:1px solid var(--line)}
+  .pv-h .muted b{color:var(--ink)}
+  .pv-chip{display:inline-block;margin-top:6px;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px;letter-spacing:.04em}
+  .pv-chip.ok{background:rgba(34,197,94,.15);color:#86efac;border:1px solid rgba(34,197,94,.4)}
+  .pv-chip.wait{background:rgba(148,163,184,.12);color:var(--sub);border:1px solid var(--line2)}
+  .pl{display:grid;grid-template-columns:1fr auto;gap:8px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12.5px}
+  .pl:last-child{border-bottom:0}
+  .pl .q{font-weight:800}
+  .pl.v{background:rgba(34,197,94,.16)}
+  .pl.v .q{color:#86efac}
+  .pl.vs{background:rgba(34,197,94,.06)}
+  .pl.vs .q{color:#bbf7d0}
+  .pl.r{background:rgba(239,68,68,.08)}
+  .pl.r .q{color:#fca5a5}
   .empty{padding:48px 16px;text-align:center;color:var(--sub)}
   .empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
 
@@ -215,23 +240,12 @@
     <li><b>Stock del corte</b> = lo disponible en el depósito mayorista para ese artículo (Stock mayorista / F12). Se puede pisar a mano si el corte todavía no está cargado.</li>
     <li><b>Reparto</b>: <i>Más viejo primero</i> completa los pedidos por fecha; <i>Proporcional</i> le da a cada uno el mismo % de lo que pidió; <i>Manual</i> deja escribir en cada casillero. Tocar un número pasa solo a Manual.</li>
     <li>Se puede destildar un cliente para dejarlo afuera del corte (lo que le tocaba vuelve a quedar libre).</li>
-    <li><b>Pedir armado</b> crea un armado por cliente con <i>solo las unidades separadas</i> (mismo circuito de Armado de pedidos → Mi repo). La hoja de corte sirve para separar en papel.</li>
+    <li><b>Marcar armado</b> va por cliente: simula el armado de ese pedido de venta y pinta en verde, en Pedidos de venta, las líneas separadas (verde = completa, verde suave = parcial). No le pide nada al piso. Una vez marcado, ese cliente queda fijo y el resto del corte se reparte entre los demás; con «Deshacer» vuelve atrás.</li>
+    <li>La hoja de corte sirve para separar en papel.</li>
     <li>El hub no escribe en Dragon: el pedido sigue con saldo hasta que se remita/facture allá.</li>
   </ul>
 </div>
 
-<div class="modal-bg" id="modal">
-  <div class="modal">
-    <div class="card-h"><h3>Pedir armado del corte</h3><button class="btn btn-sm" data-close>✕</button></div>
-    <div id="mbody"></div>
-    <div class="act">
-      <div class="row">
-        <button class="btn" data-close>Cancelar</button>
-        <button class="btn btn-primary" id="mok">Confirmar y avisar al piso</button>
-      </div>
-    </div>
-  </div>
-</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -285,7 +299,8 @@ function cargar(cod){
   }
   S = {cod, a, color:a.colores[0].id, modo:'fifo',
        on:a.pedidos.map(()=>true),
-       sep:a.pedidos.map(()=>({}))};
+       sep:a.pedidos.map(()=>({})),
+       hecho:a.pedidos.map(()=>false), ver:0};
   repartir();
   render();
 }
@@ -298,10 +313,10 @@ function repartir(){
   const orden = a.pedidos.map((p,i)=>i).sort((x,y)=>a.pedidos[x].fecha.localeCompare(a.pedidos[y].fecha));
   a.colores.forEach(col=>{
     a.talles.forEach(t=>{
-      let stock = col.stock[t]||0;
-      const act = orden.filter(i=>S.on[i] && pendDe(i,col.id,t)>0);
+      let stock = (col.stock[t]||0) - a.pedidos.reduce((s,p,i)=>s+(S.hecho[i]?sepDe(i,col.id,t):0),0);
+      const act = orden.filter(i=>S.on[i] && !S.hecho[i] && pendDe(i,col.id,t)>0);
       act.forEach(i=>{ S.sep[i][col.id] = S.sep[i][col.id]||{}; S.sep[i][col.id][t]=0; });
-      a.pedidos.forEach((p,i)=>{ if(!S.on[i]){ S.sep[i][col.id]=S.sep[i][col.id]||{}; S.sep[i][col.id][t]=0; }});
+      a.pedidos.forEach((p,i)=>{ if(!S.on[i] && !S.hecho[i]){ S.sep[i][col.id]=S.sep[i][col.id]||{}; S.sep[i][col.id][t]=0; }});
       if(S.modo==='fifo'){
         act.forEach(i=>{ const n=Math.min(stock,pendDe(i,col.id,t)); S.sep[i][col.id][t]=n; stock-=n; });
       } else {
@@ -356,16 +371,21 @@ function render(){
       const v = S.on[i]?sepDe(i,S.color,t):0;
       const over = colTot(S.color,t)>(col.stock[t]||0);
       const cls = over&&v>0?'over':(v>=pe?'full':(v>0?'part':'zero'));
-      return `<td><span class="cell"><span class="pend">pide ${pe}</span><input type="number" min="0" max="${pe}" value="${v}" class="${cls}" data-i="${i}" data-t="${t}" ${S.on[i]?'':'disabled'}></span></td>`;
+      return `<td><span class="cell"><span class="pend">pide ${pe}</span><input type="number" min="0" max="${pe}" value="${v}" class="${cls}" data-i="${i}" data-t="${t}" ${S.on[i]&&!S.hecho[i]?'':'disabled'}></span></td>`;
     }).join('');
-    const est = !S.on[i]?'<span class="st none">Afuera</span>': sc>=pc?'<span class="st full">Completo</span>': sc>0?'<span class="st part">Parcial</span>':'<span class="st none">Sin stock</span>';
-    return `<tr class="cli ${S.on[i]?'':'off'}">
-      <td><input type="checkbox" class="ck" data-on="${i}" ${S.on[i]?'checked':''}></td>
+    const est = S.hecho[i]?'<span class="st full">✓ Armado</span>': !S.on[i]?'<span class="st none">Afuera</span>': sc>=pc?'<span class="st full">Completo</span>': sc>0?'<span class="st part">Parcial</span>':'<span class="st none">Sin stock</span>';
+    const {s:sTodo} = totCli(i);
+    const accion = S.hecho[i]
+      ? `<button class="btn-mark done" data-ver="${i}">✓ Marcado</button><button class="undo" data-undo="${i}">Deshacer</button>`
+      : `<button class="btn-mark" data-mark="${i}" ${S.on[i]&&sTodo>0&&!exc.length?'':'disabled'} title="Marca en verde estas unidades en el pedido de venta">Marcar armado</button>`;
+    return `<tr class="cli ${S.on[i]?'':'off'} ${S.hecho[i]?'done':''}">
+      <td><input type="checkbox" class="ck" data-on="${i}" ${S.on[i]?'checked':''} ${S.hecho[i]?'disabled':''}></td>
       <td class="left"><div class="cname">${p.cli}</div>
         <div class="cped">Pedido N° ${p.ped} · <span class="${d>20?'age-old':''}">${fmtF(p.fecha)} (hace ${d} d)</span> <span class="mot">${p.mot}</span></div></td>
       ${celdas}
       <td><span class="tot">${sc}<small> / ${pc}</small></span></td>
-      <td>${est}</td></tr>`;
+      <td>${est}</td>
+      <td>${accion}</td></tr>`;
   }).join('');
 
   const pieSep = a.talles.map(t=>`<td>${colTot(S.color,t)}</td>`).join('');
@@ -378,7 +398,7 @@ function render(){
   const resumen = a.pedidos.map((p,i)=>{
     const {p:pc,s:sc} = totCli(i);
     const pct = pc?Math.round(sc*100/pc):0;
-    return `<div class="rrow" style="${S.on[i]?'':'opacity:.4'}"><b>${p.cli}</b><span class="n">${sc} / ${pc} u.</span>
+    return `<div class="rrow ${S.ver===i?'sel':''}" data-ver="${i}" style="${S.on[i]?'':'opacity:.4'}"><b>${p.cli}${S.hecho[i]?' <span class="ok">✓ marcado</span>':''}</b><span class="n">${sc} / ${pc} u.</span>
       <div class="bar"><i class="${pct<100?'p':''}" style="width:${pct}%"></i></div></div>`;
   }).join('');
 
@@ -411,12 +431,12 @@ function render(){
       </div>
       <div class="tablewrap">
         <table>
-          <thead><tr><th style="width:36px"></th><th class="left">Cliente / pedido</th>${a.talles.map(t=>`<th>${t}</th>`).join('')}<th>Total</th><th>Estado</th></tr></thead>
+          <thead><tr><th style="width:36px"></th><th class="left">Cliente / pedido</th>${a.talles.map(t=>`<th>${t}</th>`).join('')}<th>Total</th><th>Estado</th><th>Pedido de venta</th></tr></thead>
           <tbody>${filas}</tbody>
           <tfoot>
-            <tr><td></td><td class="left">A separar</td>${pieSep}<td>${sepCol}</td><td></td></tr>
-            <tr class="stock"><td></td><td class="left">Stock ${col.nombre.toLowerCase()}</td>${pieStock}<td>${stCol}</td><td></td></tr>
-            <tr><td></td><td class="left">Queda</td>${pieBal}<td></td><td></td></tr>
+            <tr><td></td><td class="left">A separar</td>${pieSep}<td>${sepCol}</td><td></td><td></td></tr>
+            <tr class="stock"><td></td><td class="left">Stock ${col.nombre.toLowerCase()}</td>${pieStock}<td>${stCol}</td><td></td><td></td></tr>
+            <tr><td></td><td class="left">Queda</td>${pieBal}<td></td><td></td><td></td></tr>
           </tfoot>
         </table>
       </div>
@@ -433,16 +453,15 @@ function render(){
         <div class="card-h"><h3>👥 Por cliente (todos los colores)</h3></div>
         <div class="rlist">${resumen}</div>
       </div>
+      ${exc.length?`<div class="warn" style="display:block">⚠️ Se separa más de lo que hay en: <b>${exc.join(', ')}</b>. Corregí antes de marcar.</div>`:''}
       <div class="card">
-        <div class="act">
-          <div class="warn" id="warn" style="${exc.length?'display:block':''}">⚠️ Se separa más de lo que hay en: <b>${exc.join(', ')}</b>. Corregí antes de pedir el armado.</div>
-          <label class="muted">Prioridad del armado</label>
-          <select><option>Normal</option><option>🔥 Urgente</option><option>Baja</option></select>
-          <button class="btn btn-primary big" id="pedir" ${exc.length||!clientesCon?'disabled':''}>Pedir armado · ${clientesCon} clientes · ${sepTot} u.</button>
-          <div class="row"><button class="btn" id="hoja">🖨️ Hoja de corte</button><button class="btn">⬇️ Excel</button></div>
-          <div class="info">Cada armado lleva solo lo separado. Lo que no entra en este corte sigue pendiente en el pedido.</div>
-        </div>
+        <div class="card-h"><h3>🧾 Así queda en Pedidos de venta</h3></div>
+        ${preview()}
       </div>
+      <div class="card"><div class="act">
+        <div class="row"><button class="btn" id="hoja">🖨️ Hoja de corte</button><button class="btn">⬇️ Excel</button></div>
+        <div class="info">Marcar armado pinta en verde, en el pedido de venta de ese cliente, las unidades separadas acá. Lo que no entra en este corte sigue pendiente.</div>
+      </div></div>
     </div>
   </div>`;
 }
@@ -452,11 +471,13 @@ $('#q').addEventListener('keydown',e=>{ if(e.key==='Enter') cargar(e.target.valu
 document.querySelectorAll('.chip[data-cod]').forEach(c=>c.addEventListener('click',()=>cargar(c.dataset.cod)));
 
 $('#result').addEventListener('click',e=>{
-  const b = e.target.closest('[data-color],[data-modo],#pedir,#hoja');
+  const b = e.target.closest('[data-color],[data-modo],[data-mark],[data-undo],[data-ver],#hoja');
   if(!b) return;
   if(b.dataset.color){ S.color=b.dataset.color; render(); }
   else if(b.dataset.modo){ S.modo=b.dataset.modo; repartir(); render(); }
-  else if(b.id==='pedir') abrirModal();
+  else if(b.dataset.mark){ const i=+b.dataset.mark; S.hecho[i]=true; S.ver=i; render(); toast('✓ '+S.a.pedidos[i].cli.split(' · ')[1]+': pedido N° '+S.a.pedidos[i].ped+' marcado en verde'); }
+  else if(b.dataset.undo){ const i=+b.dataset.undo; S.hecho[i]=false; S.ver=i; repartir(); render(); }
+  else if(b.dataset.ver){ S.ver=+b.dataset.ver; render(); }
   else if(b.id==='hoja') toast('Se abriría la hoja de corte para imprimir (cliente × color × talle)');
 });
 $('#result').addEventListener('change',e=>{
@@ -470,18 +491,21 @@ $('#result').addEventListener('change',e=>{
   }
 });
 
-function abrirModal(){
-  const rows = S.a.pedidos.map((p,i)=>{
-    const {p:pc,s:sc}=totCli(i); if(!S.on[i]||!sc) return '';
-    const det = S.a.colores.map(c=>{ const x=S.a.talles.filter(t=>sepDe(i,c.id,t)).map(t=>t+'×'+sepDe(i,c.id,t)).join(' ');
-      return x?c.nombre+': '+x:''; }).filter(Boolean).join(' · ');
-    return `<div class="mrow"><div><b>${p.cli}</b><small>Pedido N° ${p.ped} — ${det}</small></div><div style="text-align:right"><b>${sc} u.</b><small>de ${pc}</small></div></div>`;
-  }).join('');
-  $('#mbody').innerHTML = rows + `<div class="mrow"><span class="muted">Se crea un armado por cliente y le suena al piso en Mi repo.</span></div>`;
-  $('#modal').classList.add('on');
+function preview(){
+  const i=S.ver, p=S.a.pedidos[i], h=S.hecho[i];
+  const lineas=[];
+  S.a.colores.forEach(c=>S.a.talles.forEach(t=>{
+    const pe=pendDe(i,c.id,t); if(!pe) return;
+    const v=S.on[i]?sepDe(i,c.id,t):0;
+    let cls='', txt=`${pe}`;
+    if(h){ cls = v>=pe?'v':(v>0?'vs':''); txt = v>=pe?`✓ ${pe}/${pe}`:(v>0?`${v}/${pe}`:`0/${pe}`); }
+    lineas.push(`<div class="pl ${cls}"><span>${S.cod} ${S.a.desc} · ${c.nombre} · ${t}</span><span class="q">${txt}</span></div>`);
+  }));
+  const {s:sc,p:pc}=totCli(i);
+  return `<div class="pv-h"><div class="cname">${p.cli}</div><div class="muted">Pedido N° <b>${p.ped}</b> · ${fmtF(p.fecha)} · ${p.mot}</div>
+    ${h?`<span class="pv-chip ok">${sc>=pc?'ARMADO ✓':'ARMADO PARCIAL '+sc+'/'+pc}</span>`:`<span class="pv-chip wait">Sin marcar · tocá «Marcar armado»</span>`}</div>
+    ${lineas.join('')}`;
 }
-document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$('#modal').classList.remove('on')));
-$('#mok').addEventListener('click',()=>{ $('#modal').classList.remove('on'); toast('✓ Armados pedidos. El piso ya los ve en Mi repo.'); });
 
 function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2600); }
 
