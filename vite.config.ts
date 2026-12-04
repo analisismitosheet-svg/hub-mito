@@ -82,6 +82,8 @@ export default defineConfig({
       '/api/sql/analisis-ventas': 'http://localhost:4181',
       // Administración > Tablero locales: `node scripts/mock-tablero-locales.mjs` (+ Puente en :3128 o una copia en :3199)
       '/api/sql/tablero-locales': 'http://localhost:4182',
+      // Stock > Remitos entre locales: `node scripts/mock-remitos-locales.mjs` (+ Puente en :3128 o una copia en :3199)
+      '/api/sql/remitos-locales': 'http://localhost:4183',
     },
   },
 })

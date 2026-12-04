@@ -114,6 +114,7 @@ const TrackingKm = lazy(() => import('@/pages/TrackingKm'))
 const OrdenesCompra = lazy(() => import('@/pages/OrdenesCompra'))
 const ReposicionEscaneo = lazy(() => import('@/pages/ReposicionEscaneo'))
 const StockValorizado = lazy(() => import('@/pages/StockValorizado'))
+const RemitosLocales = lazy(() => import('@/pages/RemitosLocales'))
 const Flexxus = lazy(() => import('@/pages/Flexxus'))
 const TableroLocales = lazy(() => import('@/pages/TableroLocales'))
 const PoloMapeo = lazy(() => import('@/pages/PoloMapeo'))
@@ -798,7 +799,9 @@ export default function App() {
             path="/stock/remitos"
             element={
               <PermissionRoute permiso="stock.remitos.view">
-                <ComingSoon title="Remitos entre locales" />
+                <Suspense fallback={null}>
+                  <RemitosLocales />
+                </Suspense>
               </PermissionRoute>
             }
           />
