@@ -263,15 +263,19 @@ export interface ConfigOc {
   autorizadores_compra?: string[]
   reparto_auto: boolean
   horas_espera: number
+  /** Respaldo: la única persona a la que le llega si el tipo/subtipo no tiene a nadie (null = el primer tildado) */
+  respaldo?: string | null
   /** Elegidos a mano por categoría: «tipo:Producto», «tipo:Gastos» (el resto) o «gastos:RESPONSABLE» → ids de contactos. */
   reglas: Record<string, string[]>
 }
 export async function cargarConfig(): Promise<ConfigOc | null> {
-  const { data } = await sb().from('ordenes_compra_config').select('autorizadores,autorizadores_compra,reparto_auto,horas_espera,reglas').eq('id', 1).maybeSingle()
+  const { data } = await sb().from('ordenes_compra_config').select('autorizadores,autorizadores_compra,reparto_auto,horas_espera,reglas,respaldo').eq('id', 1).maybeSingle()
   return (data as ConfigOc | null) ?? null
 }
-export const guardarConfig = (c: ConfigOc) =>
-  rpc('oc_config_guardar', { p_autorizadores: c.autorizadores, p_reparto_auto: c.reparto_auto, p_horas: c.horas_espera, p_reglas: null })
+export const guardarConfig = async (c: ConfigOc) => {
+  await rpc('oc_config_guardar', { p_autorizadores: c.autorizadores, p_reparto_auto: c.reparto_auto, p_horas: c.horas_espera, p_reglas: null })
+  await rpc('oc_respaldo_guardar', { p_id: c.respaldo ?? null })
+}
 
 /* ---------------- Árbol de autorizadores (tipo → subtipos) ---------------- */
 export interface SubtipoOc {

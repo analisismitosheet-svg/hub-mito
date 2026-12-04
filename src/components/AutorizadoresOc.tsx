@@ -100,6 +100,9 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
   /** Elegibles por categoría: cualquier contacto activo de la agenda (esté tildado arriba o no). */
   const agenda = contactos.filter((c) => c.activo)
   const nombreDe = (id: string) => agenda.find((c) => c.id === id)?.nombre
+  /** A quién va el respaldo: el elegido si está tildado y activo; si no, el primer tildado por nombre (igual que private.oc_destinatarios). */
+  const tildados = agenda.filter((c) => cfg?.autorizadores.includes(c.id)).sort((a, b) => a.nombre.localeCompare(b.nombre))
+  const nombreRespaldo = (tildados.find((c) => c.id === cfg?.respaldo) ?? tildados[0])?.nombre
   const cambiarTipo = (i: number, cambio: Partial<NodoArbol>) => setArbol((l) => l && l.map((t, j) => (j === i ? { ...t, ...cambio } : t)))
   const cambiarSub = (i: number, k: number, cambio: Partial<NodoArbol['subs'][number]>) =>
     setArbol((l) => l && l.map((t, j) => (j === i ? { ...t, subs: t.subs.map((x, m) => (m === k ? { ...x, ...cambio } : x)) } : t)))
@@ -142,7 +145,7 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
         </div>
         <div className="flex flex-col gap-4 px-5 py-4 text-sm">
           <p className="text-xs text-sub">
-            Tildados = autorizadores de respaldo: les llega cuando el tipo no tiene a nadie elegido abajo y cuando nadie responde a tiempo. La lista sale de los <b className="text-ink">Contactos de «Envío informes y reportes»</b>:
+            Tildados = autorizadores de respaldo: si el tipo no tiene a nadie elegido abajo le llega <b className="text-ink">solo al respaldo</b>, y a los demás tildados si no responde a tiempo. La lista sale de los <b className="text-ink">Contactos de «Envío informes y reportes»</b>:
             el nombre y el número se cargan y se cambian ahí.
           </p>
           {!cfg ? <Loader2 size={16} className="animate-spin text-sub" /> : (
@@ -177,6 +180,15 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
                   )}
                 </div>
               ))}
+              <label className="mt-1 flex flex-wrap items-center gap-2 text-xs text-sub">
+                Respaldo (le llega solo a esta persona cuando nadie está elegido):
+                <select value={cfg.respaldo ?? ''} onChange={(e) => setCfg({ ...cfg, respaldo: e.target.value || null })} aria-label="Autorizador de respaldo"
+                  className="h-7 rounded-lg border border-line bg-surface2 px-1.5 text-xs text-ink">
+                  <option value="">El primer tildado</option>
+                  {contactos.filter((c) => c.activo && cfg.autorizadores.includes(c.id)).map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
+                {cfg.respaldo && !cfg.autorizadores.includes(cfg.respaldo) && <span className="text-amber-300">no está tildado: va al primer tildado</span>}
+              </label>
               <Link to="/informes" className="text-xs text-sky-400 hover:underline">＋ Agregar o editar contactos en Envío informes y reportes</Link>
             </div>
           )}
@@ -198,7 +210,7 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
                           <span className="font-bold text-ink">{t.tipo} <span className="text-[11px] font-normal text-sub">· {t.subs.length} subtipos</span></span>
                           <div className="flex flex-wrap items-center gap-2">
                             {elegir(t.autorizadores, (l) => cambiarTipo(i, { autorizadores: l }), t.tipo)}
-                            {!delTipo && <span className="text-[11px] italic text-sub">vacío → {hist && cfg.reparto_auto ? <>historial: <b className="not-italic capitalize text-emerald-200">{hist.quien}</b> ({hist.n} de {hist.de})</> : 'a los de respaldo'}</span>}
+                            {!delTipo && <span className="text-[11px] italic text-sub">vacío → {hist && cfg.reparto_auto ? <>historial: <b className="not-italic capitalize text-emerald-200">{hist.quien}</b> ({hist.n} de {hist.de})</> : <>al respaldo{nombreRespaldo ? <>: <b className="not-italic text-emerald-200">{nombreRespaldo}</b></> : ''}</>}</span>}
                           </div>
                         </div>
                         {abierto && (
@@ -230,7 +242,7 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
               )}
               <label className="flex items-center gap-2 text-xs text-sub">
                 <input type="checkbox" checked={cfg.reparto_auto} onChange={(e) => setCfg({ ...cfg, reparto_auto: e.target.checked })} className="h-4 w-4 accent-teal-500" />
-                En los tipos sin nadie elegido, usar el historial (si no, les llega a los de respaldo)
+                En los tipos sin nadie elegido, usar el historial (si no, le llega al respaldo)
               </label>
               <p className="text-xs text-sub">
                 Si no responde en{' '}
