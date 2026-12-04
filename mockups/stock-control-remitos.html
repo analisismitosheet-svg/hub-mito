@@ -81,7 +81,7 @@
   </section>
 
   <!-- KPIs = filtros de estado -->
-  <section id="kpis" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"></section>
+  <section id="kpis" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7"></section>
 
   <section class="glass mt-3 overflow-hidden rounded-2xl">
     <div class="overflow-x-auto">
@@ -97,7 +97,8 @@
       <p class="mb-1 font-semibold text-slate-200">Cómo se cruza</p>
       <ul class="list-disc space-y-0.5 pl-4">
         <li><b>Salida</b>: remito del local origen (COMPROBANTEV FACTTIPO 11, no anulado) a un cliente local (código con letras: NCEND2, POLO52, REPOLOC…).</li>
-        <li><b>Llegada</b>: en la base del destino, MSTOCK con DIRMOV = 1, ORIGDEST = origen y REMITO = «R 0001-…» (renglones en DETMSTOCK).</li>
+        <li><b>Llegó a la base</b>: en la base del destino aparece la transferencia (MTRANS que importa solo el usuario KINO, ESTTRANS «RECIBIDO») con el mismo ORIGDEST + REMITO. Si no está, el local ni lo ve para aceptar.</li>
+        <li><b>Aceptado</b>: en la base del destino, MSTOCK con DIRMOV = 1, ORIGDEST = origen y REMITO = «R 0001-…» (renglones en DETMSTOCK).</li>
         <li>Se compara por artículo + color + talle. Fecha y usuario de aceptación = FALTAFW/HALTAFW y UALTAFW.</li>
         <li>Solo lectura en SQL Server; si alguien «resuelve» una diferencia queda anotado solo en el hub.</li>
       </ul>
@@ -105,10 +106,11 @@
     <div class="glass rounded-2xl p-3">
       <p class="mb-1 font-semibold text-slate-200">Estados</p>
       <ul class="space-y-1">
+        <li><span class="rounded-md bg-red-600/30 px-1.5 py-0.5 font-semibold text-red-200">No llegó a la base</span> salió del origen y no está en la base del destino (problema de sistema, no del local). Si la última transferencia que entró a esa base es de hace más de un día, se marca el local: puede estar cortada la sincronización.</li>
         <li><span class="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300">Llegó bien</span> aceptado y coincide renglón por renglón.</li>
         <li><span class="rounded-md bg-rose-500/20 px-1.5 py-0.5 font-semibold text-rose-300">Faltante</span> aceptó menos de lo que salió (o cambió talle/color).</li>
         <li><span class="rounded-md bg-lime-400/20 px-1.5 py-0.5 font-semibold text-lime-300">De más</span> aceptó más de lo que salió.</li>
-        <li><span class="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-300">Sin aceptar</span> salió y el destino todavía no lo cargó (rojo a partir de 2 días hábiles).</li>
+        <li><span class="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-300">En la base, sin aceptar</span> está en la base del destino y el local todavía no lo aceptó (rojo a partir de 2 días hábiles).</li>
         <li><span class="rounded-md bg-violet-500/20 px-1.5 py-0.5 font-semibold text-violet-300">Entrada sin salida</span> el destino aceptó un remito que no aparece emitido en el origen.</li>
       </ul>
     </div>
@@ -152,7 +154,10 @@ for (let i = 0; i < 46; i++) {
   // qué pasó en el destino
   const r = rnd();
   let estado, acept = null;
-  if (dias <= 1 && r < .6 || r < .12) estado = 'sin';
+  // llegó a la base del destino (MTRANS que importa KINO): casi siempre minutos después de emitido
+  let base = new Date(+salida + (5 + rnd() * 40) * 6e4);
+  if (r > .93) { estado = 'nollego'; base = null; }
+  else if (dias <= 1 && r < .6 || r < .12) estado = 'sin';
   else {
     acept = new Date(+salida + (4 + rnd() * 70) * 36e5); if (acept > HOY) acept = new Date(+HOY - 36e5);
     lineas.forEach(l => l.rec = l.env);
@@ -165,20 +170,29 @@ for (let i = 0; i < 46; i++) {
     } else estado = 'ok';
   }
   const pv = orig === 'INDOD' ? '0013' : orig === 'MITO' ? '0001' : orig === 'POLO52' ? '0021' : '0005';
-  remitos.push({ nro:`R ${pv}-${String(131200 + i * 7).padStart(8,'0')}`, orig, dest, salida, acept, usr: acept ? USR[dest] : null, estado, lineas });
+  remitos.push({ nro:`R ${pv}-${String(131200 + i * 7).padStart(8,'0')}`, orig, dest, salida, base, acept, usr: acept ? USR[dest] : null, estado, lineas });
 }
+// el caso real: 9 de Julio remitió a Nuevo Centro y en la base de Nuevo Centro no está
+[[0.4,'REM0110','REMERA BÁSICA ALGODÓN','AZUL',[['S',4],['M',6],['L',6]]],[2.1,'BUZ0789','BUZO CANGURO FRISA','GRIS MELANGE',[['M',3],['L',2]]],[3.3,'ZAP0456','ZAPATILLA RUNNER','BLANCO',[['39',2],['40',2],['41',1]]]]
+  .forEach(([dd, cod, desc, color, tt], k) => remitos.push({
+    nro:`R 0005-${String(48211 + k * 3).padStart(8,'0')}`, orig:'9DEJU2', dest:'NCEND2', salida:new Date(HOY - dd * 864e5), base:null, acept:null, usr:null, estado:'nollego',
+    lineas: tt.map(([t, n]) => ({ cod, desc, color, talle:t, env:n, rec:0 }))
+  }));
+// la última transferencia que entró a cada base (para ver si se cortó la sincronización)
+const ULTIMA_BASE = { NCEND2: new Date(HOY - 3.4 * 864e5) };
 // entradas sin salida
 [['MITO','RIVERAD',3],['INDOD','VCPD',9]].forEach(([o,d,dd],k) => remitos.push({
-  nro:`R 0013-${String(130977 + k).padStart(8,'0')}`, orig:o, dest:d, salida:null, acept:new Date(HOY - dd*864e5), usr:USR[d], estado:'huerf',
+  nro:`R 0013-${String(130977 + k).padStart(8,'0')}`, orig:o, dest:d, salida:null, base:new Date(HOY - dd*864e5 - 36e5), acept:new Date(HOY - dd*864e5), usr:USR[d], estado:'huerf',
   lineas:[{ cod:'REM0110', desc:'REMERA BÁSICA ALGODÓN', color:'AZUL', talle:'M', env:0, rec:6 },{ cod:'REM0110', desc:'REMERA BÁSICA ALGODÓN', color:'AZUL', talle:'L', env:0, rec:4 }]
 }));
 
 const ESTADOS = {
   todos:{ t:'Remitos', c:'text-slate-100' },
-  ok:{ t:'Llegó bien', c:'text-emerald-300', b:'bg-emerald-500/15 text-emerald-300' },
+  nollego:{ t:'No llegó a la base', c:'text-red-400', b:'bg-red-600/30 text-red-200 ring-1 ring-red-400/50' },
+  sin:{ t:'En la base, sin aceptar', c:'text-amber-300', b:'bg-amber-500/20 text-amber-300' },
   falta:{ t:'Faltante', c:'text-rose-300', b:'bg-rose-500/20 text-rose-300' },
   mas:{ t:'De más', c:'text-lime-300', b:'bg-lime-400/20 text-lime-300' },
-  sin:{ t:'Sin aceptar', c:'text-amber-300', b:'bg-amber-500/20 text-amber-300' },
+  ok:{ t:'Llegó bien', c:'text-emerald-300', b:'bg-emerald-500/15 text-emerald-300' },
   huerf:{ t:'Entrada sin salida', c:'text-violet-300', b:'bg-violet-500/20 text-violet-300' },
 };
 
@@ -214,7 +228,8 @@ function kpis() {
   const cuenta = e => e === 'todos' ? base.length : base.filter(r => r.estado === e).length;
   const sub = {
     todos: `${fmt(base.reduce((a, r) => a + tot(r, 'env'), 0))} u. salieron`,
-    ok: `${Math.round(cuenta('ok') / Math.max(1, base.length - cuenta('sin')) * 100)} % de los aceptados`,
+    ok: `${Math.round(cuenta('ok') / Math.max(1, base.length - cuenta('sin') - cuenta('nollego')) * 100)} % de los aceptados`,
+    nollego: `${fmt(base.filter(r => r.estado === 'nollego').reduce((a, r) => a + tot(r, 'env'), 0))} u. que el destino no ve`,
     falta: `${fmt(base.filter(r => r.estado === 'falta').reduce((a, r) => a + r.lineas.reduce((x, l) => x + Math.max(0, l.env - l.rec), 0), 0))} u. faltan`,
     mas: `${fmt(base.filter(r => r.estado === 'mas').reduce((a, r) => a + r.lineas.reduce((x, l) => x + Math.max(0, l.rec - l.env), 0), 0))} u. de más`,
     sin: `${base.filter(r => r.estado === 'sin' && horas(r.salida, HOY) > 48).length} con más de 2 días`,
@@ -230,26 +245,28 @@ function kpis() {
 }
 
 function tablaRemitos() {
-  $('thead').innerHTML = '<tr>' + th('Remito') + th('Salió') + th('Origen → Destino') + th('Enviadas', 1) + th('Recibidas', 1) + th('Dif.', 1) + th('Aceptado') + th('Demora', 1) + th('Estado') + '</tr>';
+  $('thead').innerHTML = '<tr>' + th('Remito') + th('Origen → Destino') + th('Salió') + th('Llegó a la base') + th('Aceptado') + th('Enviadas', 1) + th('Recibidas', 1) + th('Dif.', 1) + th('Demora', 1) + th('Estado') + '</tr>';
   const rows = filtrados();
   $('tbody').innerHTML = rows.map(r => {
     const env = tot(r, 'env'), rec = tot(r, 'rec');
     const h = r.salida ? horas(r.salida, r.acept || HOY) : null;
     const tarde = r.estado === 'sin' && h > 48;
-    const dem = h == null ? '—' : `<span class="${tarde ? 'font-bold text-rose-300' : h > 48 ? 'text-amber-300' : 'text-slate-300'}">${demora(h)}${r.acept ? '' : ' esperando'}</span>`;
-    let html = `<tr class="r border-t border-white/5 ${abierta === r.nro ? 'row-open' : ''}" data-n="${r.nro}">
+    const dem = h == null ? '—' : `<span class="${tarde || (r.estado === 'nollego' && h > 2) ? 'font-bold text-rose-300' : h > 48 ? 'text-amber-300' : 'text-slate-300'}">${demora(h)}${r.acept ? '' : ' esperando'}</span>`;
+    const paso = (ok, txt, malo) => ok ? `<span class="text-emerald-300">✓</span> <span class="text-slate-300">${txt}</span>` : malo ? `<span class="font-bold text-red-300">✕ ${malo}</span>` : '<span class="text-slate-500">○ pendiente</span>';
+    let html = `<tr class="r border-t border-white/5 ${r.estado === 'nollego' ? 'bg-red-600/10' : ''} ${abierta === r.nro ? 'row-open' : ''}" data-n="${r.nro}">
       <td class="px-3 py-2 font-mono text-xs">${r.nro}</td>
-      <td class="px-3 py-2 text-xs text-slate-300">${fch(r.salida)}</td>
       <td class="px-3 py-2 text-xs font-semibold">${loc(r.orig)} <span class="text-slate-500">→</span> ${loc(r.dest)}</td>
+      <td class="px-3 py-2 text-xs">${r.salida ? paso(true, fch(r.salida)) : paso(false, '', 'No figura emitido')}</td>
+      <td class="px-3 py-2 text-xs">${paso(!!r.base, fch(r.base), r.estado === 'nollego' ? 'No está en la base' : '')}</td>
+      <td class="px-3 py-2 text-xs">${r.acept ? paso(true, fch(r.acept)) + `<br><span class="text-[10px] text-slate-500">${r.usr}</span>` : r.estado === 'nollego' ? '<span class="text-slate-500">—</span>' : paso(false)}</td>
       <td class="px-3 py-2 text-right">${env ? fmt(env) : '—'}</td>
       <td class="px-3 py-2 text-right">${r.acept ? fmt(rec) : '—'}</td>
       <td class="px-3 py-2 text-right">${r.acept && r.salida ? difTxt(rec - env) : '—'}</td>
-      <td class="px-3 py-2 text-xs text-slate-300">${r.acept ? fch(r.acept) + `<br><span class="text-[10px] text-slate-500">${r.usr}</span>` : '—'}</td>
       <td class="px-3 py-2 text-right text-xs">${dem}</td>
       <td class="px-3 py-2">${badge(r.estado)}</td></tr>`;
-    if (abierta === r.nro) html += `<tr class="row-open"><td colspan="9" class="px-3 pb-3">${detalle(r)}</td></tr>`;
+    if (abierta === r.nro) html += `<tr class="row-open"><td colspan="10" class="px-3 pb-3">${detalle(r)}</td></tr>`;
     return html;
-  }).join('') || `<tr><td colspan="9" class="px-3 py-8 text-center text-slate-500">Nada con estos filtros</td></tr>`;
+  }).join('') || `<tr><td colspan="10"class="px-3 py-8 text-center text-slate-500">Nada con estos filtros</td></tr>`;
   document.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { abierta = abierta === tr.dataset.n ? null : tr.dataset.n; render(); });
 }
 
@@ -261,13 +278,21 @@ function detalle(r) {
       <td class="px-2 py-1 text-right">${l.env || '—'}</td><td class="px-2 py-1 text-right">${r.acept ? l.rec : '—'}</td><td class="px-2 py-1 text-right">${r.acept ? difTxt(d) : '—'}</td>
       <td class="px-2 py-1 text-[11px] text-slate-400">${l.extra ? 'No salió en el remito: ¿cambió el talle?' : ''}</td></tr>`;
   }).join('');
+  const ult = ULTIMA_BASE[r.dest];
+  const aviso = r.estado !== 'nollego' ? '' : `
+    <div class="mb-2 rounded-lg border border-red-400/40 bg-red-600/15 p-2 text-xs text-red-100">
+      <b>Salió de ${LOCALES[r.orig]} el ${fch(r.salida)} y no está en la base de ${LOCALES[r.dest]}.</b>
+      El local no lo ve para aceptar, así que esa mercadería no le suma stock aunque esté físicamente.
+      ${ult ? `<br>La última transferencia que entró a la base de ${LOCALES[r.dest]} fue el <b>${fch(ult)}</b>: puede estar cortada la sincronización del local.` : ''}
+    </div>`;
   const acciones = r.estado === 'ok' ? '' : `
     <div class="mt-2 flex flex-wrap items-center gap-2">
+      ${r.estado === 'nollego' ? '<button class="rounded-lg bg-red-500/30 px-3 py-1.5 text-xs font-semibold text-red-100">🔔 Avisar a Sistemas</button><button class="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold">📋 Copiar remito para reenviar</button>' : ''}
       ${r.estado === 'sin' ? '<button class="rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200">🔔 Avisar al local destino</button>' : ''}
       ${['falta','mas','huerf'].includes(r.estado) ? '<button class="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold">💬 Anotar explicación</button><button class="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200">✓ Marcar resuelto</button>' : ''}
       <span class="text-[11px] text-slate-500">Lo que se anota queda en el hub; no toca Dragon.</span>
     </div>`;
-  return `<div class="glass rounded-xl p-2">
+  return `<div class="glass rounded-xl p-2">${aviso}
     <table class="w-full text-xs"><thead class="text-[10px] uppercase text-slate-400"><tr>
       <th class="px-2 py-1 text-left">Artículo</th><th class="px-2 py-1 text-left">Descripción</th><th class="px-2 py-1 text-left">Color</th><th class="px-2 py-1">Talle</th>
       <th class="px-2 py-1 text-right">Salió</th><th class="px-2 py-1 text-right">Llegó</th><th class="px-2 py-1 text-right">Dif.</th><th></th></tr></thead>
@@ -275,20 +300,25 @@ function detalle(r) {
 }
 
 function tablaLocales() {
-  $('thead').innerHTML = '<tr>' + th('Local destino') + th('Remitos', 1) + th('Llegó bien', 1) + th('Con diferencia', 1) + th('Sin aceptar', 1) + th('U. faltantes', 1) + th('U. de más', 1) + th('Demora prom. en aceptar', 1) + th('% OK') + '</tr>';
+  $('thead').innerHTML = '<tr>' + th('Local destino') + th('Remitos', 1) + th('No llegaron a la base', 1) + th('Última que entró a la base') + th('Llegó bien', 1) + th('Con diferencia', 1) + th('Sin aceptar', 1) + th('U. faltantes', 1) + th('U. de más', 1) + th('Demora prom. en aceptar', 1) + th('% OK') + '</tr>';
   const g = {};
   filtrados().forEach(r => {
-    const x = g[r.dest] ||= { n:0, ok:0, dif:0, sin:0, f:0, m:0, h:0, hn:0 };
-    x.n++; if (r.estado === 'ok') x.ok++; else if (r.estado === 'sin') x.sin++; else x.dif++;
+    const x = g[r.dest] ||= { n:0, ok:0, dif:0, sin:0, no:0, ult:null, f:0, m:0, h:0, hn:0 };
+    x.n++; if (r.estado === 'ok') x.ok++; else if (r.estado === 'sin') x.sin++; else if (r.estado === 'nollego') x.no++; else x.dif++;
+    if (r.base && (!x.ult || r.base > x.ult)) x.ult = r.base;
     r.lineas.forEach(l => { if (r.acept) { x.f += Math.max(0, l.env - l.rec); x.m += Math.max(0, l.rec - l.env); } });
     if (r.acept && r.salida) { x.h += horas(r.salida, r.acept); x.hn++; }
   });
-  $('tbody').innerHTML = Object.entries(g).sort((a, b) => (b[1].dif + b[1].sin) - (a[1].dif + a[1].sin)).map(([k, x]) => {
-    const pct = Math.round(x.ok / Math.max(1, x.n - x.sin) * 100);
+  $('tbody').innerHTML = Object.entries(g).sort((a, b) => (b[1].no * 100 + b[1].dif + b[1].sin) - (a[1].no * 100 + a[1].dif + a[1].sin)).map(([k, x]) => {
+    const pct = Math.round(x.ok / Math.max(1, x.n - x.sin - x.no) * 100);
+    const ult = ULTIMA_BASE[k] || x.ult, viejo = ult && horas(ult, HOY) > 24;
     const col = pct >= 90 ? 'bg-emerald-400' : pct >= 70 ? 'bg-amber-400' : 'bg-rose-400';
     return `<tr class="border-t border-white/5">
       <td class="px-3 py-2 font-semibold">${k} <span class="text-xs font-normal text-slate-400">${LOCALES[k]}</span></td>
-      <td class="px-3 py-2 text-right">${x.n}</td><td class="px-3 py-2 text-right text-emerald-300">${x.ok}</td>
+      <td class="px-3 py-2 text-right">${x.n}</td>
+      <td class="px-3 py-2 text-right ${x.no ? 'font-bold text-red-400' : 'text-slate-500'}">${x.no}</td>
+      <td class="px-3 py-2 text-xs ${viejo ? 'font-bold text-red-300' : 'text-slate-300'}">${ult ? fch(ult) : '—'}${viejo ? ' ⚠ hace ' + demora(horas(ult, HOY)) : ''}</td>
+      <td class="px-3 py-2 text-right text-emerald-300">${x.ok}</td>
       <td class="px-3 py-2 text-right ${x.dif ? 'text-rose-300 font-semibold' : 'text-slate-500'}">${x.dif}</td>
       <td class="px-3 py-2 text-right ${x.sin ? 'text-amber-300 font-semibold' : 'text-slate-500'}">${x.sin}</td>
       <td class="px-3 py-2 text-right ${x.f ? 'text-rose-300' : 'text-slate-500'}">${x.f}</td>
