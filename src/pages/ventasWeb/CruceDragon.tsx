@@ -546,7 +546,7 @@ export default function CruceDragon() {
                   </tbody>
                 </table>
               </div>
-              <p className="mt-1 text-[11px] text-sub/70">Pedidos pagados del rango con retiro en cada local. Tocá un local para filtrar todo por ese local. «En preparación», «En traslado» y «Listos» son los pasos del circuito (factura Dragon → escaneo del transportista → lo recibe el local → lo marca retirado en Transporte); 9 de Julio no viaja: escaneo del membrete → listo para retirar. Demorados: facturado hace más de 2 días sin salir o más de 1 día en traslado (tocalo para verlos en Seguimiento).</p>
+              <p className="mt-1 text-[11px] text-sub/70">Pedidos pagados del rango con retiro en cada local. Tocá un local para filtrar todo por ese local. «En preparación», «En traslado» y «Listos» son los pasos del circuito (factura Dragon → escaneo del transportista → lo recibe el local → lo marca retirado en Transporte); 9 de Julio no viaja: con la factura ya queda listo para retirar. Demorados: facturado hace más de 2 días sin salir o más de 1 día en traslado (tocalo para verlos en Seguimiento).</p>
             </div>
           )}
 

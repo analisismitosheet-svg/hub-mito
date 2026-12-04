@@ -7,8 +7,8 @@
  *   el local lo marca retirado en Transporte            -> «Entregado»          (DELIVERED)
  *                                                          (bultos.retirado_en, pantalla «Retiro bultos web»)
  * El escaneo en 9 de Julio (usuario de local) no mueve el estado: solo queda como último evento.
- * Retiro en 9 de Julio (no viaja): factura -> En preparación; escaneo del membrete en 9 de Julio o
- * RECIBIDO -> Listo para retirar; retirado en Transporte -> Entregado.
+ * Retiro en 9 de Julio (no viaja; pedido del usuario 04/12): la factura en Dragon ya lo deja
+ * «Listo para retirar»; retirado en Transporte -> Entregado.
  *
  *   node scripts/tn-estados.js             mueve los estados (tarea «MITO - Estados Tiendanube», cada 1 min)
  *   node scripts/tn-estados.js --simular   solo muestra lo que haría, no toca Tiendanube
@@ -313,14 +313,16 @@ async function main() {
   for (const p of pedidos) {
     const tr = nivelTransporte.get(p.numero)
     const facturaAt = conFactura.get(p.numero) ?? null
-    let meta = Math.max(facturaAt ? 1 : 0, tr?.nivel ?? 0)
+    // Factura: En preparación si viaja a otro local; si retira en 9 de Julio, ya queda listo para retirar
+    const nivelFactura = p.base === ORIGEN ? 3 : 1
+    let meta = Math.max(facturaAt ? nivelFactura : 0, tr?.nivel ?? 0)
     if (meta === 2 && !TRASLADO) meta = 1 // falta saber cómo se llama «en traslado» en la API
     // Último paso que vio el circuito (escaneo de Transporte o la factura)
     const ultimo = tr?.ultimo ?? (facturaAt ? { evento: 'Factura Dragon', quien: null, at: new Date(facturaAt.at).toISOString() } : null)
     // Movimientos del pedido (Ventas web › Cruce con Dragon, detalle del pedido)
     const evs = []
     if (p.pagadoAt) evs.push({ at: p.pagadoAt, evento: 'Pago acreditado', nivel: null, quien: null, detalle: null })
-    if (facturaAt) evs.push({ at: new Date(facturaAt.at).toISOString(), evento: 'Factura Dragon', nivel: 1, quien: null, detalle: facturaAt.comp })
+    if (facturaAt) evs.push({ at: new Date(facturaAt.at).toISOString(), evento: 'Factura Dragon', nivel: nivelFactura, quien: null, detalle: facturaAt.comp })
     for (const e of tr?.eventos ?? []) evs.push({ at: e.at, evento: e.evento, nivel: e.nivel, quien: e.quien, detalle: null })
     const fila = (nivel, aMano, manoAt) => {
       // Desde cuándo está en ese nivel: el primer evento que lo llevó ahí (o cuándo se vio marcado a mano)
