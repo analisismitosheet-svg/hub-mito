@@ -149,6 +149,7 @@ export const AREAS: AreaDef[] = [
   { id: 'produccion', name: 'Producción', icon: Factory, accent: 'text-yellow-600', color: '#ca8a04' },
   { id: 'administradores', name: 'Administradores', icon: ShieldCheck, accent: 'text-red-600', color: '#dc2626' },
   { id: 'web', name: 'WEB', icon: Globe, accent: 'text-blue-600', color: '#2563eb' },
+  { id: 'stock', name: 'Stock', icon: PackageCheck, accent: 'text-cyan-700', color: '#0e7490' },
 ]
 
 const URL_TRANSPORTE =
@@ -252,7 +253,7 @@ export const APPS: AppDef[] = [
   {
     id: 'control-locales',
     areaId: 'locales',
-    areaIds: ['locales', 'deposito', 'rrhh'],
+    areaIds: ['locales', 'deposito', 'rrhh', 'stock'],
     title: 'Control de Locales',
     description: 'Auditorías, inspectores, sectores y reportes.',
     icon: Store,
@@ -285,6 +286,17 @@ export const APPS: AppDef[] = [
     target: '/administradores/tracking',
     color: '#2563eb',
     permiso: 'tracking.view',
+  },
+  {
+    id: 'stock-remitos',
+    areaId: 'stock',
+    title: 'Remitos entre locales',
+    description: 'Remitos que salieron de un local y no llegaron bien al destino.',
+    icon: Truck,
+    kind: 'internal',
+    target: '/stock/remitos',
+    color: '#f97316',
+    permiso: 'stock.remitos.view',
   },
   {
     id: 'stock-valorizado',

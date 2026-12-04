@@ -67,6 +67,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/informes` | Informes.tsx | [[Informes por WhatsApp]] |
 | `/administradores/tracking` (+ `/km`) | TrackingTransporte.tsx, TrackingKm.tsx | [[Tracking de transporte]] |
 | `/administradores/stock-valorizado` | StockValorizado.tsx | [[Stock valorizado]] |
+| `/stock/remitos` | ComingSoon (en preparación) | [[Remitos entre locales]] |
 | `/web/ventas` | VentasWeb.tsx | [[Ventas web (Tiendanube)]] |
 | `/administracion/flexxus` | Flexxus.tsx | [[Flexxus]] |
 | `/administracion/tablero-locales` | TableroLocales.tsx | [[Tablero locales]] |

@@ -795,6 +795,14 @@ export default function App() {
             }
           />
           <Route
+            path="/stock/remitos"
+            element={
+              <PermissionRoute permiso="stock.remitos.view">
+                <ComingSoon title="Remitos entre locales" />
+              </PermissionRoute>
+            }
+          />
+          <Route
             path="/administradores/stock-valorizado"
             element={
               <PermissionRoute permiso="stock_valorizado.view">

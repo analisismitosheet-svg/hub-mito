@@ -53,6 +53,7 @@
 | `tablero_locales.view` | Administración → [[Tablero locales]] | administracion (desde el 01/12/2026) |
 | `stock_valorizado.view` | Administradores → [[Stock valorizado]] | ninguno (individual) |
 | `tareas.view` | WEB → Organizador de tareas | web |
+| `area_stock.view` · `stock.remitos.view` | Área Stock → [[Remitos entre locales]] (y el acceso directo Control de Locales) | stock (04/12/2026, `sql/rol_stock.sql`; asignado a Lucas, stock.indonesiashop@gmail.com) |
 | `rrhh.organigrama.view` | RR. HH. → Organigrama empresarial | rr_hh (modificar: solo admin y rol rr_hh por `private.es_rrhh()`) |
 
 ### Sin permiso propio (a propósito)

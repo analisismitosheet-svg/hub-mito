@@ -392,6 +392,12 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
     icon: Wallet, color: '#10b981', acciones: { ver: 'stock_valorizado.view' },
   },
 
+  // ===== Stock =====
+  {
+    id: 'stock-remitos', areaId: 'stock', titulo: 'Remitos entre locales', descripcion: 'Remitos con diferencia entre lo que salió y lo que llegó al local destino',
+    icon: Truck, color: '#f97316', acciones: { ver: 'stock.remitos.view' },
+  },
+
   // ===== WEB =====
   {
     id: 'ventas-web', areaId: 'web', titulo: 'Ventas web', descripcion: 'Pedidos y facturación de la tienda Tiendanube',
