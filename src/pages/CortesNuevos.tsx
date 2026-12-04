@@ -91,28 +91,38 @@ export default function CortesNuevos() {
     setCargando(true)
     setError(null)
     try {
-      const todas: FilaSaldo[] = []
-      for (let desde = 0; ; desde += 1000) {
-        const { data, error: e } = await supabase
-          .from('estado_pedidos_items')
-          .select('codigo,articulo,descripcion,color,color_nombre,talle,pedido,saldo')
-          .gt('saldo', 0)
-          .order('codigo')
-          .range(desde, desde + 999)
-        if (e) throw e
-        todas.push(...((data ?? []) as FilaSaldo[]))
-        if (!data || data.length < 1000) break
-      }
+      // Primero las cabeceras (pocas) y después sus líneas por código: así usa el índice
+      // de la clave (codigo, linea). Un filtro por saldo sobre toda la tabla evalúa el
+      // RLS fila por fila y se pasa del tiempo máximo.
       const { data: c, error: e2 } = await supabase
         .from('estado_pedidos')
         .select('codigo,numero,fecha,cliente,cliente_nombre,motivo')
         .gt('u_saldo', 0)
         .limit(5000)
       if (e2) throw e2
+      const cabeceras = (c ?? []) as Cabecera[]
+      const todas: FilaSaldo[] = []
+      for (let i = 0; i < cabeceras.length; i += 40) {
+        const lote = cabeceras.slice(i, i + 40).map((x) => x.codigo)
+        for (let desde = 0; ; desde += 1000) {
+          const { data, error: e } = await supabase
+            .from('estado_pedidos_items')
+            .select('codigo,articulo,descripcion,color,color_nombre,talle,pedido,saldo')
+            .in('codigo', lote)
+            .gt('saldo', 0)
+            .order('codigo')
+            .order('linea')
+            .range(desde, desde + 999)
+          if (e) throw e
+          todas.push(...((data ?? []) as FilaSaldo[]))
+          if (!data || data.length < 1000) break
+        }
+      }
       setFilas(todas)
-      setCabs(new Map(((c ?? []) as Cabecera[]).map((x) => [x.codigo, x])))
+      setCabs(new Map(cabeceras.map((x) => [x.codigo, x])))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudieron cargar los pedidos pendientes.')
+      const m = e instanceof Error ? e.message : (e as { message?: string } | null)?.message
+      setError(`No se pudieron cargar los pedidos pendientes${m ? `: ${m}` : '.'}`)
     } finally {
       setCargando(false)
     }
