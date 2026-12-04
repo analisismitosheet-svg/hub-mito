@@ -1,6 +1,7 @@
 # Remitos entre locales (área Stock, en maqueta)
 
-Área nueva **Stock** con la app «Remitos entre locales»: ¿llegó a la base del destino y lo aceptó el local? Por ahora solo maqueta: `mockups/stock-control-remitos.html` (estados No llegó a la base / En la base sin aceptar / Faltante / De más / Llegó bien / Entrada sin salida; solapas Por remito y Por local destino; filtro 7/15/30 días o Desde/Hasta).
+Área nueva **Stock** con la app «Remitos entre locales»: ¿llegó a la base del destino y lo aceptó el local? Por ahora solo maqueta: `mockups/stock-control-remitos.html` (estados No llegó a la base / Sin aceptar +2 días / Faltante / De más / Entrada sin salida; solapas Por remito y Por local destino; filtro 7/15/30 días o Desde/Hasta).
+- **Decisión del usuario (04/12/2026): por defecto se cargan solo los remitos con diferencia**, para que la consulta sea liviana: comparar en el SQL y devolver solo los que no llegaron a la base, los aceptados con otra cantidad, las entradas sin salida y los que llevan más de 2 días sin aceptar. Un tilde **«Ver todo»** (apagado, «más lento») trae también los que llegaron bien y los recién emitidos.
 
 ## De dónde sale cada paso (relevado 04/12/2026, solo lectura, réplicas de DESKTOP-OA4GU6I)
 - **Salió**: en la base del origen, `COMPROBANTEV` `FACTTIPO = 11`, `ANULADO = 0`. En 9 de Julio (`DRAGONFISH_9DEJUL2`) los remitos a locales van por el **punto de venta 65**; el PV 1 son los remitos web (cliente = persona). El destino se reconoce por `FCLIENTE` (nombre, ej. «INDONESIA, NUEVO CENTRO 2»; `FPERSON` es un código numérico). Unidades: `COMPROBANTEVDET.FCANT`.

@@ -54,7 +54,7 @@
       </div>
       <div>
         <h1 class="text-xl font-bold">Remitos entre locales</h1>
-        <p class="text-xs text-slate-400">Remito de salida en el origen (Dragon, tipo 11) contra la aceptación en el local destino (entrada de stock con el mismo N° de remito)</p>
+        <p class="text-xs text-slate-400">Por defecto solo los remitos con diferencia: no llegaron a la base del destino, el local aceptó de menos o de más, o lleva más de 2 días sin aceptarlo. Los que llegaron bien se ven con «Ver todo».</p>
       </div>
     </div>
     <div class="flex gap-2">
@@ -78,6 +78,7 @@
     </div>
     <select id="fOrig" class="glass rounded-xl bg-transparent px-3 py-2 text-xs font-semibold"></select>
     <select id="fDest" class="glass rounded-xl bg-transparent px-3 py-2 text-xs font-semibold"></select>
+    <label class="glass flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold" title="Trae también los remitos que llegaron bien: la consulta es más pesada"><input id="verTodo" type="checkbox" class="accent-teal-400"> Ver todo <span class="font-normal text-slate-500">(más lento)</span></label>
     <input id="q" placeholder="Buscar remito o artículo…" class="glass w-full rounded-xl px-3 py-2 text-sm placeholder:text-slate-500 focus:outline-none md:w-72">
     <div class="glass ml-auto inline-flex rounded-2xl p-1 text-sm font-semibold">
       <button data-tab="rem" class="tab rounded-xl px-4 py-1.5 text-slate-300">Por remito</button>
@@ -105,6 +106,7 @@
         <li><b>Llegó a la base</b>: en la base del destino aparece la transferencia (MTRANS que importa solo el usuario KINO, ESTTRANS «RECIBIDO») con el mismo ORIGDEST + REMITO. Si no está, el local ni lo ve para aceptar.</li>
         <li><b>Aceptado</b>: en la base del destino, MSTOCK con DIRMOV = 1, ORIGDEST = origen y REMITO = «R 0001-…» (renglones en DETMSTOCK).</li>
         <li>Se compara por artículo + color + talle. Fecha y usuario de aceptación = FALTAFW/HALTAFW y UALTAFW.</li>
+        <li><b>Liviana</b>: la consulta compara en el SQL y devuelve solo los remitos con diferencia (los que llegaron bien no viajan al hub, salvo con el tilde «Ver todo»).</li>
         <li>Solo lectura en SQL Server; si alguien «resuelve» una diferencia queda anotado solo en el hub.</li>
       </ul>
     </div>
@@ -112,10 +114,9 @@
       <p class="mb-1 font-semibold text-slate-200">Estados</p>
       <ul class="space-y-1">
         <li><span class="rounded-md bg-red-600/30 px-1.5 py-0.5 font-semibold text-red-200">No llegó a la base</span> salió del origen y no está en la base del destino (problema de sistema, no del local). Si la última transferencia que entró a esa base es de hace más de un día, se marca el local: puede estar cortada la sincronización.</li>
-        <li><span class="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300">Llegó bien</span> aceptado y coincide renglón por renglón.</li>
         <li><span class="rounded-md bg-rose-500/20 px-1.5 py-0.5 font-semibold text-rose-300">Faltante</span> aceptó menos de lo que salió (o cambió talle/color).</li>
         <li><span class="rounded-md bg-lime-400/20 px-1.5 py-0.5 font-semibold text-lime-300">De más</span> aceptó más de lo que salió.</li>
-        <li><span class="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-300">En la base, sin aceptar</span> está en la base del destino y el local todavía no lo aceptó (rojo a partir de 2 días hábiles).</li>
+        <li><span class="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-300">Sin aceptar +2 días</span> está en la base del destino y el local no lo aceptó en 2 días (rojo a partir de 2 días hábiles).</li>
         <li><span class="rounded-md bg-violet-500/20 px-1.5 py-0.5 font-semibold text-violet-300">Entrada sin salida</span> el destino aceptó un remito que no aparece emitido en el origen.</li>
       </ul>
     </div>
@@ -183,6 +184,9 @@ for (let i = 0; i < 46; i++) {
     nro:`R 0005-${String(48211 + k * 3).padStart(8,'0')}`, orig:'9DEJU2', dest:'NCEND2', salida:new Date(HOY - dd * 864e5), base:null, acept:null, usr:null, estado:'nollego',
     lineas: tt.map(([t, n]) => ({ cod, desc, color, talle:t, env:n, rec:0 }))
   }));
+// por defecto la consulta trae solo lo que tiene diferencia; con «Ver todo» trae también los que llegaron bien y los sin aceptar de menos de 2 días
+const conDif = r => !(r.estado === 'ok' || (r.estado === 'sin' && (HOY - r.salida) < 2 * 864e5));
+let verTodo = false;
 // la última transferencia que entró a cada base (para ver si se cortó la sincronización)
 const ULTIMA_BASE = { NCEND2: new Date(HOY - 3.4 * 864e5) };
 // entradas sin salida
@@ -192,12 +196,12 @@ const ULTIMA_BASE = { NCEND2: new Date(HOY - 3.4 * 864e5) };
 }));
 
 const ESTADOS = {
-  todos:{ t:'Remitos', c:'text-slate-100' },
+  todos:{ t:'Con diferencia', c:'text-slate-100' },
   nollego:{ t:'No llegó a la base', c:'text-red-400', b:'bg-red-600/30 text-red-200 ring-1 ring-red-400/50' },
-  sin:{ t:'En la base, sin aceptar', c:'text-amber-300', b:'bg-amber-500/20 text-amber-300' },
+  sin:{ t:'Sin aceptar +2 días', c:'text-amber-300', b:'bg-amber-500/20 text-amber-300' },
+  ok:{ t:'Llegó bien', c:'text-emerald-300', b:'bg-emerald-500/15 text-emerald-300' },
   falta:{ t:'Faltante', c:'text-rose-300', b:'bg-rose-500/20 text-rose-300' },
   mas:{ t:'De más', c:'text-lime-300', b:'bg-lime-400/20 text-lime-300' },
-  ok:{ t:'Llegó bien', c:'text-emerald-300', b:'bg-emerald-500/15 text-emerald-300' },
   huerf:{ t:'Entrada sin salida', c:'text-violet-300', b:'bg-violet-500/20 text-violet-300' },
 };
 
@@ -226,7 +230,7 @@ $('fDest').innerHTML = '<option value="">Destino: todos</option>' + Object.keys(
 function filtrados(conEstado = true) {
   const q = $('q').value.trim().toUpperCase();
   const { desde, hasta } = rango();
-  return remitos.filter(r => (r.salida || r.acept) >= desde && (r.salida || r.acept) < hasta
+  return remitos.filter(r => (verTodo || conDif(r)) && (r.salida || r.acept) >= desde && (r.salida || r.acept) < hasta
     && (!$('fOrig').value || r.orig === $('fOrig').value)
     && (!$('fDest').value || r.dest === $('fDest').value)
     && (!q || r.nro.includes(q) || r.lineas.some(l => l.cod.includes(q) || l.desc.includes(q)))
@@ -238,15 +242,18 @@ function kpis() {
   const base = filtrados(false);
   const cuenta = e => e === 'todos' ? base.length : base.filter(r => r.estado === e).length;
   const sub = {
-    todos: `${fmt(base.reduce((a, r) => a + tot(r, 'env'), 0))} u. salieron`,
-    ok: `${Math.round(cuenta('ok') / Math.max(1, base.length - cuenta('sin') - cuenta('nollego')) * 100)} % de los aceptados`,
+    ok: `${Math.round(cuenta('ok') / Math.max(1, base.filter(r => r.acept && r.salida).length) * 100)} % de los aceptados`,
+    todos: `${fmt(base.reduce((a, r) => a + tot(r, 'env'), 0))} u. en esos remitos`,
     nollego: `${fmt(base.filter(r => r.estado === 'nollego').reduce((a, r) => a + tot(r, 'env'), 0))} u. que el destino no ve`,
     falta: `${fmt(base.filter(r => r.estado === 'falta').reduce((a, r) => a + r.lineas.reduce((x, l) => x + Math.max(0, l.env - l.rec), 0), 0))} u. faltan`,
     mas: `${fmt(base.filter(r => r.estado === 'mas').reduce((a, r) => a + r.lineas.reduce((x, l) => x + Math.max(0, l.rec - l.env), 0), 0))} u. de más`,
-    sin: `${base.filter(r => r.estado === 'sin' && horas(r.salida, HOY) > 48).length} con más de 2 días`,
+    sin: `${fmt(base.filter(r => r.estado === 'sin').reduce((a, r) => a + tot(r, 'env'), 0))} u. en la base sin aceptar`,
     huerf: 'revisar en el origen',
   };
-  $('kpis').innerHTML = Object.keys(ESTADOS).map(e => `
+  ESTADOS.todos.t = verTodo ? 'Remitos' : 'Con diferencia';
+  ESTADOS.sin.t = verTodo ? 'En la base, sin aceptar' : 'Sin aceptar +2 días';
+  if (!verTodo && est === 'ok') est = 'todos';
+  $('kpis').innerHTML = Object.keys(ESTADOS).filter(e => verTodo || e !== 'ok').map(e => `
     <button data-e="${e}" class="kpi glass rounded-2xl p-3 text-left hover:bg-white/10 ${est === e ? 'chip-on' : ''}">
       <p class="text-[11px] uppercase tracking-wide text-slate-400">${ESTADOS[e].t}</p>
       <p class="mt-1 text-2xl font-bold ${ESTADOS[e].c}">${cuenta(e)}</p>
@@ -311,7 +318,7 @@ function detalle(r) {
 }
 
 function tablaLocales() {
-  $('thead').innerHTML = '<tr>' + th('Local destino') + th('Remitos', 1) + th('No llegaron a la base', 1) + th('Última que entró a la base') + th('Llegó bien', 1) + th('Con diferencia', 1) + th('Sin aceptar', 1) + th('U. faltantes', 1) + th('U. de más', 1) + th('Demora prom. en aceptar', 1) + th('% OK') + '</tr>';
+  $('thead').innerHTML = '<tr>' + th('Local destino') + th('Con diferencia', 1) + th('No llegaron a la base', 1) + th('Última que entró a la base') + th('Faltante / de más', 1) + th('Sin aceptar +2 días', 1) + th('U. faltantes', 1) + th('U. de más', 1) + '</tr>';
   const g = {};
   filtrados().forEach(r => {
     const x = g[r.dest] ||= { n:0, ok:0, dif:0, sin:0, no:0, ult:null, f:0, m:0, h:0, hn:0 };
@@ -321,21 +328,16 @@ function tablaLocales() {
     if (r.acept && r.salida) { x.h += horas(r.salida, r.acept); x.hn++; }
   });
   $('tbody').innerHTML = Object.entries(g).sort((a, b) => (b[1].no * 100 + b[1].dif + b[1].sin) - (a[1].no * 100 + a[1].dif + a[1].sin)).map(([k, x]) => {
-    const pct = Math.round(x.ok / Math.max(1, x.n - x.sin - x.no) * 100);
     const ult = ULTIMA_BASE[k] || x.ult, viejo = ult && horas(ult, HOY) > 24;
-    const col = pct >= 90 ? 'bg-emerald-400' : pct >= 70 ? 'bg-amber-400' : 'bg-rose-400';
     return `<tr class="border-t border-white/5">
       <td class="px-3 py-2 font-semibold">${k} <span class="text-xs font-normal text-slate-400">${LOCALES[k]}</span></td>
       <td class="px-3 py-2 text-right">${x.n}</td>
       <td class="px-3 py-2 text-right ${x.no ? 'font-bold text-red-400' : 'text-slate-500'}">${x.no}</td>
       <td class="px-3 py-2 text-xs ${viejo ? 'font-bold text-red-300' : 'text-slate-300'}">${ult ? fch(ult) : '—'}${viejo ? ' ⚠ hace ' + demora(horas(ult, HOY)) : ''}</td>
-      <td class="px-3 py-2 text-right text-emerald-300">${x.ok}</td>
       <td class="px-3 py-2 text-right ${x.dif ? 'text-rose-300 font-semibold' : 'text-slate-500'}">${x.dif}</td>
       <td class="px-3 py-2 text-right ${x.sin ? 'text-amber-300 font-semibold' : 'text-slate-500'}">${x.sin}</td>
       <td class="px-3 py-2 text-right ${x.f ? 'text-rose-300' : 'text-slate-500'}">${x.f}</td>
-      <td class="px-3 py-2 text-right ${x.m ? 'text-lime-300' : 'text-slate-500'}">${x.m}</td>
-      <td class="px-3 py-2 text-right">${x.hn ? demora(x.h / x.hn) : '—'}</td>
-      <td class="px-3 py-2"><div class="flex items-center gap-2"><div class="h-2 w-24 overflow-hidden rounded-full bg-white/10"><div class="h-full ${col}" style="width:${pct}%"></div></div><span class="text-xs">${pct} %</span></div></td></tr>`;
+      <td class="px-3 py-2 text-right ${x.m ? 'text-lime-300' : 'text-slate-500'}">${x.m}</td></tr>`;
   }).join('');
 }
 
@@ -357,6 +359,7 @@ document.querySelectorAll('.pbtn').forEach(b => b.onclick = () => { periodo = +b
 $('fHasta').max = $('fDesde').max = iso(HOY);
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
 ['fOrig','fDest','q'].forEach(id => $(id).oninput = render);
+$('verTodo').onchange = () => { verTodo = $('verTodo').checked; abierta = null; render(); };
 render();
 </script>
 </body>
