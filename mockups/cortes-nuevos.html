@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup · Cortes nuevos (Mayorista)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --paper:#050508;
+    --surface:rgba(255,255,255,.035);
+    --surface2:rgba(255,255,255,.07);
+    --surface-solid:#101016;
+    --surface2-solid:#17171f;
+    --line:rgba(255,255,255,.08);
+    --line2:rgba(255,255,255,.18);
+    --ink:#f8fafc;
+    --sub:#94a3b8;
+    --brand:#ef4444;
+    --brand600:#e11d2e;
+    --amber:#f59e0b;
+    --sky:#38bdf8;
+    --emerald:#22c55e;
+    --violet:#a78bfa;
+    --lime:#a3e635;
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(239,68,68,.14), transparent 60%),
+      radial-gradient(800px 500px at 95% 0%, rgba(56,189,248,.10), transparent 55%),
+      var(--paper);
+    color:var(--ink);
+    font-family:'Plus Jakarta Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    font-size:14px;line-height:1.45;min-height:100vh;
+    padding:24px clamp(12px,3vw,36px) 64px;
+  }
+  h1,h2,h3,h4{margin:0;font-weight:800;letter-spacing:-.02em}
+  p{margin:0}
+  button,input,select{font-family:inherit}
+  button{cursor:pointer}
+  .sub{color:var(--sub)}
+  .muted{color:var(--sub);font-size:12px}
+
+  .head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+  .crumbs{font-size:12px;color:var(--sub);display:flex;gap:6px;align-items:center}
+  .badge-mock{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .head h1{font-size:clamp(22px,3vw,32px);margin:8px 0 4px;display:flex;align-items:center;gap:10px}
+  .btn{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:600;transition:.15s;white-space:nowrap}
+  .btn:hover{background:var(--surface2);border-color:var(--line2)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-primary{background:linear-gradient(180deg,#ef4444,#dc2626);border-color:#ef4444;color:#fff;box-shadow:0 8px 22px rgba(239,68,68,.28)}
+  .btn-primary:hover{background:linear-gradient(180deg,#f87171,#ef4444)}
+  .btn-sm{height:30px;padding:0 10px;font-size:12px;border-radius:10px}
+
+  .card{border:1px solid var(--line);background:var(--surface);border-radius:var(--radius);backdrop-filter:blur(14px)}
+  .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .card-h h3{font-size:14px;display:flex;align-items:center;gap:8px}
+
+  /* buscador */
+  .search{display:flex;gap:10px;align-items:center;padding:14px 16px;flex-wrap:wrap}
+  .search-box{flex:1 1 320px;display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-radius:14px;border:1px solid var(--line2);background:rgba(0,0,0,.35)}
+  .search-box:focus-within{border-color:rgba(239,68,68,.6);box-shadow:0 0 0 4px rgba(239,68,68,.12)}
+  .search-box input{flex:1;background:none;border:0;outline:0;color:var(--ink);font-size:16px;font-weight:600}
+  .search-box input::placeholder{color:#64748b;font-weight:500}
+  .kbd{font-size:11px;color:var(--sub);border:1px solid var(--line2);border-radius:6px;padding:1px 6px}
+  .recent{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:12px;font-weight:600;color:var(--ink);cursor:pointer}
+  .chip:hover{border-color:var(--line2);background:var(--surface2)}
+  .chip .dot{width:7px;height:7px;border-radius:99px}
+
+  /* artículo */
+  .art{display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:center;padding:16px;margin-top:14px}
+  .thumb{width:84px;height:84px;border-radius:16px;display:grid;place-items:center;font-weight:800;font-size:22px;background:linear-gradient(135deg,rgba(239,68,68,.35),rgba(167,139,250,.25));border:1px solid var(--line2)}
+  .art h2{font-size:20px}
+  .art .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .pill{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--sub)}
+  .pill.sky{color:#7dd3fc;border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.08)}
+  .pill.amber{color:#fcd34d;border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.08)}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(96px,1fr));gap:8px}
+  .kpi{padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);text-align:right}
+  .kpi b{display:block;font-size:22px;line-height:1.1}
+  .kpi span{font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+  @media (max-width:980px){.art{grid-template-columns:auto 1fr}.kpis{grid-column:1/-1;grid-template-columns:repeat(2,1fr)}}
+
+  /* layout */
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start;margin-top:14px}
+  @media (max-width:1180px){.grid{grid-template-columns:1fr}}
+
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--sub);font-weight:700;font-size:13px}
+  .tab .sw{width:12px;height:12px;border-radius:4px;border:1px solid rgba(255,255,255,.3)}
+  .tab .cnt{font-size:11px;padding:1px 7px;border-radius:99px;background:var(--surface2)}
+  .tab.on{color:var(--ink);border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.10)}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;padding:3px;background:rgba(0,0,0,.25)}
+  .seg button{border:0;background:none;color:var(--sub);font-weight:700;font-size:12px;padding:6px 10px;border-radius:9px}
+  .seg button.on{background:var(--surface2-solid);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
+  .seg-label{font-size:11px;color:var(--sub);font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-right:6px}
+
+  /* matriz */
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:separate;border-spacing:0}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+  th{font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.06em;font-weight:800;background:rgba(255,255,255,.02);position:sticky;top:0}
+  th.left,td.left{text-align:left}
+  tr.cli:hover td{background:rgba(255,255,255,.025)}
+  tr.cli.off td{opacity:.38}
+  .cname{font-weight:800;font-size:14px}
+  .cped{font-size:11.5px;color:var(--sub);display:flex;gap:6px;align-items:center;margin-top:2px;flex-wrap:wrap}
+  .mot{font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px;background:var(--surface2);color:var(--sub)}
+  .age-old{color:#fca5a5}
+  .cell{display:inline-flex;flex-direction:column;align-items:center;gap:3px}
+  .cell .pend{font-size:10.5px;color:var(--sub);font-weight:700}
+  .cell input{width:54px;height:34px;text-align:center;border-radius:10px;border:1px solid var(--line2);background:rgba(0,0,0,.35);color:var(--ink);font-weight:800;font-size:15px;outline:0}
+  .cell input:focus{border-color:var(--sky);box-shadow:0 0 0 3px rgba(56,189,248,.15)}
+  .cell input.full{border-color:rgba(34,197,94,.6);background:rgba(34,197,94,.12);color:#86efac}
+  .cell input.part{border-color:rgba(245,158,11,.6);background:rgba(245,158,11,.10);color:#fcd34d}
+  .cell input.zero{color:#64748b}
+  .cell input.over{border-color:var(--brand);background:rgba(239,68,68,.15);color:#fca5a5}
+  .cell.na{color:#334155;font-size:12px}
+  .ck{width:18px;height:18px;accent-color:#ef4444}
+  .tot{font-weight:800;font-size:14px}
+  .tot small{color:var(--sub);font-weight:600}
+  .st{font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px;letter-spacing:.04em;text-transform:uppercase}
+  .st.full{background:rgba(34,197,94,.14);color:#86efac;border:1px solid rgba(34,197,94,.35)}
+  .st.part{background:rgba(245,158,11,.12);color:#fcd34d;border:1px solid rgba(245,158,11,.35)}
+  .st.none{background:rgba(239,68,68,.12);color:#fca5a5;border:1px solid rgba(239,68,68,.35)}
+  tfoot td{font-weight:800;background:rgba(255,255,255,.02)}
+  tfoot tr.stock td{color:#7dd3fc}
+  tfoot .bal-ok{color:#86efac}
+  tfoot .bal-left{color:var(--lime)}
+  tfoot .bal-neg{color:#fca5a5}
+  .foot-note{padding:10px 16px;font-size:12px;color:var(--sub);display:flex;gap:14px;flex-wrap:wrap}
+  .lg{display:inline-flex;gap:6px;align-items:center}
+  .lg i{width:12px;height:12px;border-radius:4px;display:inline-block}
+
+  /* resumen */
+  .side{position:sticky;top:16px;display:flex;flex-direction:column;gap:12px}
+  .rlist{padding:6px 10px 10px}
+  .rrow{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:9px 6px;border-bottom:1px dashed var(--line)}
+  .rrow:last-child{border-bottom:0}
+  .rrow b{font-size:13px}
+  .rrow .n{font-weight:800;font-size:13px;text-align:right}
+  .bar{grid-column:1/-1;height:6px;border-radius:99px;background:var(--surface2);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#22c55e,#a3e635)}
+  .bar i.p{background:linear-gradient(90deg,#f59e0b,#fbbf24)}
+  .act{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+  .act select{height:38px;border-radius:12px;border:1px solid var(--line2);background:var(--surface2-solid);color:var(--ink);padding:0 10px;font-weight:600}
+  .act .row{display:flex;gap:8px}
+  .act .row .btn{flex:1;justify-content:center}
+  .big{height:46px;font-size:14px;justify-content:center}
+  .warn{padding:10px 12px;border-radius:12px;font-size:12.5px;background:rgba(239,68,68,.10);border:1px solid rgba(239,68,68,.35);color:#fecaca;display:none}
+  .info{padding:10px 12px;border-radius:12px;font-size:12px;background:rgba(56,189,248,.07);border:1px solid rgba(56,189,248,.25);color:#bae6fd}
+
+  .empty{padding:48px 16px;text-align:center;color:var(--sub)}
+  .empty b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
+
+  /* modal */
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+  .modal-bg.on{display:flex}
+  .modal{width:min(560px,100%);max-height:86vh;overflow:auto;background:var(--surface-solid);border:1px solid var(--line2);border-radius:18px}
+  .modal .card-h{position:sticky;top:0;background:var(--surface-solid)}
+  .mrow{display:flex;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line)}
+  .mrow small{color:var(--sub);display:block}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:.25s;background:#14532d;border:1px solid #22c55e;color:#dcfce7;padding:12px 18px;border-radius:14px;font-weight:700;z-index:20}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  .notes{margin-top:22px;padding:16px 18px}
+  .notes h3{font-size:14px;margin-bottom:8px}
+  .notes ul{margin:0;padding-left:18px;color:var(--sub);font-size:13px}
+  .notes li{margin:4px 0}
+  .notes b{color:var(--ink)}
+</style>
+</head>
+<body>
+
+<div class="head">
+  <div>
+    <div class="crumbs"><span>Mayorista</span><span>›</span><span>Cortes nuevos</span> <span class="badge-mock">Mockup</span></div>
+    <h1>✂️ Cortes nuevos</h1>
+    <p class="sub">Buscá un artículo que entró y repartí el corte entre los clientes que lo tienen pendiente.</p>
+  </div>
+  <div style="display:flex;gap:8px">
+    <button class="btn">↻ Actualizar pedidos</button>
+  </div>
+</div>
+
+<!-- Buscador -->
+<div class="card">
+  <div class="search">
+    <label class="search-box">
+      <span style="font-size:18px">🔎</span>
+      <input id="q" placeholder="Código del artículo (ej. 2815) o escaneá la etiqueta" autocomplete="off" />
+      <span class="kbd">Enter</span>
+    </label>
+    <div class="recent">
+      <span class="muted">Ingresaron hace poco:</span>
+      <span class="chip" data-cod="2815"><span class="dot" style="background:#ef4444"></span>2815 · Remera Oversize</span>
+      <span class="chip" data-cod="3102"><span class="dot" style="background:#38bdf8"></span>3102 · Jean Mom</span>
+      <span class="chip" data-cod="9999"><span class="dot" style="background:#a78bfa"></span>9999 · sin pedidos</span>
+    </div>
+  </div>
+</div>
+
+<div id="result"></div>
+
+<div class="card notes">
+  <h3>📝 Cómo funcionaría (para charlar)</h3>
+  <ul>
+    <li><b>Pendiente</b> = saldo real de cada línea del pedido de venta (<code>AFESALDO</code> de Dragon, lo mismo que usa Estado de pedidos), por artículo + color + talle. Solo pedidos no anulados y con saldo.</li>
+    <li><b>Stock del corte</b> = lo disponible en el depósito mayorista para ese artículo (Stock mayorista / F12). Se puede pisar a mano si el corte todavía no está cargado.</li>
+    <li><b>Reparto</b>: <i>Más viejo primero</i> completa los pedidos por fecha; <i>Proporcional</i> le da a cada uno el mismo % de lo que pidió; <i>Manual</i> deja escribir en cada casillero. Tocar un número pasa solo a Manual.</li>
+    <li>Se puede destildar un cliente para dejarlo afuera del corte (lo que le tocaba vuelve a quedar libre).</li>
+    <li><b>Pedir armado</b> crea un armado por cliente con <i>solo las unidades separadas</i> (mismo circuito de Armado de pedidos → Mi repo). La hoja de corte sirve para separar en papel.</li>
+    <li>El hub no escribe en Dragon: el pedido sigue con saldo hasta que se remita/facture allá.</li>
+  </ul>
+</div>
+
+<div class="modal-bg" id="modal">
+  <div class="modal">
+    <div class="card-h"><h3>Pedir armado del corte</h3><button class="btn btn-sm" data-close>✕</button></div>
+    <div id="mbody"></div>
+    <div class="act">
+      <div class="row">
+        <button class="btn" data-close>Cancelar</button>
+        <button class="btn btn-primary" id="mok">Confirmar y avisar al piso</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const ARTS = {
+  '2815': {
+    desc:'Remera Oversize Lisa', linea:'Remeras · Invierno 27', ingreso:'Ingresó 03/12 · Remito de fábrica 0007-00045121',
+    talles:['S','M','L','XL'],
+    colores:[
+      {id:'NEG',nombre:'Negro',hex:'#111827',stock:{S:10,M:18,L:14,XL:6}},
+      {id:'BLA',nombre:'Blanco',hex:'#f8fafc',stock:{S:8,M:12,L:12,XL:4}},
+      {id:'VMI',nombre:'Verde militar',hex:'#4d5d33',stock:{S:4,M:6,L:6,XL:2}},
+    ],
+    pedidos:[
+      {cli:'1043 · Mariana López',ped:'11402',fecha:'2026-11-08',mot:'MAY',pend:{NEG:{S:4,M:6,L:4,XL:2},BLA:{S:2,M:4,L:4},VMI:{M:2,L:2}}},
+      {cli:'CFR4 · Local Florida',ped:'11455',fecha:'2026-11-14',mot:'REP',pend:{NEG:{S:3,M:6,L:6,XL:3},BLA:{S:3,M:6,L:4,XL:2},VMI:{S:2,M:2,L:2}}},
+      {cli:'2210 · Boutique Ámbar',ped:'11488',fecha:'2026-11-19',mot:'MAY',pend:{NEG:{S:2,M:4,L:4,XL:2},VMI:{S:2,M:4,L:4,XL:2}}},
+      {cli:'0871 · Textil Norte SRL',ped:'11503',fecha:'2026-11-22',mot:'MAY',pend:{NEG:{S:6,M:8,L:6,XL:2},BLA:{S:4,M:6,L:6,XL:2},VMI:{S:2,M:2,L:2,XL:2}}},
+      {cli:'PALE · Local Palermo',ped:'11530',fecha:'2026-11-27',mot:'REP',pend:{NEG:{S:2,M:3,L:3,XL:1},BLA:{S:2,M:3,L:3,XL:1}}},
+      {cli:'3354 · Rocío Giménez',ped:'11561',fecha:'2026-12-02',mot:'WEB',pend:{BLA:{M:2,L:1},NEG:{M:1}}},
+    ]
+  },
+  '3102': {
+    desc:'Jean Mom Tiro Alto', linea:'Jeans · Invierno 27', ingreso:'Ingresó 02/12 · Remito de fábrica 0007-00045098',
+    talles:['36','38','40','42','44'],
+    colores:[
+      {id:'CLA',nombre:'Celeste claro',hex:'#93c5fd',stock:{'36':6,'38':10,'40':10,'42':6,'44':2}},
+      {id:'NEG',nombre:'Negro',hex:'#111827',stock:{'36':4,'38':8,'40':8,'42':4,'44':2}},
+    ],
+    pedidos:[
+      {cli:'0871 · Textil Norte SRL',ped:'11399',fecha:'2026-11-06',mot:'MAY',pend:{CLA:{'36':2,'38':4,'40':4,'42':2},NEG:{'38':2,'40':2,'42':2}}},
+      {cli:'CFR4 · Local Florida',ped:'11455',fecha:'2026-11-14',mot:'REP',pend:{CLA:{'38':2,'40':2,'42':1},NEG:{'36':1,'38':2,'40':2}}},
+      {cli:'1520 · Moda Sur',ped:'11510',fecha:'2026-11-24',mot:'MAY',pend:{CLA:{'36':4,'38':6,'40':6,'42':4,'44':2},NEG:{'36':4,'38':6,'40':6,'42':4,'44':2}}},
+    ]
+  }
+};
+const HOY = new Date('2026-12-04');
+let S = null; // estado
+
+const $ = s => document.querySelector(s);
+const fmtF = d => { const [y,m,dd]=d.split('-'); return dd+'/'+m; };
+const dias = d => Math.round((HOY - new Date(d))/864e5);
+
+function cargar(cod){
+  cod = String(cod).trim();
+  $('#q').value = cod;
+  const a = ARTS[cod];
+  if(!a){
+    S = null;
+    $('#result').innerHTML = `<div class="card" style="margin-top:14px"><div class="empty"><b>${cod ? 'Sin pedidos pendientes para '+cod : 'Buscá un código'}</b>${cod ? 'Ningún cliente tiene saldo de este artículo. Si recién entró, va directo a stock.' : 'Escribí el código del artículo que ingresó y apretá Enter.'}</div></div>`;
+    return;
+  }
+  S = {cod, a, color:a.colores[0].id, modo:'fifo',
+       on:a.pedidos.map(()=>true),
+       sep:a.pedidos.map(()=>({}))};
+  repartir();
+  render();
+}
+
+function pendDe(i,c,t){ return (S.a.pedidos[i].pend[c]||{})[t]||0; }
+
+function repartir(){
+  if(S.modo==='manual') return;
+  const {a} = S;
+  const orden = a.pedidos.map((p,i)=>i).sort((x,y)=>a.pedidos[x].fecha.localeCompare(a.pedidos[y].fecha));
+  a.colores.forEach(col=>{
+    a.talles.forEach(t=>{
+      let stock = col.stock[t]||0;
+      const act = orden.filter(i=>S.on[i] && pendDe(i,col.id,t)>0);
+      act.forEach(i=>{ S.sep[i][col.id] = S.sep[i][col.id]||{}; S.sep[i][col.id][t]=0; });
+      a.pedidos.forEach((p,i)=>{ if(!S.on[i]){ S.sep[i][col.id]=S.sep[i][col.id]||{}; S.sep[i][col.id][t]=0; }});
+      if(S.modo==='fifo'){
+        act.forEach(i=>{ const n=Math.min(stock,pendDe(i,col.id,t)); S.sep[i][col.id][t]=n; stock-=n; });
+      } else {
+        const tot = act.reduce((s,i)=>s+pendDe(i,col.id,t),0);
+        if(tot<=stock){ act.forEach(i=>S.sep[i][col.id][t]=pendDe(i,col.id,t)); return; }
+        let usado=0;
+        act.forEach(i=>{ const n=Math.floor(pendDe(i,col.id,t)*stock/tot); S.sep[i][col.id][t]=n; usado+=n; });
+        let resto=stock-usado;
+        for(const i of act){ if(resto<=0) break; if(S.sep[i][col.id][t]<pendDe(i,col.id,t)){ S.sep[i][col.id][t]++; resto--; } }
+      }
+    });
+  });
+}
+
+function sepDe(i,c,t){ return ((S.sep[i]||{})[c]||{})[t]||0; }
+function totCli(i, soloColor){
+  let p=0,s=0;
+  S.a.colores.forEach(col=>{ if(soloColor && col.id!==soloColor) return;
+    S.a.talles.forEach(t=>{ p+=pendDe(i,col.id,t); s+= S.on[i]?sepDe(i,col.id,t):0; }); });
+  return {p,s};
+}
+function colTot(c,t){ return S.a.pedidos.reduce((s,p,i)=>s+(S.on[i]?sepDe(i,c,t):0),0); }
+function excedidos(){
+  const out=[];
+  S.a.colores.forEach(col=>S.a.talles.forEach(t=>{ if(colTot(col.id,t)>(col.stock[t]||0)) out.push(col.nombre+' '+t); }));
+  return out;
+}
+
+function render(){
+  const {a} = S;
+  const col = a.colores.find(c=>c.id===S.color);
+  const stockTot = a.colores.reduce((s,c)=>s+a.talles.reduce((x,t)=>x+(c.stock[t]||0),0),0);
+  const pendTot = a.pedidos.reduce((s,p,i)=>s+totCli(i).p,0);
+  const sepTot = a.pedidos.reduce((s,p,i)=>s+totCli(i).s,0);
+  const cubre = pendTot? Math.round(Math.min(stockTot,pendTot)*100/pendTot):0;
+  const exc = excedidos();
+  const clientesCon = a.pedidos.filter((p,i)=>S.on[i] && totCli(i).s>0).length;
+
+  const tabs = a.colores.map(c=>{
+    const p = a.pedidos.reduce((s,_,i)=>s+totCli(i,c.id).p,0);
+    const st = a.talles.reduce((x,t)=>x+(c.stock[t]||0),0);
+    return `<button class="tab ${c.id===S.color?'on':''}" data-color="${c.id}"><span class="sw" style="background:${c.hex}"></span>${c.nombre}<span class="cnt">${st} / ${p}</span></button>`;
+  }).join('');
+
+  const filas = a.pedidos.map((p,i)=>{
+    const d = dias(p.fecha);
+    const {p:pc,s:sc} = totCli(i,S.color);
+    if(pc===0) return '';
+    const celdas = a.talles.map(t=>{
+      const pe = pendDe(i,S.color,t);
+      if(!pe) return `<td><span class="cell na">—</span></td>`;
+      const v = S.on[i]?sepDe(i,S.color,t):0;
+      const over = colTot(S.color,t)>(col.stock[t]||0);
+      const cls = over&&v>0?'over':(v>=pe?'full':(v>0?'part':'zero'));
+      return `<td><span class="cell"><span class="pend">pide ${pe}</span><input type="number" min="0" max="${pe}" value="${v}" class="${cls}" data-i="${i}" data-t="${t}" ${S.on[i]?'':'disabled'}></span></td>`;
+    }).join('');
+    const est = !S.on[i]?'<span class="st none">Afuera</span>': sc>=pc?'<span class="st full">Completo</span>': sc>0?'<span class="st part">Parcial</span>':'<span class="st none">Sin stock</span>';
+    return `<tr class="cli ${S.on[i]?'':'off'}">
+      <td><input type="checkbox" class="ck" data-on="${i}" ${S.on[i]?'checked':''}></td>
+      <td class="left"><div class="cname">${p.cli}</div>
+        <div class="cped">Pedido N° ${p.ped} · <span class="${d>20?'age-old':''}">${fmtF(p.fecha)} (hace ${d} d)</span> <span class="mot">${p.mot}</span></div></td>
+      ${celdas}
+      <td><span class="tot">${sc}<small> / ${pc}</small></span></td>
+      <td>${est}</td></tr>`;
+  }).join('');
+
+  const pieSep = a.talles.map(t=>`<td>${colTot(S.color,t)}</td>`).join('');
+  const pieStock = a.talles.map(t=>`<td>${col.stock[t]||0}</td>`).join('');
+  const pieBal = a.talles.map(t=>{ const b=(col.stock[t]||0)-colTot(S.color,t);
+    return `<td class="${b<0?'bal-neg':b>0?'bal-left':'bal-ok'}">${b<0?'faltan '+(-b):b>0?'sobran '+b:'0'}</td>`; }).join('');
+  const sepCol = a.talles.reduce((s,t)=>s+colTot(S.color,t),0);
+  const stCol = a.talles.reduce((s,t)=>s+(col.stock[t]||0),0);
+
+  const resumen = a.pedidos.map((p,i)=>{
+    const {p:pc,s:sc} = totCli(i);
+    const pct = pc?Math.round(sc*100/pc):0;
+    return `<div class="rrow" style="${S.on[i]?'':'opacity:.4'}"><b>${p.cli}</b><span class="n">${sc} / ${pc} u.</span>
+      <div class="bar"><i class="${pct<100?'p':''}" style="width:${pct}%"></i></div></div>`;
+  }).join('');
+
+  $('#result').innerHTML = `
+  <div class="card art">
+    <div class="thumb">${S.cod}</div>
+    <div>
+      <div class="muted">Artículo ${S.cod}</div>
+      <h2>${a.desc}</h2>
+      <div class="meta"><span class="pill">${a.linea}</span><span class="pill sky">📦 ${a.ingreso}</span><span class="pill amber">${a.pedidos.length} pedidos con saldo</span></div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>Stock del corte</span><b style="color:#7dd3fc">${stockTot}</b></div>
+      <div class="kpi"><span>Pendiente</span><b style="color:#fcd34d">${pendTot}</b></div>
+      <div class="kpi"><span>Separado</span><b>${sepTot}</b></div>
+      <div class="kpi"><span>Cubre</span><b style="color:${cubre>=100?'#86efac':'#fca5a5'}">${cubre}%</b></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="toolbar">
+        <div class="tabs">${tabs}</div>
+        <div style="display:flex;align-items:center"><span class="seg-label">Reparto</span>
+          <div class="seg">
+            <button data-modo="fifo" class="${S.modo==='fifo'?'on':''}">Más viejo primero</button>
+            <button data-modo="prop" class="${S.modo==='prop'?'on':''}">Proporcional</button>
+            <button data-modo="manual" class="${S.modo==='manual'?'on':''}">Manual</button>
+          </div></div>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th style="width:36px"></th><th class="left">Cliente / pedido</th>${a.talles.map(t=>`<th>${t}</th>`).join('')}<th>Total</th><th>Estado</th></tr></thead>
+          <tbody>${filas}</tbody>
+          <tfoot>
+            <tr><td></td><td class="left">A separar</td>${pieSep}<td>${sepCol}</td><td></td></tr>
+            <tr class="stock"><td></td><td class="left">Stock ${col.nombre.toLowerCase()}</td>${pieStock}<td>${stCol}</td><td></td></tr>
+            <tr><td></td><td class="left">Queda</td>${pieBal}<td></td><td></td></tr>
+          </tfoot>
+        </table>
+      </div>
+      <div class="foot-note">
+        <span class="lg"><i style="background:rgba(34,197,94,.35)"></i>Completa lo que pidió</span>
+        <span class="lg"><i style="background:rgba(245,158,11,.35)"></i>Parcial</span>
+        <span class="lg"><i style="background:rgba(239,68,68,.45)"></i>Se pasa del stock</span>
+        <span class="lg" style="color:var(--lime)">“Sobran” = queda libre para stock</span>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <div class="card-h"><h3>👥 Por cliente (todos los colores)</h3></div>
+        <div class="rlist">${resumen}</div>
+      </div>
+      <div class="card">
+        <div class="act">
+          <div class="warn" id="warn" style="${exc.length?'display:block':''}">⚠️ Se separa más de lo que hay en: <b>${exc.join(', ')}</b>. Corregí antes de pedir el armado.</div>
+          <label class="muted">Prioridad del armado</label>
+          <select><option>Normal</option><option>🔥 Urgente</option><option>Baja</option></select>
+          <button class="btn btn-primary big" id="pedir" ${exc.length||!clientesCon?'disabled':''}>Pedir armado · ${clientesCon} clientes · ${sepTot} u.</button>
+          <div class="row"><button class="btn" id="hoja">🖨️ Hoja de corte</button><button class="btn">⬇️ Excel</button></div>
+          <div class="info">Cada armado lleva solo lo separado. Lo que no entra en este corte sigue pendiente en el pedido.</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// eventos
+$('#q').addEventListener('keydown',e=>{ if(e.key==='Enter') cargar(e.target.value); });
+document.querySelectorAll('.chip[data-cod]').forEach(c=>c.addEventListener('click',()=>cargar(c.dataset.cod)));
+
+$('#result').addEventListener('click',e=>{
+  const b = e.target.closest('[data-color],[data-modo],#pedir,#hoja');
+  if(!b) return;
+  if(b.dataset.color){ S.color=b.dataset.color; render(); }
+  else if(b.dataset.modo){ S.modo=b.dataset.modo; repartir(); render(); }
+  else if(b.id==='pedir') abrirModal();
+  else if(b.id==='hoja') toast('Se abriría la hoja de corte para imprimir (cliente × color × talle)');
+});
+$('#result').addEventListener('change',e=>{
+  const t = e.target;
+  if(t.dataset.on!==undefined){ S.on[+t.dataset.on]=t.checked; repartir(); render(); return; }
+  if(t.dataset.i!==undefined){
+    const i=+t.dataset.i, tal=t.dataset.t, max=pendDe(i,S.color,tal);
+    let v=Math.max(0,Math.min(max,parseInt(t.value||'0',10)||0));
+    S.sep[i][S.color]=S.sep[i][S.color]||{}; S.sep[i][S.color][tal]=v;
+    S.modo='manual'; render();
+  }
+});
+
+function abrirModal(){
+  const rows = S.a.pedidos.map((p,i)=>{
+    const {p:pc,s:sc}=totCli(i); if(!S.on[i]||!sc) return '';
+    const det = S.a.colores.map(c=>{ const x=S.a.talles.filter(t=>sepDe(i,c.id,t)).map(t=>t+'×'+sepDe(i,c.id,t)).join(' ');
+      return x?c.nombre+': '+x:''; }).filter(Boolean).join(' · ');
+    return `<div class="mrow"><div><b>${p.cli}</b><small>Pedido N° ${p.ped} — ${det}</small></div><div style="text-align:right"><b>${sc} u.</b><small>de ${pc}</small></div></div>`;
+  }).join('');
+  $('#mbody').innerHTML = rows + `<div class="mrow"><span class="muted">Se crea un armado por cliente y le suena al piso en Mi repo.</span></div>`;
+  $('#modal').classList.add('on');
+}
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$('#modal').classList.remove('on')));
+$('#mok').addEventListener('click',()=>{ $('#modal').classList.remove('on'); toast('✓ Armados pedidos. El piso ya los ve en Mi repo.'); });
+
+function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2600); }
+
+cargar('2815');
+</script>
+</body>
+</html>
