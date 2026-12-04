@@ -6,6 +6,7 @@ import BackButton from '@/components/BackButton'
 import AvisosCelular from '@/components/AvisosCelular'
 import GrillaDesglose from '@/components/control/GrillaDesglose'
 import DesgloseChips from '@/components/control/DesgloseChips'
+import GrillaConteo, { ejesArticulo } from '@/components/control/GrillaConteo'
 import { useAuth } from '@/context/AuthContext'
 import {
   claveLinea,
@@ -16,6 +17,7 @@ import {
   listarControles,
   MOTIVOS_DIFERENCIA,
   n0,
+  nombreTalle,
   terminarControl,
   type ControlResumen,
   type Desglose,
@@ -192,11 +194,28 @@ function DetalleFactura({
     onCambio()
   }
 
-  // Una tarjeta por renglón del picking (los 00/U se desglosan cada uno en su grilla)
-  const tarjetas = useMemo<Tarjeta[]>(
-    () => (lineas ?? []).map((l) => ({ clave: claveLinea(l), lineas: [l], desglose: l.requiere_desglose })),
-    [lineas],
-  )
+  // Los renglones con color y talle del mismo artículo (y OC) van en una tarjeta con
+  // grilla color × talle; los 00/U, una tarjeta por renglón (cada uno con su desglose)
+  const tarjetas = useMemo<Tarjeta[]>(() => {
+    const out: Tarjeta[] = []
+    const grupos = new Map<string, Tarjeta>()
+    for (const l of lineas ?? []) {
+      if (l.requiere_desglose) { out.push({ clave: claveLinea(l), lineas: [l], desglose: true }); continue }
+      const k = `A|${l.codigo}|${l.articulo}`
+      const g = grupos.get(k)
+      if (g) g.lineas.push(l)
+      else { const n: Tarjeta = { clave: k, lineas: [l], desglose: false }; grupos.set(k, n); out.push(n) }
+    }
+    return out
+  }, [lineas])
+
+  async function guardarVarias(items: ConteoItem[]) {
+    // de a varios renglones por vez para no hacer esperar con artículos de muchos talles
+    for (let i = 0; i < items.length; i += 6)
+      await Promise.all(items.slice(i, i + 6).map((it) => guardarLinea(factura, it.linea, it.contado, it.motivo, null)))
+    await cargar()
+    onCambio()
+  }
 
   const visibles = useMemo(() => {
     const t = q.trim().toUpperCase()
@@ -210,6 +229,18 @@ function DetalleFactura({
   }, [tarjetas, q, filtro])
 
   const enDesglose = desglosando ? tarjetas.find((tj) => tj.clave === desglosando) : null
+  if (enDesglose && !enDesglose.desglose) {
+    return (
+      <GrillaConteo
+        lineas={enDesglose.lineas}
+        onVolver={() => setDesglosando(null)}
+        onGuardar={async (items) => {
+          await guardarVarias(items)
+          setDesglosando(null)
+        }}
+      />
+    )
+  }
   if (enDesglose) {
     return (
       <GrillaDesglose
@@ -226,8 +257,8 @@ function DetalleFactura({
     )
   }
 
-  const total = tarjetas.length
-  const hechos = tarjetas.filter((tj) => tj.lineas.every((l) => l.contado != null)).length
+  const total = lineas?.length ?? 0
+  const hechos = (lineas ?? []).filter((l) => l.contado != null).length
   const paraDesglosar = tarjetas.filter((tj) => tj.desglose && tj.lineas.some((l) => l.contado == null)).length
   const faltan = (lineas ?? []).reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
   const sobran = (lineas ?? []).reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
@@ -294,9 +325,13 @@ function DetalleFactura({
       )}
 
       <div className="space-y-2">
-        {visibles.map((tj) => (
-          <TarjetaLinea key={tj.clave} l={tj.lineas[0]} editable={editable} onDesglosar={() => setDesglosando(tj.clave)} onGuardar={guardar} />
-        ))}
+        {visibles.map((tj) =>
+          tj.lineas.length > 1 ? (
+            <TarjetaArticulo key={tj.clave} lineas={tj.lineas} editable={editable} onContar={() => setDesglosando(tj.clave)} onGuardar={guardarVarias} />
+          ) : (
+            <TarjetaLinea key={tj.clave} l={tj.lineas[0]} editable={editable} onDesglosar={() => setDesglosando(tj.clave)} onGuardar={guardar} />
+          ),
+        )}
       </div>
 
       {editable && lineas && lineas.length > 0 && (
@@ -326,6 +361,118 @@ interface Tarjeta {
   clave: string
   lineas: LineaControl[]
   desglose: boolean
+}
+
+interface ConteoItem {
+  linea: LineaControl
+  contado: number | null
+  motivo: string | null
+}
+
+/** Artículo con color y talle: grilla color × talle con lo del picking y lo contado */
+function TarjetaArticulo({
+  lineas,
+  editable,
+  onContar,
+  onGuardar,
+}: {
+  lineas: LineaControl[]
+  editable: boolean
+  onContar: () => void
+  onGuardar: (items: ConteoItem[]) => Promise<void>
+}) {
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const l0 = lineas[0]
+  const { colores, talles, porCelda } = useMemo(() => ejesArticulo(lineas), [lineas])
+  const picking = lineas.reduce((s, l) => s + l.picking, 0)
+  const hechas = lineas.filter((l) => l.contado != null)
+  const contado = hechas.reduce((s, l) => s + (l.contado ?? 0), 0)
+  const completo = hechas.length === lineas.length
+  const todoOk = completo && lineas.every((l) => l.contado === l.picking)
+  const faltan = lineas.reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
+  const sobran = lineas.reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
+  const motivos = [...new Set(lineas.map((l) => l.motivo).filter(Boolean))].join(' · ')
+  const borde = !hechas.length ? 'border-line' : !completo ? 'border-amber-500/50' : todoOk ? 'border-emerald-500/40' : faltan ? 'border-red-500/50' : 'border-lime-400/50'
+
+  async function correr(items: ConteoItem[]) {
+    setGuardando(true)
+    setError(null)
+    try {
+      await onGuardar(items)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <div className={`rounded-2xl border bg-surface p-3 ${borde}`}>
+      <div className="flex items-center gap-1.5">
+        <span className="font-display text-base font-bold text-ink">{l0.articulo}</span>
+        <span className="rounded bg-surface2 px-1.5 text-xs font-bold text-sub">{colores.length} col. · {talles.length} talles</span>
+        <span className="ml-auto font-display text-lg font-bold tabular-nums text-ink">{n0.format(picking)}</span>
+      </div>
+      <p className="truncate text-xs text-sub">{l0.descripcion || '—'}{l0.numero ? ` · OC ${l0.numero}` : ''}</p>
+
+      <div className="mt-2 overflow-x-auto">
+        <table className="border-separate border-spacing-0.5 text-xs">
+          <thead>
+            <tr>
+              <th />
+              {talles.map((t) => <th key={t} className="min-w-[2.25rem] px-1 text-center font-semibold text-violet-400">{nombreTalle(t)}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {colores.map((c) => (
+              <tr key={c}>
+                <th className="pr-1.5 text-left font-bold text-sky-400">{c}</th>
+                {talles.map((t) => {
+                  const l = porCelda.get(`${c}|${t}`)
+                  if (!l) return <td key={t} className="text-center text-sub/40">·</td>
+                  const est = estadoLinea(l)
+                  const cls = est === 'sin' ? 'bg-surface2 text-ink' : est === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : est === 'falta' ? 'bg-red-500/15 text-red-400' : 'bg-lime-400/15 text-lime-300'
+                  return (
+                    <td key={t} className={`rounded-md px-1 py-0.5 text-center font-bold tabular-nums ${cls}`} title={est === 'sin' ? `Picking ${l.picking}` : `Contado ${l.contado} de ${l.picking}`}>
+                      {est === 'sin' || est === 'ok' ? l.picking : l.contado}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-2 flex items-center gap-2">
+        <span className="text-xs text-sub">
+          {!hechas.length
+            ? 'Sin contar'
+            : <>Contado <b className={todoOk ? 'text-emerald-400' : faltan ? 'text-red-400' : completo ? 'text-lime-300' : 'text-amber-400'}>{n0.format(contado)}</b>
+              {faltan ? ` · faltan ${faltan}` : ''}{sobran ? ` · sobran ${sobran}` : ''}{!completo ? ' · a medias' : ''}{motivos ? ` · ${motivos}` : ''}</>}
+        </span>
+        {editable && (
+          <div className="ml-auto flex items-center gap-1.5">
+            {hechas.length > 0 && (
+              <button type="button" disabled={guardando} onClick={() => void correr(hechas.map((l) => ({ linea: l, contado: null, motivo: null })))}
+                className="rounded-lg p-1.5 text-sub hover:text-red-400" aria-label="Sacar lo contado"><X size={15} aria-hidden /></button>
+            )}
+            <button type="button" onClick={onContar} className="rounded-xl border border-line px-3 py-1.5 text-xs font-semibold text-ink">Contar</button>
+            {!todoOk && (
+              <button type="button" disabled={guardando}
+                onClick={() => void correr(lineas.filter((l) => l.contado !== l.picking).map((l) => ({ linea: l, contado: l.picking, motivo: null })))}
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50" title="Está todo lo del picking">
+                {guardando ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />} Está todo
+              </button>
+            )}
+            {todoOk && <span className="rounded-lg bg-emerald-500/15 p-1.5 text-emerald-400"><Check size={15} aria-hidden /></span>}
+          </div>
+        )}
+      </div>
+      {error && <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-xs text-red-400">{error}</p>}
+    </div>
+  )
 }
 
 function TarjetaLinea({
@@ -428,7 +575,7 @@ function TarjetaLinea({
               <button type="button" onClick={() => { setValor(String(l.contado ?? l.picking)); setAbierto(true) }} className="rounded-xl border border-line px-3 py-1.5 text-xs font-semibold text-ink">Contar</button>
               {est !== 'ok' && (
                 <button type="button" disabled={guardando} onClick={() => void guardar(l.picking, null)}
-                  className="flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50" title="Está todo lo del picking">
+                  className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50" title="Está todo lo del picking">
                   {guardando ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />} Está todo
                 </button>
               )}
