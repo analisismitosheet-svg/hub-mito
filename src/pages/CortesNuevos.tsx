@@ -413,6 +413,36 @@ export default function CortesNuevos() {
   const pedidosColor = datos ? datos.pedidos.filter((p) => datos.talles.some((t) => p.lineas.has(sku(color, t)))) : []
   const pedidoVer = datos?.pedidos.find((p) => p.cab.codigo === ver) ?? pedidosColor[0] ?? null
 
+  /** Color del casillero: verde completo, ámbar parcial, rojo si se pasa del stock */
+  const claseCelda = (cod: string, k: string, pe: number) => {
+    const v = asig(cod, k)
+    if (v > 0 && totCol(k) > libre(k)) return 'border-brand-500 bg-brand-600/15 text-brand-300'
+    return v >= pe ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : v > 0 ? 'border-amber-500/60 bg-amber-500/10 text-amber-300' : 'border-line text-sub'
+  }
+  /** Botón «Marcar armado» (o «Marcado» + Deshacer) de un cliente */
+  const accionMarcar = (p: PedidoCorte, ancho = false) => {
+    const cod = p.cab.codigo
+    const todoArt = [...p.lineas.keys()].reduce((s, k) => s + asig(cod, k), 0)
+    if (deshacer[cod]) {
+      return (
+        <span className={`inline-flex items-center gap-2 ${ancho ? 'w-full justify-between' : 'flex-col gap-0.5'}`}>
+          <span className={`inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white ${ancho ? 'h-10 flex-1' : ''}`}><Check size={13} /> Marcado</span>
+          <button onClick={() => void deshacerMarca(p)} disabled={marcando === cod} className="inline-flex items-center gap-1 px-1 text-[11px] text-sub underline"><Undo2 size={11} /> Deshacer</button>
+        </span>
+      )
+    }
+    return (
+      <button
+        onClick={() => void marcar(p)}
+        disabled={!puedeMarcar || fuera.has(cod) || todoArt === 0 || excedidos.length > 0 || marcando !== null}
+        title={!puedeMarcar ? 'Solo admin o quien tenga «Marcar líneas separadas»' : `Marca ${todoArt} u. (todos los colores) como separadas en el pedido de venta`}
+        className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-35 ${ancho ? 'h-10 w-full text-sm' : ''}`}
+      >
+        {marcando === cod ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Marcar armado{todoArt > 0 ? ` · ${todoArt}` : ''}
+      </button>
+    )
+  }
+
   return (
     <Layout>
       <BackButton />
@@ -521,23 +551,23 @@ export default function CortesNuevos() {
       {art && datos && datos.pedidos.length > 0 && tot && (
         <>
           {/* ---------- Artículo ---------- */}
-          <section className="mt-3 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-4">
-            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl border border-line bg-gradient-to-br from-fuchsia-500/30 to-brand-600/20 text-center font-display text-[11px] font-bold leading-tight text-ink">{art}</div>
+          <section className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-3 sm:gap-4 sm:p-4">
+            <div className="hidden h-16 w-16 shrink-0 sm:grid place-items-center rounded-2xl border border-line bg-gradient-to-br from-fuchsia-500/30 to-brand-600/20 text-center font-display text-[11px] font-bold leading-tight text-ink">{art}</div>
             <div className="min-w-0 flex-1">
               <p className="text-xs text-sub">Artículo {art}</p>
-              <h2 className="font-display text-xl font-bold text-ink">{datos.desc || art}</h2>
+              <h2 className="font-display text-lg font-bold leading-tight text-ink sm:text-xl">{datos.desc || art}</h2>
               <p className="text-xs text-sub">{datos.pedidos.length} pedidos con saldo · {datos.colores.length} colores · talles {datos.talles.join(' ')}</p>
             </div>
-            <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:grid-cols-4">
+            <div className="grid w-full grid-cols-4 gap-1.5 sm:w-auto sm:gap-2">
               {([
                 ['Stock libre', stock ? tot.stockLibre : null, '#38bdf8'],
                 ['Pendiente', tot.pendiente, '#f59e0b'],
                 ['A separar', tot.aSeparar, '#e2e8f0'],
                 ['Ya separado', tot.separado, '#22c55e'],
               ] as const).map(([t, v, c]) => (
-                <div key={t} className="rounded-xl border border-line bg-surface2 px-3 py-2 text-right">
-                  <p className="text-[10.5px] font-bold uppercase tracking-wide text-sub">{t}</p>
-                  <p className="font-display text-xl font-bold tabular-nums" style={{ color: c }}>{v === null ? <Loader2 size={16} className="ml-auto animate-spin" /> : n0.format(v)}</p>
+                <div key={t} className="rounded-xl border border-line bg-surface2 px-2 py-1.5 text-right sm:px-3 sm:py-2">
+                  <p className="text-[9.5px] font-bold uppercase leading-tight tracking-wide text-sub sm:text-[10.5px]">{t}</p>
+                  <p className="font-display text-lg font-bold tabular-nums sm:text-xl" style={{ color: c }}>{v === null ? <Loader2 size={16} className="ml-auto animate-spin" /> : n0.format(v)}</p>
                 </div>
               ))}
             </div>
@@ -552,29 +582,29 @@ export default function CortesNuevos() {
             {/* ---------- Grilla ---------- */}
             <section className="min-w-0 rounded-2xl border border-line bg-surface">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-3">
-                <div className="flex flex-wrap gap-1.5">
+                <div className="-mx-1 flex max-w-full gap-1.5 overflow-x-auto px-1 pb-0.5 sm:flex-wrap">
                   {datos.colores.map((c) => {
                     const p = datos.pedidos.reduce((s, x) => s + datos.talles.reduce((y, t) => y + pend(x, sku(c.id, t)), 0), 0)
                     const st = datos.talles.reduce((y, t) => y + libre(sku(c.id, t)), 0)
                     const on = c.id === color
                     return (
-                      <button key={c.id} onClick={() => setColor(c.id)} className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${on ? 'border-fuchsia-400/60 bg-fuchsia-500/15 text-ink' : 'border-line text-sub hover:bg-surface2'}`}>
+                      <button key={c.id} onClick={() => setColor(c.id)} className={`shrink-0 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-bold transition ${on ? 'border-fuchsia-400/60 bg-fuchsia-500/15 text-ink' : 'border-line text-sub hover:bg-surface2'}`}>
                         {c.nombre} <span className="ml-1 rounded-full bg-surface2 px-1.5 py-0.5 font-semibold tabular-nums">{stock ? n0.format(st) : '…'} / {n0.format(p)}</span>
                       </button>
                     )
                   })}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-sub">Reparto</span>
-                  <div className="inline-flex rounded-xl border border-line bg-surface2 p-0.5">
+                <div className="flex w-full items-center gap-2 sm:w-auto">
+                  <span className="hidden text-[11px] font-bold uppercase tracking-wide text-sub sm:inline">Reparto</span>
+                  <div className="flex flex-1 rounded-xl border border-line bg-surface2 p-0.5 sm:inline-flex sm:flex-none">
                     {([['fifo', 'Más viejo primero'], ['prop', 'Proporcional'], ['manual', 'Manual']] as const).map(([m, t]) => (
-                      <button key={m} onClick={() => setModo(m)} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${modo === m ? 'bg-surface text-ink shadow-soft' : 'text-sub'}`}>{t}</button>
+                      <button key={m} onClick={() => setModo(m)} className={`flex-1 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-bold transition sm:flex-none sm:px-2.5 sm:py-1.5 ${modo === m ? 'bg-surface text-ink shadow-soft' : 'text-sub'}`}>{t}</button>
                     ))}
                   </div>
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full border-separate border-spacing-0 text-sm">
                   <thead>
                     <tr className="text-[11px] uppercase tracking-wide text-sub">
@@ -592,7 +622,6 @@ export default function CortesNuevos() {
                       const pc = datos.talles.reduce((s, t) => s + pend(p, sku(color, t)), 0)
                       const sc = datos.talles.reduce((s, t) => s + asig(cod, sku(color, t)), 0)
                       const sepCol = datos.talles.reduce((s, t) => s + (p.lineas.get(sku(color, t))?.sep ?? 0), 0)
-                      const todoArt = [...p.lineas.keys()].reduce((s, k) => s + asig(cod, k), 0)
                       const d = diasDesde(p.cab.fecha)
                       return (
                         <tr key={cod} className={`${out ? 'opacity-40' : ''} ${deshacer[cod] ? 'bg-emerald-500/5' : ''} hover:bg-surface2/50`}>
@@ -615,8 +644,7 @@ export default function CortesNuevos() {
                             if (!p.lineas.has(k)) return <td key={t} className="border-b border-line/60 text-center text-sub/40">—</td>
                             if (pe === 0) return <td key={t} className="border-b border-line/60 text-center text-[11px] font-bold text-emerald-400">✓</td>
                             const v = asig(cod, k)
-                            const over = v > 0 && totCol(k) > libre(k)
-                            const cls = over ? 'border-brand-500 bg-brand-600/15 text-brand-300' : v >= pe ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : v > 0 ? 'border-amber-500/60 bg-amber-500/10 text-amber-300' : 'border-line text-sub'
+                            const cls = claseCelda(cod, k, pe)
                             return (
                               <td key={t} className="border-b border-line/60 px-1 py-1.5 text-center">
                                 <span className="block text-[10px] font-semibold text-sub">pide {pe}</span>
@@ -636,21 +664,7 @@ export default function CortesNuevos() {
                             </label>
                           </td>
                           <td className="border-b border-line/60 px-2 py-2 text-center">
-                            {deshacer[cod] ? (
-                              <span className="inline-flex flex-col items-center gap-0.5">
-                                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white"><Check size={13} /> Marcado</span>
-                                <button onClick={() => void deshacerMarca(p)} disabled={marcando === cod} className="inline-flex items-center gap-1 text-[11px] text-sub underline"><Undo2 size={11} /> Deshacer</button>
-                              </span>
-                            ) : (
-                              <button
-                                onClick={() => void marcar(p)}
-                                disabled={!puedeMarcar || out || todoArt === 0 || excedidos.length > 0 || marcando !== null}
-                                title={!puedeMarcar ? 'Solo admin o quien tenga «Marcar líneas separadas»' : `Marca ${todoArt} u. (todos los colores) como separadas en el pedido de venta`}
-                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-35"
-                              >
-                                {marcando === cod ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Marcar armado{todoArt > 0 ? ` · ${todoArt}` : ''}
-                              </button>
-                            )}
+                            {accionMarcar(p)}
                           </td>
                         </tr>
                       )
@@ -678,6 +692,85 @@ export default function CortesNuevos() {
                   </tfoot>
                 </table>
               </div>
+
+              {/* ---------- Celular: una tarjeta por cliente ---------- */}
+              <div className="divide-y divide-line md:hidden">
+                {pedidosColor.map((p) => {
+                  const cod = p.cab.codigo
+                  const out = fuera.has(cod)
+                  const pc = datos.talles.reduce((s, t) => s + pend(p, sku(color, t)), 0)
+                  const sc = datos.talles.reduce((s, t) => s + asig(cod, sku(color, t)), 0)
+                  const sepCol = datos.talles.reduce((s, t) => s + (p.lineas.get(sku(color, t))?.sep ?? 0), 0)
+                  const d = diasDesde(p.cab.fecha)
+                  const talles = datos.talles.filter((t) => p.lineas.has(sku(color, t)))
+                  return (
+                    <div key={cod} className={`p-3 ${out ? 'opacity-50' : ''} ${deshacer[cod] ? 'bg-emerald-500/5' : ''}`}>
+                      <div className="flex items-start gap-2.5">
+                        <input type="checkbox" checked={!out} onChange={() => alternarFuera(cod)} aria-label="Incluir en el corte" className="mt-1 h-5 w-5 shrink-0 accent-fuchsia-500" />
+                        <button onClick={() => setVer(cod)} className="min-w-0 flex-1 text-left">
+                          <span className="block font-display text-[15px] font-bold leading-tight text-ink">{p.cab.cliente_nombre || p.cab.cliente || '—'}</span>
+                          <span className="block text-[11.5px] text-sub">
+                            {p.cab.cliente} · N° {p.cab.numero ?? '—'} · <span className={d > 30 ? 'text-brand-400' : ''}>{fechaCorta(p.cab.fecha)} ({d} d)</span>
+                            {p.cab.motivo && <span className="ml-1 rounded bg-surface2 px-1 font-bold">{p.cab.motivo}</span>}
+                          </span>
+                          {sepCol > 0 && <span className="block text-[11.5px] font-semibold text-emerald-400">{sepCol} ya separadas</span>}
+                        </button>
+                        <label className="flex shrink-0 cursor-pointer flex-col items-end gap-1 text-right">
+                          <span className="font-display text-base font-bold tabular-nums text-ink">{sc}<span className="text-xs font-normal text-sub"> / {pc}</span></span>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sub">
+                            Completo
+                            <input type="checkbox" checked={estaCompleto(delCliente(cod))} disabled={out || pc === 0} onChange={() => alternarCompleto(delCliente(cod))} className="h-5 w-5 accent-emerald-500" />
+                          </span>
+                        </label>
+                      </div>
+                      <div className="mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5">
+                        {talles.map((t) => {
+                          const k = sku(color, t)
+                          const pe = pend(p, k)
+                          if (pe === 0) {
+                            return (
+                              <div key={t} className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 py-1 text-center">
+                                <span className="block text-[11px] font-bold text-ink">{t}</span>
+                                <span className="block py-2 text-sm font-bold text-emerald-400">✓</span>
+                              </div>
+                            )
+                          }
+                          return (
+                            <label key={t} className="rounded-lg border border-line bg-surface2/40 px-1 py-1 text-center">
+                              <span className="block text-[11px] font-bold text-ink">{t} <span className="font-semibold text-sub">· {pe}</span></span>
+                              <input
+                                type="number" inputMode="numeric" min={0} max={pe} value={asig(cod, k)} disabled={out}
+                                onChange={(e) => escribir(cod, k, e.target.value, pe)}
+                                aria-label={`${p.cab.cliente_nombre ?? ''} ${colorSel?.nombre ?? ''} ${t}`}
+                                className={`mt-0.5 h-10 w-full rounded-md border bg-surface2 text-center text-base font-bold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-sky-400/40 ${claseCelda(cod, k, pe)}`}
+                              />
+                            </label>
+                          )
+                        })}
+                      </div>
+                      <div className="mt-2.5">{accionMarcar(p, true)}</div>
+                    </div>
+                  )
+                })}
+                <div className="p-3">
+                  <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-sub">Por talle · {colorSel?.nombre}</p>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))] gap-1.5">
+                    {datos.talles.map((t) => {
+                      const k = sku(color, t)
+                      const b = libre(k) - totCol(k)
+                      return (
+                        <div key={t} className="rounded-lg border border-line bg-surface2/40 px-1 py-1.5 text-center text-[11px] leading-snug">
+                          <span className="block font-bold text-ink">{t}</span>
+                          <span className="block tabular-nums text-ink">sep. {totCol(k)}</span>
+                          <span className="block tabular-nums text-sky-300">stock {stock ? libre(k) : '…'}</span>
+                          <span className={`block font-semibold tabular-nums ${b < 0 ? 'text-brand-400' : b > 0 ? 'text-lime-400' : 'text-emerald-400'}`}>{b < 0 ? `faltan ${-b}` : b > 0 ? `sobran ${b}` : 'justo'}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <p className="border-t border-line px-3 py-2 text-[11px] text-sub">
                 Verde: le llega todo · Ámbar: parcial · Rojo: se pasa del stock · ✓: ya separado en Pedidos de venta. Tocar un número pasa a Manual.
                 {!puedeMarcar && ' Para marcar hace falta el permiso «Marcar líneas separadas».'}
