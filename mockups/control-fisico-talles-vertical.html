@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maqueta · Control físico con talles en vertical</title>
+<style>
+:root{--paper:#050508;--surface:#0e0e13;--surface2:#16161d;--line:rgba(255,255,255,.09);--ink:#f8fafc;--sub:#94a3b8;--or:#f97316;--em:#10b981;--rojo:#f87171;--sky:#38bdf8;--vi:#a78bfa;--lima:#a3e635}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;line-height:1.45;padding:20px clamp(12px,3vw,36px) 64px}
+h1{font-size:24px;margin:0;font-weight:700;letter-spacing:-.02em}
+p{margin:0}
+.nota{border:1px dashed rgba(249,115,22,.5);background:rgba(249,115,22,.07);color:#fdba74;border-radius:12px;padding:9px 12px;font-size:12.5px;margin:10px 0;max-width:1240px}
+.nota b{color:#fed7aa}
+.pantallas{display:flex;gap:24px;flex-wrap:wrap;margin-top:14px;align-items:flex-start}
+.tel{width:390px;max-width:100%;border:1px solid var(--line);border-radius:28px;background:#08080c;padding:16px 14px 20px}
+.lbl{font-size:12px;font-weight:800;color:#fdba74;text-transform:uppercase;letter-spacing:.03em;margin-bottom:8px}
+.back{font-size:12.5px;color:var(--sub);margin-bottom:8px}
+.card{border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:12px;margin-top:10px}
+.card.ok{border-color:rgba(16,185,129,.4)}
+.fila{display:flex;align-items:center;gap:6px}
+.cod{font-weight:800;font-size:16px}
+.chip{font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--surface2);color:var(--sub)}
+.big{margin-left:auto;font-weight:800;font-size:18px}
+.desc{font-size:12px;color:var(--sub)}
+.sub{color:var(--sub)}
+.btns{display:flex;align-items:center;gap:6px;margin-top:10px}
+.btns .t{font-size:12px;color:var(--sub)}
+.b{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:12px;padding:6px 12px;font-weight:700;font-size:12px;font-family:inherit}
+.b.em{background:#059669;border-color:#059669;color:#fff}
+.ml{margin-left:auto}
+/* mini grilla vertical de la tarjeta */
+.mini{border-collapse:separate;border-spacing:3px;margin-top:8px;font-size:13px}
+.mini th{font-weight:700;padding:0 6px}
+.mini thead th{color:var(--sky);font-size:12px;text-align:center}
+.mini tbody th{color:var(--vi);text-align:left;font-size:13px;min-width:44px}
+.mini td{min-width:46px;text-align:center;font-weight:800;border-radius:8px;padding:4px 0;background:var(--surface2)}
+.mini td.vacia{background:transparent;color:rgba(148,163,184,.35)}
+.mini td.ok{background:rgba(16,185,129,.15);color:#34d399}
+.mini td.falta{background:rgba(248,113,113,.15);color:#f87171}
+.mini td.sobra{background:rgba(163,230,53,.15);color:#bef264}
+/* grilla de conteo vertical */
+h2{font-size:21px;margin:0;font-weight:800}
+.ins{font-size:13px;font-weight:700;margin-top:8px}
+.grid{border-collapse:separate;border-spacing:5px;margin:10px -5px 0;width:calc(100% + 10px);table-layout:fixed}
+.grid thead th:last-child{width:42px}
+.grid thead th{font-size:13px;font-weight:800;color:var(--sky);text-align:center;padding-bottom:2px}
+.grid thead th small{display:block;font-size:10.5px;font-weight:600;color:var(--sub)}
+.grid thead th.nuevo{color:var(--lima)}
+.grid tbody th{font-size:17px;font-weight:800;color:var(--vi);text-align:left;width:58px;padding-left:4px}
+.grid tbody th.nuevo{color:var(--lima)}
+.grid tbody th small{display:block;font-size:10.5px;font-weight:600;color:var(--sub)}
+.in{height:52px;border-radius:14px;border:1px solid var(--line);background:var(--surface2);display:grid;place-items:center;font-size:20px;font-weight:800;position:relative}
+.in i{position:absolute;bottom:3px;font-style:normal;font-size:10px;font-weight:600;color:var(--sub)}
+.in.foco{border-color:var(--or);box-shadow:0 0 0 3px rgba(249,115,22,.25)}
+.in.falta{border-color:rgba(248,113,113,.6);background:rgba(248,113,113,.1);color:#fca5a5}
+.in.sobra{border-color:rgba(163,230,53,.6);background:rgba(163,230,53,.1);color:#d9f99d}
+.in.libre{border-style:dashed;background:transparent;color:rgba(148,163,184,.45);font-size:18px}
+.grid td.tot{text-align:center;font-weight:800;font-size:15px}
+.grid tfoot th{font-size:12px;color:var(--sub);text-align:left;padding-left:4px}
+.v{color:#34d399}.r{color:#f87171}.l{color:#bef264}
+.add{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.add span{font-size:13px;font-weight:700;border-radius:12px;padding:8px 12px;border:1px dashed}
+.add .c{border-color:rgba(56,189,248,.6);color:var(--sky)}
+.add .t{border-color:rgba(167,139,250,.6);color:var(--vi)}
+.curvas{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+.curvas span{font-size:11.5px;font-weight:700;border-radius:9px;padding:4px 9px;border:1px solid var(--line);background:var(--surface2);color:var(--sub)}
+.barra{margin-top:12px;border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:10px 12px}
+.aviso{border-radius:12px;padding:8px 10px;font-size:12px;margin-top:8px}
+.aviso.r{border:1px solid rgba(248,113,113,.45);background:rgba(248,113,113,.08);color:#fecaca}
+.aviso.l{border:1px solid rgba(163,230,53,.45);background:rgba(163,230,53,.1);color:#d9f99d}
+.sel{margin-top:6px;border:1px solid var(--line);background:var(--surface2);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--ink)}
+.guardar{margin-top:10px;background:#059669;color:#fff;border-radius:12px;height:46px;display:grid;place-items:center;font-weight:800}
+.antes{opacity:.9}
+.antes .mini{font-size:11px}
+.antes .mini td{min-width:30px}
+</style>
+</head>
+<body>
+<h1>Control físico · talles en vertical</h1>
+<div class="nota">
+  <b>Qué cambia:</b> los <b>talles pasan a ser filas</b> (de arriba hacia abajo) y los <b>colores, columnas</b>. En el celular los talles se leen más grandes, las casillas son más altas (fáciles de tocar) y un calzado con 19 talles se recorre bajando, sin correr la grilla de costado.
+  Se aplica a la <b>tarjeta del artículo</b> (A) y a la grilla de <b>Contar</b> (B). En C, lo mismo para <b>Desglosar</b> (renglones 00/U): decime si también la querés así.
+</div>
+
+<div class="pantallas">
+
+  <!-- A · tarjetas -->
+  <div class="tel">
+    <div class="lbl">A · Renglones del picking</div>
+    <div class="back">← Control físico</div>
+    <p style="font-weight:800;font-size:17px">ADIDAS</p>
+    <p class="desc">Fact. 0154-00547273 · OC 15580</p>
+
+    <div class="card">
+      <div class="fila"><span class="cod">AD262100</span><span class="chip">2 col. · 4 talles</span><span class="big">16</span></div>
+      <p class="desc">KQ6489 - FIREBIRD DENIM AZUL WOMAN · OC 15580</p>
+      <table class="mini">
+        <thead><tr><th></th><th>04</th><th>06</th></tr></thead>
+        <tbody>
+          <tr><th>26</th><td>2</td><td class="vacia">·</td></tr>
+          <tr><th>28</th><td>4</td><td>3</td></tr>
+          <tr><th>30</th><td>4</td><td>2</td></tr>
+          <tr><th>32</th><td>1</td><td class="vacia">·</td></tr>
+        </tbody>
+      </table>
+      <div class="btns"><span class="t">Sin contar</span><span class="ml"></span><button class="b">Contar</button><button class="b em">✓ Está todo</button></div>
+    </div>
+
+    <div class="card ok" style="border-color:rgba(248,113,113,.5)">
+      <div class="fila"><span class="cod">AD261900</span><span class="chip">2 col. · 3 talles</span><span class="big">22</span></div>
+      <p class="desc">GY0145 - RUNFALCON 3.0 NEGRO · OC 15580</p>
+      <table class="mini">
+        <thead><tr><th></th><th>01</th><th>02</th></tr></thead>
+        <tbody>
+          <tr><th>7</th><td class="ok">6</td><td class="vacia">·</td></tr>
+          <tr><th>8</th><td class="falta">6</td><td class="ok">3</td></tr>
+          <tr><th>9</th><td class="ok">5</td><td class="vacia">·</td></tr>
+        </tbody>
+      </table>
+      <div class="btns"><span class="t">Contado <b class="r">20</b> · faltan 2 · No llegó</span><span class="ml"></span><button class="b">Contar</button></div>
+    </div>
+
+    <div class="card antes">
+      <p class="desc" style="margin-bottom:4px"><b style="color:#fdba74">Así está hoy</b> (talles de costado):</p>
+      <table class="mini">
+        <thead><tr><th></th><th style="color:var(--vi)">26</th><th style="color:var(--vi)">28</th><th style="color:var(--vi)">30</th><th style="color:var(--vi)">32</th></tr></thead>
+        <tbody>
+          <tr><th style="color:var(--sky)">04</th><td>2</td><td>4</td><td>4</td><td>1</td></tr>
+          <tr><th style="color:var(--sky)">06</th><td class="vacia">·</td><td>3</td><td>2</td><td class="vacia">·</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- B · contar -->
+  <div class="tel">
+    <div class="lbl">B · Contar (con color y talle)</div>
+    <div class="back">← Renglones del picking</div>
+    <h2>AD262100</h2>
+    <p class="desc">KQ6489 - FIREBIRD DENIM AZUL WOMAN · OC 15580 · el picking dice <b style="color:var(--ink)">16 u.</b></p>
+    <p class="ins">Cada casilla trae lo del picking: cambiá solo lo que no coincide.</p>
+
+    <table class="grid">
+      <thead><tr><th></th><th>04<small>AZUL</small></th><th>06<small>VERDE</small></th><th class="nuevo">03 ✕<small>GRIS · nuevo</small></th><th style="color:var(--sub);font-size:11px">Tot.</th></tr></thead>
+      <tbody>
+        <tr><th>26</th><td><div class="in">2<i>de 2</i></div></td><td><div class="in libre">+</div></td><td><div class="in libre">+</div></td><td class="tot v">2</td></tr>
+        <tr><th>28</th><td><div class="in">4<i>de 4</i></div></td><td><div class="in">3<i>de 3</i></div></td><td><div class="in sobra">3<i>nuevo</i></div></td><td class="tot l">10</td></tr>
+        <tr><th>30</th><td><div class="in falta">3<i>de 4</i></div></td><td><div class="in foco">2<i>de 2</i></div></td><td><div class="in libre">+</div></td><td class="tot r">5</td></tr>
+        <tr><th>32</th><td><div class="in">1<i>de 1</i></div></td><td><div class="in libre">+</div></td><td><div class="in libre">+</div></td><td class="tot v">1</td></tr>
+        <tr><th class="nuevo">34 ✕<small>nuevo</small></th><td><div class="in libre">+</div></td><td><div class="in libre">+</div></td><td><div class="in libre">+</div></td><td class="tot sub">0</td></tr>
+      </tbody>
+      <tfoot><tr><th>Tot.</th><td class="tot r">10</td><td class="tot v">5</td><td class="tot l">3</td><td class="tot l">18</td></tr></tfoot>
+    </table>
+
+    <div class="add"><span class="c">+ Otro color</span><span class="t">+ Otro talle</span></div>
+    <div class="curvas"><span>S a 4XL</span><span>XS a XXL</span><span>36 al 46</span><span>1 al 16</span><span>3.5 al 8</span><span>39/40 al 45/46</span></div>
+
+    <div class="barra">
+      <div class="fila"><span class="sub">Contado</span><b class="l" style="margin-left:auto;font-size:18px">18 / 16</b></div>
+      <div class="aviso r">Faltan <b>1</b> (04 · 30: 1). Elegí el motivo:<div class="sel">No llegó ▾</div></div>
+      <div class="aviso l">Sobran <b>3</b> (03 · 28: 3 no están en el picking).</div>
+      <div class="guardar">Guardar conteo</div>
+    </div>
+  </div>
+
+  <!-- C · desglosar -->
+  <div class="tel">
+    <div class="lbl">C · Desglosar (00 / U) — ¿también así?</div>
+    <div class="back">← Renglones del picking</div>
+    <h2>SZ267102 <span class="chip" style="border:1px dashed rgba(167,139,250,.5);color:#c4b5fd;background:rgba(167,139,250,.1)">00 · U</span></h2>
+    <p class="desc">BUZO CANGURO SURTIDO · el picking dice <b style="color:var(--ink)">32 u.</b></p>
+    <p class="ins">Cargá cuántas hay de cada color y talle</p>
+
+    <table class="grid">
+      <thead><tr><th></th><th>01 ✕<small>NEGRO</small></th><th>03 ✕<small>GRIS</small></th><th style="color:var(--sub);font-size:11px">Tot.</th></tr></thead>
+      <tbody>
+        <tr><th>S ✕</th><td><div class="in">3</div></td><td><div class="in">2</div></td><td class="tot sub">5</td></tr>
+        <tr><th>M ✕</th><td><div class="in">5</div></td><td><div class="in">4</div></td><td class="tot sub">9</td></tr>
+        <tr><th>L ✕</th><td><div class="in">5</div></td><td><div class="in foco">4</div></td><td class="tot sub">9</td></tr>
+        <tr><th>XL ✕</th><td><div class="in">3</div></td><td><div class="in">2</div></td><td class="tot sub">5</td></tr>
+        <tr><th>XXL ✕</th><td><div class="in">2</div></td><td><div class="in">2</div></td><td class="tot sub">4</td></tr>
+      </tbody>
+      <tfoot><tr><th>Tot.</th><td class="tot sub">18</td><td class="tot sub">14</td><td class="tot v">32</td></tr></tfoot>
+    </table>
+
+    <div class="add"><span class="c">+ Color de Dragon</span><span class="t">+ Talle de Dragon</span></div>
+    <div class="curvas"><span>S a 4XL</span><span>XS a XXL</span><span>36 al 46</span><span>1 al 16</span><span>3.5 al 8</span><span>39/40 al 45/46</span></div>
+
+    <div class="barra">
+      <div class="fila"><span class="sub">Repartido</span><b class="v" style="margin-left:auto;font-size:18px">32 / 32</b></div>
+      <div class="aviso" style="border:1px solid rgba(16,185,129,.3);background:rgba(16,185,129,.1);color:#34d399;font-weight:700">✓ Coincide con el picking.</div>
+      <div class="guardar">Guardar desglose</div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

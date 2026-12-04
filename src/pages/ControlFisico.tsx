@@ -426,24 +426,24 @@ function TarjetaArticulo({
       <p className="truncate text-xs text-sub">{l0.descripcion || '—'}{l0.numero ? ` · OC ${l0.numero}` : ''}</p>
 
       <div className="mt-2 overflow-x-auto">
-        <table className="border-separate border-spacing-0.5 text-xs">
+        <table className="border-separate border-spacing-1 text-sm">
           <thead>
             <tr>
               <th />
-              {talles.map((t) => <th key={t} className="min-w-[2.25rem] px-1 text-center font-semibold text-violet-400">{nombreTalle(t)}</th>)}
+              {colores.map((c) => <th key={c} className="min-w-[2.75rem] px-1 text-center text-xs font-bold text-sky-400">{c}</th>)}
             </tr>
           </thead>
           <tbody>
-            {colores.map((c) => (
-              <tr key={c}>
-                <th className="pr-1.5 text-left font-bold text-sky-400">{c}</th>
-                {talles.map((t) => {
+            {talles.map((t) => (
+              <tr key={t}>
+                <th className="min-w-[2.75rem] pr-2 text-left font-bold text-violet-400">{nombreTalle(t)}</th>
+                {colores.map((c) => {
                   const l = porCelda.get(`${c}|${t}`)
-                  if (!l) return <td key={t} className="text-center text-sub/40">·</td>
+                  if (!l) return <td key={c} className="text-center text-sub/40">·</td>
                   const est = estadoLinea(l)
                   const cls = est === 'sin' ? 'bg-surface2 text-ink' : est === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : est === 'falta' ? 'bg-red-500/15 text-red-400' : 'bg-lime-400/15 text-lime-300'
                   return (
-                    <td key={t} className={`rounded-md px-1 py-0.5 text-center font-bold tabular-nums ${cls}`} title={est === 'sin' ? `Picking ${l.picking}` : `Contado ${l.contado} de ${l.picking}`}>
+                    <td key={c} className={`rounded-lg px-1 py-1 text-center font-bold tabular-nums ${cls}`} title={est === 'sin' ? `Picking ${l.picking}` : `Contado ${l.contado} de ${l.picking}`}>
                       {est === 'sin' || est === 'ok' ? l.picking : l.contado}
                     </td>
                   )

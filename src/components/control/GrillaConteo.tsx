@@ -18,7 +18,8 @@ import { BuscadorMaestro, RangoDeTalles } from '@/components/control/GrillaDesgl
 /** Lo que se guarda de cada renglón del picking del artículo */
 export interface ConteoPorLinea {
   linea: LineaControl
-  contado: number
+  /** null = casilla vacía (sin contar) */
+  contado: number | null
   motivo: string | null
 }
 
@@ -60,7 +61,7 @@ export default function GrillaConteo({
   const [talles, setTalles] = useState<string[]>(() => [...new Set(lineas.map((l) => l.talle))].sort(compararTalles))
   const [cant, setCant] = useState<Record<string, string>>(() => {
     const m: Record<string, string> = {}
-    for (const l of lineas) m[celda(l.color, l.talle)] = String(l.contado ?? l.picking)
+    for (const l of lineas) if (l.contado != null) m[celda(l.color, l.talle)] = String(l.contado)
     return m
   })
   const [motivo, setMotivo] = useState(delPicking.find((l) => l.motivo)?.motivo ?? '')
@@ -86,12 +87,18 @@ export default function GrillaConteo({
     const v = parseInt(cant[k] ?? '', 10)
     return Number.isFinite(v) && v >= 0 ? v : 0
   }
-  const valor = (l: LineaControl) => num(celda(l.color, l.talle))
+  /** Lo cargado en la casilla de un renglón del picking; null = vacía (sin contar) */
+  const cargado = (l: LineaControl): number | null => {
+    const v = parseInt(cant[celda(l.color, l.talle)] ?? '', 10)
+    return Number.isFinite(v) && v >= 0 ? v : null
+  }
+  const valor = (l: LineaControl) => cargado(l) ?? 0
+  const vacias = delPicking.filter((l) => cargado(l) == null)
   /** Casillas fuera del picking con algo cargado */
   const extras = colores.flatMap((c) => talles.filter((t) => !porCelda.has(celda(c, t)) && num(celda(c, t)) > 0).map((t) => ({ c, t, n: num(celda(c, t)) })))
   const totalExtras = extras.reduce((s, x) => s + x.n, 0)
   const total = delPicking.reduce((s, l) => s + valor(l), 0) + totalExtras
-  const cortas = delPicking.filter((l) => valor(l) < l.picking)
+  const cortas = delPicking.filter((l) => cargado(l) != null && valor(l) < l.picking)
   const falta = cortas.reduce((s, l) => s + l.picking - valor(l), 0)
   const sobra = delPicking.reduce((s, l) => s + Math.max(0, valor(l) - l.picking), 0) + totalExtras
   const pideMotivo = cortas.length > 0
@@ -125,7 +132,10 @@ export default function GrillaConteo({
     setGuardando(true)
     try {
       await onGuardar(
-        delPicking.map((l) => ({ linea: l, contado: valor(l), motivo: valor(l) < l.picking ? motivo : null })),
+        // las vacías no se guardan (quedan sin contar); si antes tenían algo, se saca
+        delPicking
+          .filter((l) => cargado(l) != null || l.contado != null)
+          .map((l) => ({ linea: l, contado: cargado(l), motivo: cargado(l) != null && valor(l) < l.picking ? motivo : null })),
         extras.map((x) => ({ color: x.c, color_desc: descColor(x.c) || null, talle: x.t, cantidad: x.n })),
       )
     } catch (e) {
@@ -147,7 +157,7 @@ export default function GrillaConteo({
         <p className="text-sm text-sub">
           {primera.descripcion || '—'}{primera.numero ? ` · OC ${primera.numero}` : ''} · el picking dice <b className="text-ink">{n0.format(pickingTotal)} u.</b>
         </p>
-        <p className="mt-2 text-sm font-semibold text-ink">Cada casilla trae lo del picking: cambiá solo lo que no coincide. Si hay otro color o talle, agregalo abajo.</p>
+        <p className="mt-2 text-sm font-semibold text-ink">Cargá lo que hay de cada talle y color (abajo de cada casilla dice lo del picking). Si hay otro color o talle, agregalo abajo.</p>
       </div>
 
       {errMaestro && (
@@ -158,70 +168,79 @@ export default function GrillaConteo({
       )}
 
       <div className="overflow-x-auto">
-        <table className="border-separate border-spacing-1 text-sm">
+        <table className="w-full table-fixed border-separate border-spacing-1.5 text-sm">
           <thead>
             <tr>
-              <th className="text-left text-xs font-semibold text-sky-400">Color</th>
-              {talles.map((t) => (
-                <th key={t} className={`min-w-[3.25rem] text-center text-xs font-semibold ${talPicking.has(t) ? 'text-violet-400' : 'text-lime-300'}`}>
-                  {nombreTalle(t)}
-                  {!talPicking.has(t) && (
-                    <button type="button" onClick={() => quitarTalle(t)} className="ml-0.5 align-middle text-sub hover:text-red-400" aria-label={`Quitar talle ${t}`}>
-                      <X size={11} aria-hidden />
-                    </button>
-                  )}
-                </th>
-              ))}
-              <th className="text-center text-xs text-sub">Tot.</th>
-            </tr>
-          </thead>
-          <tbody>
-            {colores.map((c) => (
-              <tr key={c}>
-                <th className={`max-w-[7.5rem] pr-1 text-left text-xs font-bold ${colPicking.has(c) ? 'text-sky-400' : 'text-lime-300'}`}>
-                  <span className="flex items-center gap-1">
-                    <span className="truncate">{c}{!colPicking.has(c) && descColor(c) ? ` ${descColor(c)}` : ''}</span>
+              <th className="w-14" />
+              {colores.map((c) => (
+                <th key={c} className={`min-w-[4rem] text-center text-sm font-bold ${colPicking.has(c) ? 'text-sky-400' : 'text-lime-300'}`}>
+                  <span className="inline-flex items-center gap-0.5">
+                    {c}
                     {!colPicking.has(c) && (
-                      <button type="button" onClick={() => quitarColor(c)} className="shrink-0 text-sub hover:text-red-400" aria-label={`Quitar color ${c}`}>
-                        <X size={12} aria-hidden />
+                      <button type="button" onClick={() => quitarColor(c)} className="text-sub hover:text-red-400" aria-label={`Quitar color ${c}`}>
+                        <X size={13} aria-hidden />
                       </button>
                     )}
                   </span>
+                  <span className="block truncate text-[10.5px] font-semibold text-sub">{descColor(c)}{!colPicking.has(c) ? ' · nuevo' : ''}</span>
                 </th>
-                {talles.map((t) => {
+              ))}
+              <th className="w-11 text-center text-xs text-sub">Tot.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {talles.map((t) => (
+              <tr key={t}>
+                <th className={`pl-1 text-left font-display text-lg font-bold ${talPicking.has(t) ? 'text-violet-400' : 'text-lime-300'}`}>
+                  <span className="inline-flex items-center gap-0.5">
+                    {nombreTalle(t)}
+                    {!talPicking.has(t) && (
+                      <button type="button" onClick={() => quitarTalle(t)} className="text-sub hover:text-red-400" aria-label={`Quitar talle ${t}`}>
+                        <X size={13} aria-hidden />
+                      </button>
+                    )}
+                  </span>
+                  {!talPicking.has(t) && <span className="block text-[10.5px] font-semibold text-sub">nuevo</span>}
+                </th>
+                {colores.map((c) => {
                   const k = celda(c, t)
                   const l = porCelda.get(k)
+                  const lleno = (cant[k] ?? '') !== ''
                   const v = num(k)
-                  const cls = l
-                    ? v === l.picking ? 'border-line bg-surface2 text-ink' : v < l.picking ? 'border-red-500/60 bg-red-500/10 text-red-300' : 'border-lime-400/60 bg-lime-400/10 text-lime-300'
-                    : v > 0 ? 'border-lime-400/60 bg-lime-400/10 text-lime-300' : 'border-dashed border-line bg-transparent text-ink'
+                  const cls = !lleno
+                    ? l ? 'border-line bg-surface2 text-ink' : 'border-dashed border-line bg-transparent text-ink'
+                    : l
+                      ? v === l.picking ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : v < l.picking ? 'border-red-500/60 bg-red-500/10 text-red-300' : 'border-lime-400/60 bg-lime-400/10 text-lime-300'
+                      : v > 0 ? 'border-lime-400/60 bg-lime-400/10 text-lime-300' : 'border-line bg-surface2 text-ink'
                   return (
-                    <td key={t}>
-                      <input
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        value={cant[k] ?? ''}
-                        placeholder={l ? '' : '+'}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => setCant((m) => ({ ...m, [k]: e.target.value.replace(/\D/g, '').slice(0, 5) }))}
-                        aria-label={`Cantidad color ${c} talle ${t}`}
-                        className={`h-11 w-full min-w-[3.25rem] rounded-xl border text-center text-base font-bold outline-none placeholder:text-sub/50 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/30 ${cls}`}
-                      />
-                      <span className="block text-center text-[10px] text-sub">{l ? `de ${l.picking}` : 'nuevo'}</span>
+                    <td key={c}>
+                      <div className="relative">
+                        <input
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          value={cant[k] ?? ''}
+                          placeholder={l ? '' : '+'}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => setCant((m) => ({ ...m, [k]: e.target.value.replace(/\D/g, '').slice(0, 5) }))}
+                          aria-label={`Cantidad talle ${t} color ${c}`}
+                          className={`h-[3.25rem] w-full rounded-2xl border pb-2 text-center text-xl font-bold outline-none placeholder:text-sub/50 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/30 ${cls}`}
+                        />
+                        <span className="pointer-events-none absolute inset-x-0 bottom-1 text-center text-[10px] font-semibold text-sub">{l ? `de ${l.picking}` : 'nuevo'}</span>
+                      </div>
                     </td>
                   )
                 })}
-                <td className={`text-center font-bold tabular-nums ${tono(sumaDe(c, null), metaDe(c, null))}`}>{sumaDe(c, null)}</td>
+                <td className={`text-center text-base font-bold tabular-nums ${tono(sumaDe(null, t), metaDe(null, t))}`}>{sumaDe(null, t)}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
-              <th className="text-left text-xs text-sub">Tot.</th>
-              {talles.map((t) => (
-                <td key={t} className={`text-center font-bold tabular-nums ${tono(sumaDe(null, t), metaDe(null, t))}`}>{sumaDe(null, t)}</td>
+              <th className="pl-1 text-left text-xs text-sub">Tot.</th>
+              {colores.map((c) => (
+                <td key={c} className={`text-center text-base font-bold tabular-nums ${tono(sumaDe(c, null), metaDe(c, null))}`}>{sumaDe(c, null)}</td>
               ))}
-              <td className={`text-center font-bold tabular-nums ${tono(total, pickingTotal)}`}>{total}</td>
+              <td className={`text-center text-base font-bold tabular-nums ${tono(total, pickingTotal)}`}>{total}</td>
             </tr>
           </tfoot>
         </table>
@@ -264,7 +283,12 @@ export default function GrillaConteo({
             </select>
           </div>
         )}
-        {!pideMotivo && !sobra && (
+        {vacias.length > 0 && (
+          <p className="rounded-xl border border-line bg-surface2 p-2 text-xs text-sub">
+            Quedan <b className="text-ink">{vacias.length}</b> casilla(s) sin cargar: se guardan como «sin contar».
+          </p>
+        )}
+        {!vacias.length && !pideMotivo && !sobra && (
           <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2 text-xs font-semibold text-emerald-400">✓ Coincide con el picking.</p>
         )}
         {sobra > 0 && (

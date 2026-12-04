@@ -182,83 +182,80 @@ export default function GrillaDesglose({
         </div>
       )}
 
-      {talles.length > 0 && (colores.length > 0 || talleFijo) ? (
+      {talles.length > 0 && colores.length > 0 ? (
         <div className="overflow-x-auto">
-          <table className="border-separate border-spacing-1 text-sm">
+          {/* Talles en filas (se leen más grandes en el celular) y colores en columnas */}
+          <table className="w-full table-fixed border-separate border-spacing-1.5 text-sm">
             <thead>
               <tr>
-                <th className="text-left text-xs font-semibold text-sky-400">Color</th>
-                {talles.map((t) => {
-                  const l = talleFijo ? lineas.find((x) => x.talle === t) : undefined
+                <th className="w-16" />
+                {colores.map((c) => {
+                  const l = colorFijo ? lineas.find((x) => x.color === c.codigo) : undefined
                   return (
-                    <th key={t} className="min-w-[3.25rem] text-center text-xs font-semibold text-violet-400">
-                      {nombreTalle(t)}
-                      {!talleFijo && (
-                        <button type="button" onClick={() => quitarTalle(t)} className="ml-0.5 align-middle text-sub hover:text-red-400" aria-label={`Quitar talle ${t}`}>
-                          <X size={11} aria-hidden />
-                        </button>
-                      )}
+                    <th key={c.codigo} className="min-w-[4rem] text-center text-sm font-bold text-sky-400">
+                      <span className="inline-flex items-center gap-0.5">
+                        {c.codigo}
+                        {!colorFijo && (
+                          <button type="button" onClick={() => quitarColor(c.codigo)} className="text-sub hover:text-red-400" aria-label={`Quitar color ${c.codigo}`}>
+                            <X size={13} aria-hidden />
+                          </button>
+                        )}
+                      </span>
+                      <span className="block truncate text-[10.5px] font-semibold text-sub">{descColor(c.codigo, c.descripcion)}</span>
                       {l && <span className="block text-[10px] font-medium text-sub">de {l.picking}</span>}
                     </th>
                   )
                 })}
-                <th className="text-center text-xs text-sub">Tot.</th>
+                <th className="w-11 text-center text-xs text-sub">Tot.</th>
               </tr>
             </thead>
             <tbody>
-              {colores.map((c) => {
-                const l = colorFijo ? lineas.find((x) => x.color === c.codigo) : undefined
-                const fila = talles.reduce((s, t) => s + valor(c.codigo, t), 0)
+              {talles.map((t) => {
+                const l = talleFijo ? lineas.find((x) => x.talle === t) : undefined
+                const fila = colores.reduce((s, c) => s + valor(c.codigo, t), 0)
                 return (
-                  <tr key={c.codigo}>
-                    <th className="max-w-[7.5rem] pr-1 text-left text-xs font-bold text-sky-400">
-                      <span className="flex items-center gap-1">
-                        <span className="truncate">{c.codigo} {descColor(c.codigo, c.descripcion)}</span>
-                        {!colorFijo && (
-                          <button type="button" onClick={() => quitarColor(c.codigo)} className="shrink-0 text-sub hover:text-red-400" aria-label={`Quitar color ${c.codigo}`}>
-                            <X size={12} aria-hidden />
+                  <tr key={t}>
+                    <th className="pl-1 text-left font-display text-lg font-bold text-violet-400">
+                      <span className="inline-flex items-center gap-0.5">
+                        {nombreTalle(t)}
+                        {!talleFijo && (
+                          <button type="button" onClick={() => quitarTalle(t)} className="text-sub hover:text-red-400" aria-label={`Quitar talle ${t}`}>
+                            <X size={13} aria-hidden />
                           </button>
                         )}
                       </span>
                       {l && <span className="block text-[10px] font-medium text-sub">de {l.picking}</span>}
                     </th>
-                    {talles.map((t) => {
+                    {colores.map((c) => {
                       const k = `${c.codigo}|${t}`
                       const lleno = valor(c.codigo, t) > 0
                       return (
-                        <td key={t}>
+                        <td key={c.codigo}>
                           <input
                             inputMode="numeric"
                             pattern="[0-9]*"
                             value={cant[k] ?? ''}
                             onChange={(e) => setCant((m) => ({ ...m, [k]: e.target.value.replace(/\D/g, '').slice(0, 5) }))}
-                            aria-label={`Cantidad ${c.codigo} talle ${t}`}
-                            className={`h-11 w-full min-w-[3.25rem] rounded-xl border text-center text-base font-bold text-ink outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/30 ${lleno ? 'border-sky-500/50 bg-sky-500/10' : 'border-line bg-surface2'}`}
+                            aria-label={`Cantidad talle ${t} color ${c.codigo}`}
+                            className={`h-[3.25rem] w-full rounded-2xl border text-center text-xl font-bold text-ink outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/30 ${lleno ? 'border-sky-500/50 bg-sky-500/10' : 'border-line bg-surface2'}`}
                           />
                         </td>
                       )
                     })}
-                    <td className={`text-center font-bold tabular-nums ${l ? tono(fila, l.picking) : 'text-sub'}`}>{fila}</td>
+                    <td className={`text-center text-base font-bold tabular-nums ${l ? tono(fila, l.picking) : 'text-sub'}`}>{fila}</td>
                   </tr>
                 )
               })}
-              {colores.length === 0 && (
-                <tr>
-                  <td colSpan={talles.length + 2} className="rounded-xl border border-dashed border-line px-3 py-4 text-center text-sm text-sub">
-                    Agregá los colores que hay en el piso
-                  </td>
-                </tr>
-              )}
             </tbody>
             <tfoot>
               <tr>
-                <th className="text-left text-xs text-sub">Tot.</th>
-                {talles.map((t) => {
-                  const col = colores.reduce((s, c) => s + valor(c.codigo, t), 0)
-                  const l = talleFijo ? lineas.find((x) => x.talle === t) : undefined
-                  return <td key={t} className={`text-center font-bold tabular-nums ${l ? tono(col, l.picking) : 'text-sub'}`}>{col}</td>
+                <th className="pl-1 text-left text-xs text-sub">Tot.</th>
+                {colores.map((c) => {
+                  const col = talles.reduce((s, t) => s + valor(c.codigo, t), 0)
+                  const l = colorFijo ? lineas.find((x) => x.color === c.codigo) : undefined
+                  return <td key={c.codigo} className={`text-center text-base font-bold tabular-nums ${l ? tono(col, l.picking) : 'text-sub'}`}>{col}</td>
                 })}
-                <td className="text-center font-bold tabular-nums text-ink">{total}</td>
+                <td className="text-center text-base font-bold tabular-nums text-ink">{total}</td>
               </tr>
             </tfoot>
           </table>
@@ -266,6 +263,15 @@ export default function GrillaDesglose({
       ) : (
         <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-sub">
           {colores.length === 0 ? 'Agregá los colores que hay en el piso' : 'Agregá los talles'}
+          {talleFijo && colores.length === 0 && (
+            <span className="mt-2 flex flex-wrap justify-center gap-1.5">
+              {talles.map((t) => (
+                <span key={t} className="rounded-lg bg-violet-500/15 px-2 py-0.5 text-sm font-bold text-violet-400">
+                  {nombreTalle(t)} <span className="text-xs font-medium text-sub">de {lineas.find((x) => x.talle === t)?.picking ?? 0}</span>
+                </span>
+              ))}
+            </span>
+          )}
         </div>
       )}
 
