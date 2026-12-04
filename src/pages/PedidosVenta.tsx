@@ -163,6 +163,21 @@ export default function PedidosVenta() {
     setFMotivoState(m)
     try { localStorage.setItem('pedidosVenta.motivo', m) } catch { /* sin almacenamiento */ }
   }
+  // Tildes Armados / Sin armar: qué pedidos se listan según si ya están armados (queda guardado)
+  const [verArmados, setVerArmadosState] = useState<boolean>(() => {
+    try { return localStorage.getItem('pedidosVenta.verArmados') !== '0' } catch { return true }
+  })
+  const [verSinArmar, setVerSinArmarState] = useState<boolean>(() => {
+    try { return localStorage.getItem('pedidosVenta.verSinArmar') !== '0' } catch { return true }
+  })
+  function setVerArmados(v: boolean) {
+    setVerArmadosState(v)
+    try { localStorage.setItem('pedidosVenta.verArmados', v ? '1' : '0') } catch { /* sin almacenamiento */ }
+  }
+  function setVerSinArmar(v: boolean) {
+    setVerSinArmarState(v)
+    try { localStorage.setItem('pedidosVenta.verSinArmar', v ? '1' : '0') } catch { /* sin almacenamiento */ }
+  }
   const [sel, setSel] = useState<string | null>(null)
   const [periodo, setPeriodoState] = useState<Periodo>(() => {
     try {
@@ -248,7 +263,9 @@ export default function PedidosVenta() {
   /*  El estado se refresca en vivo (Supabase Realtime): el pedido se    */
   /*  pone en verde a medida que el legajo escanea.                      */
   /* ------------------------------------------------------------------ */
-  const { isAdmin } = useAuth()
+  const { isAdmin, can } = useAuth()
+  /** Admin y quien tenga pedidos_venta.separar (Nahuel) tildan las líneas que ya separaron */
+  const puedeSeparar = isAdmin || can('pedidos_venta.separar')
   const [armados, setArmados] = useState<Record<string, Armado>>({}) // por código de pedido
   const [avanceArmados, setAvanceArmados] = useState<Record<string, AvanceArmado>>({})
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
@@ -550,16 +567,25 @@ export default function PedidosVenta() {
     }
   }, [q])
 
+  // Armado = terminado (armado 🏁, repo ✓ o cerrado). En curso o sin pedir cuenta como sin armar.
+  const estaArmado = useCallback((c: string) => armados[c]?.estado === 'hecho', [armados])
+  const porMotivo = useMemo(
+    () => (motivoActivo ? pedidos.filter((p) => (p.motivo || SIN_MOTIVO) === motivoActivo) : pedidos),
+    [pedidos, motivoActivo],
+  )
+  const nArmados = useMemo(() => porMotivo.filter((p) => estaArmado(p.codigo)).length, [porMotivo, estaArmado])
+
   const visibles = useMemo(() => {
-    const porFecha = pedidos
-    const porMotivo = motivoActivo ? porFecha.filter((p) => (p.motivo || SIN_MOTIVO) === motivoActivo) : porFecha
-    if (!q) return porMotivo
-    return porMotivo.filter(
+    const porArmado = verArmados && verSinArmar
+      ? porMotivo
+      : porMotivo.filter((p) => (estaArmado(p.codigo) ? verArmados : verSinArmar))
+    if (!q) return porArmado
+    return porArmado.filter(
       (p) =>
         [String(p.numero ?? ''), p.descripcion, p.cliente, p.cliente_nombre, p.observacion, fechaCorta(p.fecha)]
           .some((v) => String(v ?? '').toUpperCase().includes(q)) || !!porArticulo?.has(p.codigo),
     )
-  }, [pedidos, q, motivoActivo, porArticulo])
+  }, [porMotivo, q, porArticulo, verArmados, verSinArmar, estaArmado])
 
   // Selección múltiple para pedir el armado de varios pedidos de una
   const alternarSeleccion = (codigo: string) =>
@@ -613,6 +639,43 @@ export default function PedidosVenta() {
     setMarcando(null)
     if (error) { window.alert(`No se pudo marcar: ${error.message}`); return }
     setCorreccion((v) => v + 1)
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Separado por línea (sql/pedidos_venta_separado.sql)                */
+  /*  Marca informativa por SKU: no toca armados, repos ni Eficiencia.   */
+  /* ------------------------------------------------------------------ */
+  const claveSku = (art: string | null, col: string | null, tal: string | null) =>
+    [art, col, tal].map((v) => String(v ?? '').trim().toUpperCase()).join('|')
+  const [separados, setSeparados] = useState<Map<string, { nombre: string | null; at: string }>>(new Map())
+  const [separando, setSeparando] = useState<string | null>(null)
+  const cargarSeparados = useCallback(async (codigo: string | null) => {
+    if (!supabase || !codigo) { setSeparados(new Map()); return }
+    const { data } = await supabase
+      .from('pedidos_venta_separado')
+      .select('articulo,color,talle,marcado_nombre,marcado_at')
+      .eq('codigo', codigo)
+    const m = new Map<string, { nombre: string | null; at: string }>()
+    for (const f of (data as { articulo: string; color: string; talle: string; marcado_nombre: string | null; marcado_at: string }[] | null) ?? []) {
+      m.set(claveSku(f.articulo, f.color, f.talle), { nombre: f.marcado_nombre, at: f.marcado_at })
+    }
+    setSeparados(m)
+  }, [])
+  useEffect(() => {
+    setSeparados(new Map())
+    void cargarSeparados(sel)
+  }, [sel, version, cargarSeparados])
+
+  async function marcarSeparado(codigo: string, i: ItemPedido, ok: boolean) {
+    if (!supabase || !puedeSeparar) return
+    const k = claveSku(i.articulo, i.color, i.talle)
+    setSeparando(k)
+    const { error } = await supabase.rpc('marcar_separado_pedido', {
+      p_codigo: codigo, p_articulo: i.articulo ?? '', p_color: i.color ?? '', p_talle: i.talle ?? '', p_ok: ok,
+    })
+    if (error) window.alert(`No se pudo marcar: ${error.message}`)
+    await cargarSeparados(codigo)
+    setSeparando(null)
   }
 
   const armPedido = pedido ? (armados[pedido.codigo] ?? null) : null
@@ -845,6 +908,31 @@ export default function PedidosVenta() {
         </div>
       )}
 
+      {/* Armados / sin armar: armado = terminado (🏁 / REPO ✓); en curso cuenta como sin armar */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+        <span className="font-medium text-sub">Mostrar:</span>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={verSinArmar}
+            onChange={(e) => setVerSinArmar(e.target.checked)}
+            className="h-4 w-4 cursor-pointer accent-amber-500"
+          />
+          Sin armar
+          <span className="tabular-nums text-sub">{(porMotivo.length - nArmados).toLocaleString('es-AR')}</span>
+        </label>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={verArmados}
+            onChange={(e) => setVerArmados(e.target.checked)}
+            className="h-4 w-4 cursor-pointer accent-emerald-500"
+          />
+          Armados
+          <span className="tabular-nums text-sub">{nArmados.toLocaleString('es-AR')}</span>
+        </label>
+      </div>
+
       <div className="grid gap-4 pb-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
         {/* ---------- Lista de pedidos ---------- */}
         <aside className={`${sel ? 'hidden lg:block' : ''} min-w-0`}>
@@ -895,7 +983,7 @@ export default function PedidosVenta() {
               </div>
             ) : visibles.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-sub">
-                {q ? 'No hay pedidos que coincidan.' : motivoActivo ? 'No hay pedidos con ese motivo en este período.' : 'No hay pedidos en este período.'}
+                {!verArmados && !verSinArmar ? 'Tildá Sin armar o Armados para ver pedidos.' : q ? 'No hay pedidos que coincidan.' : motivoActivo ?'No hay pedidos con ese motivo en este período.' : 'No hay pedidos en este período.'}
                 {periodo !== 'todas' && (
                   <button onClick={() => setPeriodo('todas')} className="mt-2 block w-full text-amber-500 hover:underline">
                     Buscar en todos los pedidos
@@ -1255,7 +1343,7 @@ export default function PedidosVenta() {
               {/* Artículos */}
               <div className="overflow-hidden rounded-2xl border border-line bg-surface">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[54rem] text-sm">
+                  <table className="w-full min-w-[58rem] text-sm">
                     <thead>
                       <tr className="border-b border-line bg-surface2 text-left text-[11px] font-semibold uppercase tracking-wide text-sub">
                         <th className="px-3 py-2">Artículo</th>
@@ -1263,6 +1351,14 @@ export default function PedidosVenta() {
                         <th className="px-3 py-2">Color</th>
                         <th className="px-3 py-2">Talle</th>
                         <th className="px-3 py-2 text-right">Cantidad</th>
+                        <th className="px-2 py-2 text-center" title="Líneas que ya se separaron (las marca el admin o Nahuel)">
+                          Separado
+                          {items.length > 0 && (
+                            <span className="ml-1 tabular-nums normal-case text-emerald-400">
+                              {items.filter((i) => separados.has(claveSku(i.articulo, i.color, i.talle))).length}/{items.length}
+                            </span>
+                          )}
+                        </th>
                         <th className="px-3 py-2 text-right">
                           Stock
                           {cargandoStock && <Loader2 size={12} className="ml-1 inline animate-spin" aria-hidden />}
@@ -1274,7 +1370,7 @@ export default function PedidosVenta() {
                     <tbody className="divide-y divide-line/50">
                       {cargandoItems ? (
                         <tr>
-                          <td colSpan={8} className="px-3 py-8 text-center text-sub">
+                          <td colSpan={9} className="px-3 py-8 text-center text-sub">
                             <Loader2 size={16} className="mr-1.5 inline animate-spin" aria-hidden /> Cargando artículos…
                           </td>
                         </tr>
@@ -1334,6 +1430,28 @@ export default function PedidosVenta() {
                                 </button>
                               )}
                             </td>
+                            <td className="px-2 py-1.5 text-center">
+                              {(() => {
+                                const k = claveSku(i.articulo, i.color, i.talle)
+                                const s = separados.get(k)
+                                const quien = s ? `Separado por ${s.nombre ?? '—'} · ${fechaHora(s.at)}` : 'Sin separar'
+                                if (puedeSeparar) {
+                                  return separando === k ? (
+                                    <Loader2 size={14} className="inline animate-spin text-sub" aria-label="Guardando" />
+                                  ) : (
+                                    <input
+                                      type="checkbox"
+                                      checked={!!s}
+                                      onChange={(e) => void marcarSeparado(pedido.codigo, i, e.target.checked)}
+                                      title={s ? `${quien}. Destildá para desmarcar.` : 'Tildar como separado'}
+                                      aria-label={`Separado ${i.articulo ?? ''} ${colorDe(i)} ${i.talle ?? ''}`}
+                                      className="h-4 w-4 cursor-pointer align-middle accent-emerald-500"
+                                    />
+                                  )
+                                }
+                                return s ? <span className="font-bold text-emerald-400" title={quien}>✓</span> : <span className="text-sub/50">—</span>
+                              })()}
+                            </td>
                             <td className="px-3 py-1.5 text-right tabular-nums">{celdaStock(i)}</td>
                             <td className="px-3 py-1.5 text-right tabular-nums text-ink">{plata(i.precio)}</td>
                             <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink">{plata(i.neto)}</td>
@@ -1346,6 +1464,7 @@ export default function PedidosVenta() {
                       <tr className="border-t border-line bg-surface2 text-sm font-semibold">
                         <td colSpan={4} className="px-3 py-2 text-sub">Items: {items.length}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-ink">{n0.format(tot.cant)}</td>
+                        <td />
                         <td />
                         <td />
                         <td className="px-3 py-2 text-right tabular-nums text-ink">{plata(tot.neto)}</td>

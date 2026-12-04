@@ -110,6 +110,7 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
   {
     id: 'mayorista-pedidos-venta', areaId: 'mayorista', titulo: 'Pedidos de venta', descripcion: 'Pedidos de clientes mayoristas',
     icon: ShoppingCart, color: '#65a30d', acciones: { ver: 'pedidos_venta.view' },
+    especiales: [{ clave: 'pedidos_venta.separar', label: 'Marcar líneas separadas' }],
   },
   {
     id: 'mayorista-clientes', areaId: 'mayorista', titulo: 'Clientes', descripcion: 'Clientes mayoristas',
