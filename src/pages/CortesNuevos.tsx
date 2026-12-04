@@ -76,6 +76,8 @@ export default function CortesNuevos() {
   const [stockError, setStockError] = useState<string | null>(null)
   const [cargandoArt, setCargandoArt] = useState(false)
 
+  const [stockArt, setStockArt] = useState<Map<string, number> | null>(null)
+  const [soloConStock, setSoloConStock] = useState(false)
   const [color, setColor] = useState<string>('')
   const [modo, setModo] = useState<Modo>('fifo')
   const [fuera, setFuera] = useState<Set<string>>(new Set())
@@ -101,11 +103,13 @@ export default function CortesNuevos() {
         .limit(5000)
       if (e2) throw e2
       const cabeceras = (c ?? []) as Cabecera[]
-      const todas: FilaSaldo[] = []
-      for (let i = 0; i < cabeceras.length; i += 40) {
-        const lote = cabeceras.slice(i, i + 40).map((x) => x.codigo)
+      // En paralelo, de a 10 pedidos (de a uno por vez tardaba ~20 s)
+      const lotes: string[][] = []
+      for (let i = 0; i < cabeceras.length; i += 10) lotes.push(cabeceras.slice(i, i + 10).map((x) => x.codigo))
+      const partes = await Promise.all(lotes.map(async (lote) => {
+        const out: FilaSaldo[] = []
         for (let desde = 0; ; desde += 1000) {
-          const { data, error: e } = await supabase
+          const { data, error: e } = await supabase!
             .from('estado_pedidos_items')
             .select('codigo,articulo,descripcion,color,color_nombre,talle,pedido,saldo')
             .in('codigo', lote)
@@ -114,10 +118,12 @@ export default function CortesNuevos() {
             .order('linea')
             .range(desde, desde + 999)
           if (e) throw e
-          todas.push(...((data ?? []) as FilaSaldo[]))
+          out.push(...((data ?? []) as FilaSaldo[]))
           if (!data || data.length < 1000) break
         }
-      }
+        return out
+      }))
+      const todas = partes.flat()
       setFilas(todas)
       setCabs(new Map(cabeceras.map((x) => [x.codigo, x])))
     } catch (e) {
@@ -142,10 +148,38 @@ export default function CortesNuevos() {
     }
     return [...m.values()].sort((a, b) => b.clientes.size - a.clientes.size || b.saldo - a.saldo)
   }, [filas, cabs])
+  // Stock total del depósito MITO de cada artículo pendiente (para ver qué cortes entraron)
+  useEffect(() => {
+    if (!supabase || !articulos.length) return
+    let vivo = true
+    void (async () => {
+      try {
+        const { data } = await supabase!.auth.getSession()
+        const arts = articulos.map((a) => a.art)
+        const lotes: string[][] = []
+        for (let i = 0; i < arts.length; i += 150) lotes.push(arts.slice(i, i + 150))
+        const m = new Map<string, number>()
+        await Promise.all(lotes.map(async (l) => {
+          const r = await fetch(`/api/sql/stock-mito?articulos=${encodeURIComponent(l.join(','))}`, {
+            headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+          })
+          const cuerpo = (await r.json().catch(() => null)) as { filas?: { a: string; s: number }[] } | null
+          for (const f of cuerpo?.filas ?? []) m.set(up(f.a), (m.get(up(f.a)) ?? 0) + Number(f.s || 0))
+        }))
+        if (vivo) setStockArt(m)
+      } catch {
+        if (vivo) setStockArt(new Map())
+      }
+    })()
+    return () => { vivo = false }
+  }, [articulos])
+
   const q = busqueda.trim().toUpperCase()
   const sugerencias = useMemo(
-    () => (q ? articulos.filter((a) => a.art.includes(q) || a.desc.toUpperCase().includes(q)) : articulos).slice(0, 12),
-    [articulos, q],
+    () => articulos.filter((a) =>
+      (!q || a.art.includes(q) || a.desc.toUpperCase().includes(q)) &&
+      (!soloConStock || (stockArt?.get(a.art) ?? 0) > 0)),
+    [articulos, q, soloConStock, stockArt],
   )
 
   function elegir(a: string) {
@@ -410,25 +444,57 @@ export default function CortesNuevos() {
             </button>
           )}
         </form>
-        {(!art || q !== art) && (
-          <div className="mt-2.5">
-            <p className="mb-1.5 text-xs font-medium text-sub">{q ? 'Coinciden:' : 'Con más clientes esperando:'}</p>
-            {cargando ? (
-              <p className="flex items-center gap-2 text-sm text-sub"><Loader2 size={14} className="animate-spin" /> Cargando pedidos pendientes…</p>
-            ) : sugerencias.length === 0 ? (
-              <p className="text-sm text-sub">Ningún pedido pendiente tiene ese artículo. Si recién entró, va directo a stock.</p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {sugerencias.map((a) => (
-                  <button key={a.art} onClick={() => elegir(a.art)} className="rounded-full border border-line bg-surface2 px-3 py-1.5 text-left text-xs font-semibold text-ink transition hover:border-fuchsia-400/50">
-                    {a.art} <span className="font-normal text-sub">· {a.desc.slice(0, 32)} · {a.clientes.size} cli · {n0.format(a.saldo)} u.</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </div>
+
+      {(!art || q !== art) && (
+        <section className="mt-3 rounded-2xl border border-line bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5">
+            <p className="text-sm font-semibold text-ink">
+              Artículos pendientes <span className="font-normal text-sub">· {sugerencias.length}{q || soloConStock ? ` de ${articulos.length}` : ''} · tocá uno para repartir</span>
+            </p>
+            <label className="flex items-center gap-2 text-xs font-medium text-sub">
+              <input type="checkbox" checked={soloConStock} onChange={(e) => setSoloConStock(e.target.checked)} className="h-4 w-4 accent-fuchsia-500" />
+              Solo con stock
+            </label>
+          </div>
+          {cargando ? (
+            <p className="flex items-center justify-center gap-2 py-10 text-sm text-sub"><Loader2 size={15} className="animate-spin" /> Cargando pedidos pendientes…</p>
+          ) : sugerencias.length === 0 ? (
+            <p className="py-10 text-center text-sm text-sub">{q ? 'Ningún pedido pendiente tiene ese artículo. Si recién entró, va directo a stock.' : 'No hay artículos para mostrar.'}</p>
+          ) : (
+            <div className="max-h-[calc(100vh-19rem)] overflow-auto">
+              <table className="w-full border-separate border-spacing-0 text-sm">
+                <thead className="sticky top-0 z-10 bg-[var(--surface-solid)] text-[11px] uppercase tracking-wide text-sub">
+                  <tr>
+                    <th className="border-b border-line px-3 py-2 text-left">Artículo</th>
+                    <th className="border-b border-line px-2 py-2 text-right">Clientes</th>
+                    <th className="border-b border-line px-2 py-2 text-right">Pendiente</th>
+                    <th className="border-b border-line px-3 py-2 text-right">Stock</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sugerencias.map((a) => {
+                    const st = stockArt?.get(a.art)
+                    return (
+                      <tr key={a.art} onClick={() => elegir(a.art)} className="cursor-pointer transition hover:bg-surface2">
+                        <td className="border-b border-line/60 px-3 py-2">
+                          <span className="block font-display text-[14px] font-bold leading-tight text-ink">{a.art}</span>
+                          <span className="block truncate text-xs text-sub">{a.desc}</span>
+                        </td>
+                        <td className="border-b border-line/60 px-2 text-right font-semibold tabular-nums text-ink">{a.clientes.size}</td>
+                        <td className="border-b border-line/60 px-2 text-right font-semibold tabular-nums text-amber-400">{n0.format(a.saldo)} u.</td>
+                        <td className={`border-b border-line/60 px-3 text-right font-semibold tabular-nums ${st ? 'text-sky-300' : 'text-sub'}`}>
+                          {stockArt === null ? <Loader2 size={13} className="ml-auto animate-spin" /> : n0.format(st ?? 0)}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {art && datos && datos.pedidos.length === 0 && !cargando && (
         <p className="mt-3 rounded-2xl border border-line bg-surface px-4 py-10 text-center text-sm text-sub">
