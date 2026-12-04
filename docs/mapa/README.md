@@ -34,6 +34,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Flexxus]]: área Administración, ventas, saldos de clientes, asientos, sumas y saldos y centros de costo en vivo desde Flexxus (Firebird)
 - [[Tablero locales]]: área Administración, hojas Caja y Errores de caja del Tablero del local para varios locales, en vivo desde Dragon
 - [[Ventas web (Tiendanube)]]: área WEB (rol `web`), pedidos de la tienda online (sync cada 20 min)
+- [[Remitos entre locales]]: área Stock (maqueta), remito de salida contra llegada a la base y aceptación del destino
 - [[Requerimientos]]: arreglos que piden los locales; Arquitectura programa, mantenimiento hace, el local confirma
 - [[Otros módulos]]: RRHH, RMA, contador de clientes, encuestas, QR, réplicas
 - [[UI y estilo]]
