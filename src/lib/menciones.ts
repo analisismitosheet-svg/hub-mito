@@ -26,7 +26,11 @@ export function usuariosMencionables(): Promise<UsuarioMencionable[]> {
         cache = null
         return []
       }
-      return (data as UsuarioMencionable[] | null) ?? []
+      // Un usuario sin nombre ni email (los de legajo) viene con nombre null:
+      // dejarlo pasar rompía el tablero entero al dibujar un texto con @
+      return ((data as UsuarioMencionable[] | null) ?? [])
+        .filter((u) => u && typeof u.nombre === 'string' && u.nombre.trim() !== '')
+        .map((u) => ({ id: u.id, nombre: u.nombre.trim() }))
     })()
   }
   return cache

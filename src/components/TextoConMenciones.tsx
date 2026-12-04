@@ -25,19 +25,26 @@ interface Props {
 /** Muestra un texto con los «@Nombre» de usuarios conocidos resaltados en violeta */
 export function ConMenciones({ texto, usuarios }: { texto: string; usuarios: UsuarioMencionable[] }) {
   const partes = useMemo(() => {
-    if (!texto.includes('@') || !usuarios.length) return [texto]
-    const nombres = [...usuarios].map((u) => u.nombre).sort((a, b) => b.length - a.length)
+    if (!texto) return ['']
+    const nombres = usuarios.map((u) => u?.nombre).filter((n): n is string => typeof n === 'string' && n.trim() !== '')
+      .sort((a, b) => b.length - a.length)
       .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    // Impares = las menciones. Sin split: con lookbehind + unicode se salteaba el «ale@ana.com»
-    const re = new RegExp(`(?<![\\p{L}\\p{N}_])@(?:${nombres.join('|')})(?![\\p{L}\\p{N}_])`, 'giu')
-    const out: string[] = []
-    let desde = 0
-    for (const m of texto.matchAll(re)) {
-      out.push(texto.slice(desde, m.index), m[0])
-      desde = m.index + m[0].length
+    if (!texto.includes('@') || !nombres.length) return [texto]
+    // Si algo falla al resaltar, se muestra el texto tal cual: nunca tira abajo la pantalla
+    try {
+      // Impares = las menciones. Sin split: con lookbehind + unicode se salteaba el «ale@ana.com»
+      const re = new RegExp(`(?<![\\p{L}\\p{N}_])@(?:${nombres.join('|')})(?![\\p{L}\\p{N}_])`, 'giu')
+      const out: string[] = []
+      let desde = 0
+      for (const m of texto.matchAll(re)) {
+        out.push(texto.slice(desde, m.index), m[0])
+        desde = m.index + m[0].length
+      }
+      out.push(texto.slice(desde))
+      return out
+    } catch {
+      return [texto]
     }
-    out.push(texto.slice(desde))
-    return out
   }, [texto, usuarios])
   return (
     <>
