@@ -644,6 +644,7 @@ function EditarUsuarioModal({
   onSaved: () => void
 }) {
   const [rolesSel, setRolesSel] = useState<string[]>(userRoles)
+  const [nombre, setNombre] = useState(usuario.nombre ?? '')
   const [local, setLocal] = useState(usuario.local ?? '')
   const [estado, setEstado] = useState(usuario.estado)
   const [busy, setBusy] = useState(false)
@@ -656,10 +657,13 @@ function EditarUsuarioModal({
   async function guardar() {
     if (!supabase) return
     if (rolesSel.length === 0) { setError('Debe tener al menos un rol.'); return }
+    const nombreLimpio = nombre.trim().replace(/\s+/g, ' ')
+    if (!nombreLimpio) { setError('El nombre no puede quedar vacío.'); return }
     setBusy(true)
     setError(null)
 
     const { error: e1 } = await supabase.from('usuarios').update({
+      nombre: nombreLimpio,
       local: local || null,
       estado,
       rol: rolesSel[0],
@@ -697,6 +701,19 @@ className="w-[95vw] max-w-[1400px] rounded-t-2xl border border-line bg-surface s
         </div>
 
         <div className="space-y-4 p-4">
+          {/* Nombre */}
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-sub">Nombre</span>
+            <input
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
+              disabled={busy}
+              maxLength={120}
+              autoFocus
+              className="w-full rounded-xl border border-line bg-surface2 px-3 py-2 text-sm text-ink outline-none focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500/40"
+            />
+          </label>
+
           {/* Email (read-only) */}
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-sub">Email</span>
@@ -770,7 +787,7 @@ className="w-[95vw] max-w-[1400px] rounded-t-2xl border border-line bg-surface s
         <div className="flex gap-2 border-t border-line px-4 py-3">
           <button
             onClick={guardar}
-            disabled={busy || rolesSel.length === 0}
+            disabled={busy || rolesSel.length === 0 || !nombre.trim()}
             className="btn-press inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand-600 py-2.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           >
             {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
