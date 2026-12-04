@@ -346,7 +346,7 @@ export default function GrillaDesglose({
   )
 }
 
-function BuscadorMaestro({
+export function BuscadorMaestro({
   titulo,
   items,
   yaElegidos,
@@ -411,7 +411,7 @@ function BuscadorMaestro({
  * Talles «desde → hasta»: S a 4XL, 35 a 44, 3 a 12… Si el rango es de números
  * pregunta si se agregan también los medios (3.5, 4.5…). Solo talles de Dragon.
  */
-function RangoDeTalles({ maestro, onAgregar }: { maestro: ItemMaestro[]; onAgregar: (talles: string[]) => void }) {
+export function RangoDeTalles({ maestro, onAgregar }: { maestro: ItemMaestro[]; onAgregar: (talles: string[]) => void }) {
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
   const [pregunta, setPregunta] = useState<{ enteros: string[]; conMedios: string[]; ejemplo: string; faltanEnteros: string[]; faltanConMedios: string[] } | null>(null)

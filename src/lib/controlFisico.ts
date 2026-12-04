@@ -125,6 +125,27 @@ export async function guardarLinea(
   if (error) throw new Error(error.message)
 }
 
+/** Un color/talle que apareció en el piso y no está en el picking (cuenta como sobrante) */
+export const esExtra = (l: Pick<LineaControl, 'picking'>) => l.picking === 0
+
+export interface ExtraConteo {
+  color: string
+  color_desc: string | null
+  talle: string
+  cantidad: number
+}
+
+/** Reemplaza los colores/talles fuera del picking de un artículo ([] = sacarlos) */
+export async function guardarExtras(factura: string, codigo: string, articulo: string, items: ExtraConteo[]): Promise<void> {
+  const { error } = await sb().rpc('control_fisico_extras_guardar', {
+    p_factura: factura,
+    p_codigo: codigo,
+    p_articulo: articulo,
+    p_items: items,
+  })
+  if (error) throw new Error(error.message)
+}
+
 /** Termina el control (marca «Controlada» en Recepción INDO) y dispara el aviso push. */
 export async function terminarControl(factura: string): Promise<void> {
   const { data, error } = await sb().rpc('control_fisico_terminar', { p_factura: factura })

@@ -12,6 +12,8 @@ import {
   claveLinea,
   estadoLinea,
   fechaHora,
+  esExtra,
+  guardarExtras,
   guardarLinea,
   lineasControl,
   listarControles,
@@ -21,6 +23,7 @@ import {
   terminarControl,
   type ControlResumen,
   type Desglose,
+  type ExtraConteo,
   type LineaControl,
 } from '@/lib/controlFisico'
 
@@ -209,10 +212,12 @@ function DetalleFactura({
     return out
   }, [lineas])
 
-  async function guardarVarias(items: ConteoItem[]) {
+  async function guardarVarias(items: ConteoItem[], extras?: { codigo: string; articulo: string; items: ExtraConteo[] }) {
     // de a varios renglones por vez para no hacer esperar con artículos de muchos talles
     for (let i = 0; i < items.length; i += 6)
       await Promise.all(items.slice(i, i + 6).map((it) => guardarLinea(factura, it.linea, it.contado, it.motivo, null)))
+    // colores/talles que no están en el picking (sobrante)
+    if (extras) await guardarExtras(factura, extras.codigo, extras.articulo, extras.items)
     await cargar()
     onCambio()
   }
@@ -234,8 +239,10 @@ function DetalleFactura({
       <GrillaConteo
         lineas={enDesglose.lineas}
         onVolver={() => setDesglosando(null)}
-        onGuardar={async (items) => {
-          await guardarVarias(items)
+        onGuardar={async (items, extras) => {
+          const l0 = enDesglose.lineas[0]
+          const habia = enDesglose.lineas.some(esExtra)
+          await guardarVarias(items, extras.length || habia ? { codigo: l0.codigo, articulo: l0.articulo, items: extras } : undefined)
           setDesglosando(null)
         }}
       />
@@ -257,8 +264,9 @@ function DetalleFactura({
     )
   }
 
-  const total = lineas?.length ?? 0
-  const hechos = (lineas ?? []).filter((l) => l.contado != null).length
+  const delPicking = (lineas ?? []).filter((l) => !esExtra(l))
+  const total = delPicking.length
+  const hechos = delPicking.filter((l) => l.contado != null).length
   const paraDesglosar = tarjetas.filter((tj) => tj.desglose && tj.lineas.some((l) => l.contado == null)).length
   const faltan = (lineas ?? []).reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
   const sobran = (lineas ?? []).reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
@@ -326,7 +334,7 @@ function DetalleFactura({
 
       <div className="space-y-2">
         {visibles.map((tj) =>
-          tj.lineas.length > 1 ? (
+          !tj.desglose ? (
             <TarjetaArticulo key={tj.clave} lineas={tj.lineas} editable={editable} onContar={() => setDesglosando(tj.clave)} onGuardar={guardarVarias} />
           ) : (
             <TarjetaLinea key={tj.clave} l={tj.lineas[0]} editable={editable} onDesglosar={() => setDesglosando(tj.clave)} onGuardar={guardar} />
@@ -379,7 +387,7 @@ function TarjetaArticulo({
   lineas: LineaControl[]
   editable: boolean
   onContar: () => void
-  onGuardar: (items: ConteoItem[]) => Promise<void>
+  onGuardar: (items: ConteoItem[], extras?: { codigo: string; articulo: string; items: ExtraConteo[] }) => Promise<void>
 }) {
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -390,16 +398,17 @@ function TarjetaArticulo({
   const contado = hechas.reduce((s, l) => s + (l.contado ?? 0), 0)
   const completo = hechas.length === lineas.length
   const todoOk = completo && lineas.every((l) => l.contado === l.picking)
+  const pickingOk = lineas.every((l) => esExtra(l) || l.contado === l.picking)
   const faltan = lineas.reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
   const sobran = lineas.reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
   const motivos = [...new Set(lineas.map((l) => l.motivo).filter(Boolean))].join(' · ')
   const borde = !hechas.length ? 'border-line' : !completo ? 'border-amber-500/50' : todoOk ? 'border-emerald-500/40' : faltan ? 'border-red-500/50' : 'border-lime-400/50'
 
-  async function correr(items: ConteoItem[]) {
+  async function correr(items: ConteoItem[], sacarExtras = false) {
     setGuardando(true)
     setError(null)
     try {
-      await onGuardar(items)
+      await onGuardar(items, sacarExtras ? { codigo: l0.codigo, articulo: l0.articulo, items: [] } : undefined)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -455,18 +464,18 @@ function TarjetaArticulo({
         {editable && (
           <div className="ml-auto flex items-center gap-1.5">
             {hechas.length > 0 && (
-              <button type="button" disabled={guardando} onClick={() => void correr(hechas.map((l) => ({ linea: l, contado: null, motivo: null })))}
+              <button type="button" disabled={guardando} onClick={() => void correr(hechas.filter((l) => !esExtra(l)).map((l) => ({ linea: l, contado: null, motivo: null })), lineas.some(esExtra))}
                 className="rounded-lg p-1.5 text-sub hover:text-red-400" aria-label="Sacar lo contado"><X size={15} aria-hidden /></button>
             )}
             <button type="button" onClick={onContar} className="rounded-xl border border-line px-3 py-1.5 text-xs font-semibold text-ink">Contar</button>
-            {!todoOk && (
+            {!pickingOk && (
               <button type="button" disabled={guardando}
-                onClick={() => void correr(lineas.filter((l) => l.contado !== l.picking).map((l) => ({ linea: l, contado: l.picking, motivo: null })))}
+                onClick={() => void correr(lineas.filter((l) => !esExtra(l) && l.contado !== l.picking).map((l) => ({ linea: l, contado: l.picking, motivo: null })))}
                 className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50" title="Está todo lo del picking">
                 {guardando ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />} Está todo
               </button>
             )}
-            {todoOk && <span className="rounded-lg bg-emerald-500/15 p-1.5 text-emerald-400"><Check size={15} aria-hidden /></span>}
+            {pickingOk && <span className="rounded-lg bg-emerald-500/15 p-1.5 text-emerald-400"><Check size={15} aria-hidden /></span>}
           </div>
         )}
       </div>
