@@ -23,9 +23,14 @@ import { useAuth } from '@/context/AuthContext'
  *   pinta en la columna Separado de Pedidos de venta. No le pide nada al piso.
  */
 
-interface FilaSaldo {
+interface ArtPendiente { art: string; desc: string; clientes: number; pedidos: number; saldo: number }
+interface FilaArt {
   codigo: string
-  articulo: string | null
+  numero: number | null
+  fecha: string | null
+  cliente: string | null
+  cliente_nombre: string | null
+  motivo: string | null
   descripcion: string | null
   color: string | null
   color_nombre: string | null
@@ -64,12 +69,15 @@ export default function CortesNuevos() {
   const { isAdmin, can } = useAuth()
   const puedeMarcar = isAdmin || can('pedidos_venta.separar')
 
-  const [filas, setFilas] = useState<FilaSaldo[]>([])
-  const [cabs, setCabs] = useState<Map<string, Cabecera>>(new Map())
+  const [articulos, setArticulos] = useState<ArtPendiente[]>([])
+  const [totalArt, setTotalArt] = useState(0)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busqueda, setBusqueda] = useState('')
+  const [qLista, setQLista] = useState('')
+  const [verTodos, setVerTodos] = useState(false)
   const [art, setArt] = useState<string | null>(null)
+  const [filas, setFilas] = useState<FilaArt[]>([])
 
   const [separados, setSeparados] = useState<Map<string, number | null>>(new Map()) // codigo|color|talle
   const [stock, setStock] = useState<Map<string, number> | null>(null)
@@ -86,72 +94,40 @@ export default function CortesNuevos() {
   const [marcando, setMarcando] = useState<string | null>(null)
   const [deshacer, setDeshacer] = useState<Record<string, { c: string; t: string; antes: number }[]>>({})
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
+  const [recarga, setRecarga] = useState(0)
 
-  /* ---------- Todo lo pendiente (son pocos cientos de líneas) ---------- */
-  const cargar = useCallback(async () => {
+  const q = busqueda.trim().toUpperCase()
+  // La lista se busca en la base, con una pausa corta mientras se escribe
+  useEffect(() => {
+    const t = setTimeout(() => setQLista(q === art ? '' : q), 300)
+    return () => clearTimeout(t)
+  }, [q, art])
+
+  /* ---------- Artículos pendientes: la cuenta la hace la base (sql/cortes_nuevos.sql) ---------- */
+  useEffect(() => {
     if (!supabase) return
+    let vivo = true
     setCargando(true)
     setError(null)
-    try {
-      // Primero las cabeceras (pocas) y después sus líneas por código: así usa el índice
-      // de la clave (codigo, linea). Un filtro por saldo sobre toda la tabla evalúa el
-      // RLS fila por fila y se pasa del tiempo máximo.
-      const { data: c, error: e2 } = await supabase
-        .from('estado_pedidos')
-        .select('codigo,numero,fecha,cliente,cliente_nombre,motivo')
-        .gt('u_saldo', 0)
-        .limit(5000)
-      if (e2) throw e2
-      const cabeceras = (c ?? []) as Cabecera[]
-      // En paralelo, de a 10 pedidos (de a uno por vez tardaba ~20 s)
-      const lotes: string[][] = []
-      for (let i = 0; i < cabeceras.length; i += 10) lotes.push(cabeceras.slice(i, i + 10).map((x) => x.codigo))
-      const partes = await Promise.all(lotes.map(async (lote) => {
-        const out: FilaSaldo[] = []
-        for (let desde = 0; ; desde += 1000) {
-          const { data, error: e } = await supabase!
-            .from('estado_pedidos_items')
-            .select('codigo,articulo,descripcion,color,color_nombre,talle,pedido,saldo')
-            .in('codigo', lote)
-            .gt('saldo', 0)
-            .order('codigo')
-            .order('linea')
-            .range(desde, desde + 999)
-          if (e) throw e
-          out.push(...((data ?? []) as FilaSaldo[]))
-          if (!data || data.length < 1000) break
-        }
-        return out
-      }))
-      const todas = partes.flat()
-      setFilas(todas)
-      setCabs(new Map(cabeceras.map((x) => [x.codigo, x])))
-    } catch (e) {
-      const m = e instanceof Error ? e.message : (e as { message?: string } | null)?.message
-      setError(`No se pudieron cargar los pedidos pendientes${m ? `: ${m}` : '.'}`)
-    } finally {
-      setCargando(false)
-    }
-  }, [])
-  useEffect(() => { void cargar() }, [cargar])
+    const limite = qLista || verTodos || soloConStock ? 500 : 5
+    void supabase
+      .rpc('cortes_articulos_pendientes', { p_buscar: qLista || null, p_limite: limite })
+      .then(({ data, error: e }) => {
+        if (!vivo) return
+        if (e) setError(`No se pudieron cargar los artículos pendientes: ${e.message}`)
+        const rows = (data ?? []) as { articulo: string; descripcion: string | null; clientes: number; pedidos: number; saldo: number; total: number }[]
+        setArticulos(rows.map((r) => ({ art: up(r.articulo), desc: r.descripcion ?? '', clientes: r.clientes, pedidos: r.pedidos, saldo: Number(r.saldo) })))
+        setTotalArt(rows[0]?.total ?? 0)
+        setCargando(false)
+      })
+    return () => { vivo = false }
+  }, [qLista, verTodos, soloConStock, recarga])
 
-  /* ---------- Artículos con saldo (para sugerir) ---------- */
-  const articulos = useMemo(() => {
-    const m = new Map<string, { art: string; desc: string; clientes: Set<string>; saldo: number }>()
-    for (const f of filas) {
-      const a = up(f.articulo)
-      if (!a) continue
-      const x = m.get(a) ?? { art: a, desc: f.descripcion ?? '', clientes: new Set<string>(), saldo: 0 }
-      x.clientes.add(cabs.get(f.codigo)?.cliente ?? f.codigo)
-      x.saldo += Number(f.saldo ?? 0)
-      m.set(a, x)
-    }
-    return [...m.values()].sort((a, b) => b.clientes.size - a.clientes.size || b.saldo - a.saldo)
-  }, [filas, cabs])
-  // Stock total del depósito MITO de cada artículo pendiente (para ver qué cortes entraron)
+  // Stock total del depósito MITO de los artículos de la lista (para ver qué cortes entraron)
   useEffect(() => {
     if (!supabase || !articulos.length) return
     let vivo = true
+    setStockArt(null)
     void (async () => {
       try {
         const { data } = await supabase!.auth.getSession()
@@ -174,12 +150,9 @@ export default function CortesNuevos() {
     return () => { vivo = false }
   }, [articulos])
 
-  const q = busqueda.trim().toUpperCase()
   const sugerencias = useMemo(
-    () => articulos.filter((a) =>
-      (!q || a.art.includes(q) || a.desc.toUpperCase().includes(q)) &&
-      (!soloConStock || (stockArt?.get(a.art) ?? 0) > 0)),
-    [articulos, q, soloConStock, stockArt],
+    () => articulos.filter((a) => !soloConStock || (stockArt?.get(a.art) ?? 0) > 0),
+    [articulos, soloConStock, stockArt],
   )
 
   function elegir(a: string) {
@@ -197,53 +170,59 @@ export default function CortesNuevos() {
     elegir(exacto ? exacto.art : sugerencias.length === 1 ? sugerencias[0].art : q)
   }
 
-  /* ---------- Separado y stock del artículo elegido ---------- */
-  const codigosArt = useMemo(
-    () => (art ? [...new Set(filas.filter((f) => up(f.articulo) === art).map((f) => f.codigo))] : []),
-    [filas, art],
-  )
-  const cargarSeparados = useCallback(async () => {
-    if (!supabase || !art || !codigosArt.length) { setSeparados(new Map()); return }
+  /* ---------- Líneas, separado y stock del artículo elegido ---------- */
+  const codigosArt = useMemo(() => [...new Set(filas.map((f) => f.codigo))], [filas])
+  const cargarSeparados = useCallback(async (codigos: string[]) => {
+    if (!supabase || !art || !codigos.length) { setSeparados(new Map()); return }
     const m = new Map<string, number | null>()
-    for (let i = 0; i < codigosArt.length; i += 200) {
+    for (let i = 0; i < codigos.length; i += 200) {
       const { data } = await supabase
         .from('pedidos_venta_separado')
         .select('codigo,color,talle,cantidad')
         .eq('articulo', art)
-        .in('codigo', codigosArt.slice(i, i + 200))
+        .in('codigo', codigos.slice(i, i + 200))
       for (const s of (data ?? []) as { codigo: string; color: string; talle: string; cantidad: number | null }[]) {
         m.set(`${s.codigo}|${sku(s.color, s.talle)}`, s.cantidad)
       }
     }
     setSeparados(m)
-  }, [art, codigosArt])
+  }, [art])
 
   useEffect(() => {
     if (!art || !supabase) return
     let vivo = true
     setCargandoArt(true)
+    setFilas([])
+    setSeparados(new Map())
     setStock(null)
     setStockError(null)
     void (async () => {
-      await cargarSeparados()
-      try {
-        const { data } = await supabase!.auth.getSession()
-        const r = await fetch(`/api/sql/stock-mito?articulos=${encodeURIComponent(art)}`, {
-          headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
-        })
-        const cuerpo = (await r.json().catch(() => null)) as { filas?: { a: string; c: string; t: string; s: number }[]; error?: string } | null
-        if (!r.ok || !cuerpo?.filas) throw new Error(cuerpo?.error ?? `Error ${r.status}`)
-        const m = new Map<string, number>()
-        for (const f of cuerpo.filas) if (up(f.a) === art) m.set(sku(f.c, f.t), (m.get(sku(f.c, f.t)) ?? 0) + Number(f.s || 0))
-        if (vivo) setStock(m)
-      } catch (e) {
-        if (vivo) { setStock(new Map()); setStockError(e instanceof Error ? e.message : 'No se pudo traer el stock') }
-      } finally {
-        if (vivo) setCargandoArt(false)
-      }
+      const stockP = (async () => {
+        try {
+          const { data } = await supabase!.auth.getSession()
+          const r = await fetch(`/api/sql/stock-mito?articulos=${encodeURIComponent(art)}`, {
+            headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+          })
+          const cuerpo = (await r.json().catch(() => null)) as { filas?: { a: string; c: string; t: string; s: number }[]; error?: string } | null
+          if (!r.ok || !cuerpo?.filas) throw new Error(cuerpo?.error ?? `Error ${r.status}`)
+          const m = new Map<string, number>()
+          for (const f of cuerpo.filas) if (up(f.a) === art) m.set(sku(f.c, f.t), (m.get(sku(f.c, f.t)) ?? 0) + Number(f.s || 0))
+          if (vivo) setStock(m)
+        } catch (e) {
+          if (vivo) { setStock(new Map()); setStockError(e instanceof Error ? e.message : 'No se pudo traer el stock') }
+        }
+      })()
+      const { data, error: e } = await supabase!.rpc('cortes_lineas_articulo', { p_articulo: art })
+      if (!vivo) return
+      if (e) setError(`No se pudieron cargar los pedidos de ${art}: ${e.message}`)
+      const rows = (data ?? []) as FilaArt[]
+      setFilas(rows)
+      await cargarSeparados([...new Set(rows.map((f) => f.codigo))])
+      await stockP
+      if (vivo) setCargandoArt(false)
     })()
     return () => { vivo = false }
-  }, [art, cargarSeparados])
+  }, [art, recarga, cargarSeparados])
 
   /* ---------- Armado de la grilla ---------- */
   const datos = useMemo(() => {
@@ -253,9 +232,8 @@ export default function CortesNuevos() {
     const talles = new Set<string>()
     let desc = ''
     for (const f of filas) {
-      if (up(f.articulo) !== art) continue
       desc ||= f.descripcion ?? ''
-      const cab = cabs.get(f.codigo) ?? { codigo: f.codigo, numero: null, fecha: null, cliente: null, cliente_nombre: null, motivo: null }
+      const cab: Cabecera = { codigo: f.codigo, numero: f.numero, fecha: f.fecha, cliente: f.cliente, cliente_nombre: f.cliente_nombre, motivo: f.motivo }
       const p = pedidos.get(f.codigo) ?? { cab, lineas: new Map<string, Linea>() }
       const k = sku(f.color, f.talle)
       const l = p.lineas.get(k) ?? { pedido: 0, saldo: 0, sep: 0 }
@@ -281,7 +259,7 @@ export default function CortesNuevos() {
       colores: [...colores.entries()].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre)),
       talles: [...talles].sort(compararTalles),
     }
-  }, [art, filas, cabs, separados])
+  }, [art, filas, separados])
 
   const pend = (p: PedidoCorte, k: string) => {
     const l = p.lineas.get(k)
@@ -371,7 +349,7 @@ export default function CortesNuevos() {
     }
     setDeshacer((d) => ({ ...d, [codigo]: cambios.map(({ c, t, antes }) => ({ c, t, antes })) }))
     setReparto((r) => ({ ...r, [codigo]: {} }))
-    await cargarSeparados()
+    await cargarSeparados(codigosArt)
     setMarcando(null)
     setVer(codigo)
     const nombre = p.cab.cliente_nombre || p.cab.cliente || ''
@@ -389,7 +367,7 @@ export default function CortesNuevos() {
       await supabase.rpc('marcar_separado_pedido', { p_codigo: codigo, p_articulo: art, p_color: x.c, p_talle: x.t, p_cantidad: x.antes })
     }
     setDeshacer((d) => { const n = { ...d }; delete n[codigo]; return n })
-    await cargarSeparados()
+    await cargarSeparados(codigosArt)
     setMarcando(null)
     setAviso({ ok: true, texto: `Se deshizo la marca del pedido N° ${p.cab.numero ?? '—'}.` })
   }
@@ -417,7 +395,7 @@ export default function CortesNuevos() {
           <p className="text-sm text-sub">Buscá un artículo que entró y repartí el corte entre los clientes que lo tienen pendiente.</p>
         </div>
         <button
-          onClick={() => { void cargar(); if (art) void cargarSeparados() }}
+          onClick={() => setRecarga((v) => v + 1)}
           disabled={cargando}
           className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-ink transition hover:bg-surface2 disabled:opacity-60"
         >
@@ -450,7 +428,7 @@ export default function CortesNuevos() {
         <section className="mt-3 rounded-2xl border border-line bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5">
             <p className="text-sm font-semibold text-ink">
-              Artículos pendientes <span className="font-normal text-sub">· {sugerencias.length}{q || soloConStock ? ` de ${articulos.length}` : ''} · tocá uno para repartir</span>
+              {qLista || verTodos || soloConStock ? 'Artículos pendientes' : 'Los 5 con más unidades pendientes'} <span className="font-normal text-sub">· {sugerencias.length} de {totalArt} · tocá uno para repartir</span>
             </p>
             <label className="flex items-center gap-2 text-xs font-medium text-sub">
               <input type="checkbox" checked={soloConStock} onChange={(e) => setSoloConStock(e.target.checked)} className="h-4 w-4 accent-fuchsia-500" />
@@ -481,7 +459,7 @@ export default function CortesNuevos() {
                           <span className="block font-display text-[14px] font-bold leading-tight text-ink">{a.art}</span>
                           <span className="block truncate text-xs text-sub">{a.desc}</span>
                         </td>
-                        <td className="border-b border-line/60 px-2 text-right font-semibold tabular-nums text-ink">{a.clientes.size}</td>
+                        <td className="border-b border-line/60 px-2 text-right font-semibold tabular-nums text-ink">{a.clientes}</td>
                         <td className="border-b border-line/60 px-2 text-right font-semibold tabular-nums text-amber-400">{n0.format(a.saldo)} u.</td>
                         <td className={`border-b border-line/60 px-3 text-right font-semibold tabular-nums ${st ? 'text-sky-300' : 'text-sub'}`}>
                           {stockArt === null ? <Loader2 size={13} className="ml-auto animate-spin" /> : n0.format(st ?? 0)}
@@ -491,6 +469,16 @@ export default function CortesNuevos() {
                   })}
                 </tbody>
               </table>
+              {!qLista && !soloConStock && totalArt > articulos.length && (
+                <button onClick={() => setVerTodos(true)} className="w-full border-t border-line py-2.5 text-sm font-semibold text-fuchsia-300 transition hover:bg-surface2">
+                  Ver los {totalArt} artículos pendientes
+                </button>
+              )}
+              {verTodos && !qLista && !soloConStock && (
+                <button onClick={() => setVerTodos(false)} className="w-full border-t border-line py-2.5 text-sm font-semibold text-sub transition hover:bg-surface2">
+                  Ver solo los 5 primeros
+                </button>
+              )}
             </div>
           )}
         </section>
