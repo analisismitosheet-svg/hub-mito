@@ -647,17 +647,17 @@ export default function PedidosVenta() {
   /* ------------------------------------------------------------------ */
   const claveSku = (art: string | null, col: string | null, tal: string | null) =>
     [art, col, tal].map((v) => String(v ?? '').trim().toUpperCase()).join('|')
-  const [separados, setSeparados] = useState<Map<string, { nombre: string | null; at: string }>>(new Map())
+  const [separados, setSeparados] = useState<Map<string, { cantidad: number | null; nombre: string | null; at: string }>>(new Map())
   const [separando, setSeparando] = useState<string | null>(null)
   const cargarSeparados = useCallback(async (codigo: string | null) => {
     if (!supabase || !codigo) { setSeparados(new Map()); return }
     const { data } = await supabase
       .from('pedidos_venta_separado')
-      .select('articulo,color,talle,marcado_nombre,marcado_at')
+      .select('articulo,color,talle,cantidad,marcado_nombre,marcado_at')
       .eq('codigo', codigo)
-    const m = new Map<string, { nombre: string | null; at: string }>()
-    for (const f of (data as { articulo: string; color: string; talle: string; marcado_nombre: string | null; marcado_at: string }[] | null) ?? []) {
-      m.set(claveSku(f.articulo, f.color, f.talle), { nombre: f.marcado_nombre, at: f.marcado_at })
+    const m = new Map<string, { cantidad: number | null; nombre: string | null; at: string }>()
+    for (const f of (data as { articulo: string; color: string; talle: string; cantidad: number | null; marcado_nombre: string | null; marcado_at: string }[] | null) ?? []) {
+      m.set(claveSku(f.articulo, f.color, f.talle), { cantidad: f.cantidad, nombre: f.marcado_nombre, at: f.marcado_at })
     }
     setSeparados(m)
   }, [])
@@ -666,12 +666,21 @@ export default function PedidosVenta() {
     void cargarSeparados(sel)
   }, [sel, version, cargarSeparados])
 
-  async function marcarSeparado(codigo: string, i: ItemPedido, ok: boolean) {
+  /** Unidades separadas de la línea (null en la base = la línea entera, marcas viejas) */
+  const separadasDe = (i: ItemPedido) => {
+    const s = separados.get(claveSku(i.articulo, i.color, i.talle))
+    return s ? (s.cantidad ?? Math.round(i.cantidad ?? 0)) : 0
+  }
+  /** Guarda cuántas se separaron de la línea (0 = sin separar) */
+  async function marcarSeparado(codigo: string, i: ItemPedido, cantidad: number) {
     if (!supabase || !puedeSeparar) return
     const k = claveSku(i.articulo, i.color, i.talle)
+    const tope = Math.round(i.cantidad ?? 0)
+    const cant = Math.max(0, Math.min(Math.round(cantidad) || 0, tope))
+    if (cant === separadasDe(i)) return
     setSeparando(k)
     const { error } = await supabase.rpc('marcar_separado_pedido', {
-      p_codigo: codigo, p_articulo: i.articulo ?? '', p_color: i.color ?? '', p_talle: i.talle ?? '', p_ok: ok,
+      p_codigo: codigo, p_articulo: i.articulo ?? '', p_color: i.color ?? '', p_talle: i.talle ?? '', p_cantidad: cant,
     })
     if (error) window.alert(`No se pudo marcar: ${error.message}`)
     await cargarSeparados(codigo)
@@ -1351,11 +1360,11 @@ export default function PedidosVenta() {
                         <th className="px-3 py-2">Color</th>
                         <th className="px-3 py-2">Talle</th>
                         <th className="px-3 py-2 text-right">Cantidad</th>
-                        <th className="px-2 py-2 text-center" title="Líneas que ya se separaron (las marca el admin o Nahuel)">
+                        <th className="px-2 py-2 text-center" title="Unidades que ya se separaron de cada línea (las carga el admin o Nahuel)">
                           Separado
                           {items.length > 0 && (
                             <span className="ml-1 tabular-nums normal-case text-emerald-400">
-                              {items.filter((i) => separados.has(claveSku(i.articulo, i.color, i.talle))).length}/{items.length}
+                              {n0.format(items.reduce((a, i) => a + separadasDe(i), 0))}/{n0.format(tot.cant)}
                             </span>
                           )}
                         </th>
@@ -1434,22 +1443,28 @@ export default function PedidosVenta() {
                               {(() => {
                                 const k = claveSku(i.articulo, i.color, i.talle)
                                 const s = separados.get(k)
-                                const quien = s ? `Separado por ${s.nombre ?? '—'} · ${fechaHora(s.at)}` : 'Sin separar'
+                                const sep = separadasDe(i)
+                                const total = Math.round(i.cantidad ?? 0)
+                                const quien = s ? `Separadas ${sep} de ${total} · ${s.nombre ?? '—'} · ${fechaHora(s.at)}` : 'Sin separar'
                                 if (puedeSeparar) {
-                                  return separando === k ? (
-                                    <Loader2 size={14} className="inline animate-spin text-sub" aria-label="Guardando" />
-                                  ) : (
-                                    <input
-                                      type="checkbox"
-                                      checked={!!s}
-                                      onChange={(e) => void marcarSeparado(pedido.codigo, i, e.target.checked)}
-                                      title={s ? `${quien}. Destildá para desmarcar.` : 'Tildar como separado'}
-                                      aria-label={`Separado ${i.articulo ?? ''} ${colorDe(i)} ${i.talle ?? ''}`}
-                                      className="h-4 w-4 cursor-pointer align-middle accent-emerald-500"
+                                  return (
+                                    <CantidadSeparada
+                                      key={`${k}|${sep}`}
+                                      valor={sep}
+                                      total={total}
+                                      guardando={separando === k}
+                                      titulo={quien}
+                                      etiqueta={`Separadas ${i.articulo ?? ''} ${colorDe(i)} ${i.talle ?? ''}`}
+                                      onGuardar={(c) => void marcarSeparado(pedido.codigo, i, c)}
                                     />
                                   )
                                 }
-                                return s ? <span className="font-bold text-emerald-400" title={quien}>✓</span> : <span className="text-sub/50">—</span>
+                                if (!s) return <span className="text-sub/50">—</span>
+                                return (
+                                  <span className={`font-semibold tabular-nums ${sep >= total ? 'text-emerald-400' : 'text-amber-400'}`} title={quien}>
+                                    {sep >= total ? `✓ ${sep}` : `${sep}/${total}`}
+                                  </span>
+                                )
                               })()}
                             </td>
                             <td className="px-3 py-1.5 text-right tabular-nums">{celdaStock(i)}</td>
@@ -1633,5 +1648,64 @@ export default function PedidosVenta() {
         </div>
       )}
     </Layout>
+  )
+}
+
+/**
+ * Campo de unidades separadas de una línea (admin y pedidos_venta.separar).
+ * Se guarda al salir del campo o con Enter; «Todo» completa la cantidad de la línea.
+ */
+function CantidadSeparada(props: {
+  valor: number
+  total: number
+  guardando: boolean
+  titulo: string
+  etiqueta: string
+  onGuardar: (cantidad: number) => void
+}) {
+  const { valor, total, guardando, titulo, etiqueta, onGuardar } = props
+  const [texto, setTexto] = useState(valor ? String(valor) : '')
+  const guardar = () => {
+    const n = texto.trim() === '' ? 0 : Number(texto)
+    if (!Number.isFinite(n) || n < 0) { setTexto(valor ? String(valor) : ''); return }
+    const c = Math.min(Math.round(n), total)
+    setTexto(c ? String(c) : '')
+    if (c !== valor) onGuardar(c)
+  }
+  const completo = valor > 0 && valor >= total
+  const parcial = valor > 0 && valor < total
+  return (
+    <span className="inline-flex items-center gap-1" title={titulo}>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={total}
+        value={texto}
+        disabled={guardando}
+        placeholder="0"
+        onChange={(e) => setTexto(e.target.value)}
+        onBlur={guardar}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+        aria-label={etiqueta}
+        className={`h-7 w-12 rounded-md border bg-surface px-1 text-center text-xs font-semibold tabular-nums outline-none transition [appearance:textfield] focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:opacity-50 [&::-webkit-inner-spin-button]:appearance-none ${
+          completo ? 'border-emerald-500/60 text-emerald-400' : parcial ? 'border-amber-500/60 text-amber-400' : 'border-line text-ink'
+        }`}
+      />
+      {guardando ? (
+        <Loader2 size={12} className="animate-spin text-sub" aria-hidden />
+      ) : completo ? (
+        <span className="w-8 text-[11px] font-bold text-emerald-400">✓</span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => { setTexto(String(total)); onGuardar(total) }}
+          className="w-8 rounded px-0.5 text-[10px] font-semibold text-sub hover:text-emerald-400"
+          title={`Separar las ${total}`}
+        >
+          Todo
+        </button>
+      )}
+    </span>
   )
 }

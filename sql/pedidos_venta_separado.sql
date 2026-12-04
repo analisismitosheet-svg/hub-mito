@@ -48,8 +48,15 @@ revoke all on public.pedidos_venta_separado from anon;
 revoke insert, update, delete on public.pedidos_venta_separado from authenticated;
 grant select on public.pedidos_venta_separado to authenticated;
 
+-- Cantidad separada (04/12/2026): no siempre se separa todo. null = la línea entera
+-- (marcas hechas antes de tener cantidad).
+alter table public.pedidos_venta_separado add column if not exists cantidad integer;
+
+drop function if exists public.marcar_separado_pedido(text, text, text, text, boolean);
+
+-- p_cantidad > 0 guarda (o cambia) lo separado; 0 o null lo borra.
 create or replace function public.marcar_separado_pedido(
-  p_codigo text, p_articulo text, p_color text, p_talle text, p_ok boolean
+  p_codigo text, p_articulo text, p_color text, p_talle text, p_cantidad integer
 )
 returns void language plpgsql security definer
 set search_path to 'public'
@@ -68,11 +75,16 @@ begin
   if not exists (select 1 from public.pedidos_venta where codigo = p_codigo) then
     raise exception 'El pedido % no existe', p_codigo;
   end if;
-  if p_ok then
-    insert into public.pedidos_venta_separado (codigo, articulo, color, talle, marcado_por, marcado_nombre)
-    values (p_codigo, v_art, v_col, v_tal, auth.uid(),
+  if coalesce(p_cantidad, 0) < 0 then
+    raise exception 'La cantidad no puede ser negativa';
+  end if;
+  if coalesce(p_cantidad, 0) > 0 then
+    insert into public.pedidos_venta_separado (codigo, articulo, color, talle, cantidad, marcado_por, marcado_nombre)
+    values (p_codigo, v_art, v_col, v_tal, p_cantidad, auth.uid(),
             (select coalesce(u.nombre, u.email) from public.usuarios u where u.id = auth.uid()))
-    on conflict (codigo, articulo, color, talle) do nothing;
+    on conflict (codigo, articulo, color, talle) do update
+      set cantidad = excluded.cantidad, marcado_por = excluded.marcado_por,
+          marcado_nombre = excluded.marcado_nombre, marcado_at = now();
   else
     delete from public.pedidos_venta_separado
      where codigo = p_codigo and articulo = v_art and color = v_col and talle = v_tal;
@@ -80,5 +92,5 @@ begin
 end;
 $$;
 
-revoke all on function public.marcar_separado_pedido(text, text, text, text, boolean) from public, anon;
-grant execute on function public.marcar_separado_pedido(text, text, text, text, boolean) to authenticated;
+revoke all on function public.marcar_separado_pedido(text, text, text, text, integer) from public, anon;
+grant execute on function public.marcar_separado_pedido(text, text, text, text, integer) to authenticated;
