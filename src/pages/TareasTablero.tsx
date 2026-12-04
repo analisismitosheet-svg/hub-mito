@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
-import { useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CircleCheck, Clock, KanbanSquare, Lightbulb, Play, Plus, Trash2, X } from 'lucide-react'
+import { useParams, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, AtSign, CircleCheck, Clock, KanbanSquare, Lightbulb, Play, Plus, Trash2, X } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import PermissionRoute from '@/components/PermissionRoute'
+import TextoConMenciones, { ConMenciones } from '@/components/TextoConMenciones'
 import { getArea } from '@/config/areas'
+import { avisarMenciones, mencionadosEn, usuariosMencionables, type UsuarioMencionable } from '@/lib/menciones'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 
@@ -17,6 +19,9 @@ import { useAuth } from '@/context/AuthContext'
 /*  (sql/tareas_tablero.sql). Uno por área en /tareas/<area>           */
 /*  (sql/tareas_tablero_por_area.sql): WEB pide tareas.view, el resto   */
 /*  el permiso de entrar al área (area_<id>.view).                      */
+/*  Menciones (sql/menciones.sql): con @ en el título o la nota se      */
+/*  nombra a alguien; esa persona ve la tarjeta (en cualquier tablero   */
+/*  suyo, solo lectura) y le llega a la campana y por push.             */
 /* ------------------------------------------------------------------ */
 
 type Estado = 'idea' | 'marcha' | 'hecha'
@@ -30,7 +35,10 @@ interface Tarea {
   fecha_idea: string
   fecha_inicio: string | null
   fecha_fin: string | null
+  area: string
+  mencionados: string[]
 }
+const COLS = 'id,usuario_id,titulo,nota,etiqueta,estado,fecha_idea,fecha_inicio,fecha_fin,area,mencionados'
 
 const COLUMNAS: { k: Estado; n: string; icon: typeof Lightbulb; color: string; boton: string }[] = [
   { k: 'idea', n: 'Ideas', icon: Lightbulb, color: '#8b5cf6', boton: 'Arrancar' },
@@ -96,21 +104,34 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
   const [etiquetaNueva, setEtiquetaNueva] = useState('General')
   const [errNueva, setErrNueva] = useState(false)
   const [editando, setEditando] = useState<Tarea | null>(null)
+  const [usuarios, setUsuarios] = useState<UsuarioMencionable[]>([])
+  const [params, setParams] = useSearchParams()
   const hoy = hoyIso()
+
+  useEffect(() => { void usuariosMencionables().then(setUsuarios) }, [])
+  // ?tarjeta=ID (lo usa la bandeja de menciones): abre esa tarjeta
+  const tarjetaUrl = params.get('tarjeta')
+  useEffect(() => {
+    if (!tarjetaUrl || cargando) return
+    const t = tareas.find((x) => String(x.id) === tarjetaUrl)
+    if (t) setEditando(t)
+    setParams((p) => { p.delete('tarjeta'); return p }, { replace: true })
+  }, [tarjetaUrl, cargando, tareas, setParams])
 
   const cargar = useCallback(async () => {
     if (!supabase) return
     const { data, error: e } = await supabase
       .from('tareas_tablero')
-      .select('id,usuario_id,titulo,nota,etiqueta,estado,fecha_idea,fecha_inicio,fecha_fin')
-      .eq('area', area)
+      .select(COLS)
+      // las de esta área + las de cualquier área donde me mencionaron
+      .or(user?.id ? `area.eq.${area},mencionados.cs.{${user.id}}` : `area.eq.${area}`)
       .order('fecha_idea', { ascending: false })
       .order('id', { ascending: false })
       .limit(1000)
     if (e) setError(e.message)
     setTareas((data as Tarea[] | null) ?? [])
     setCargando(false)
-  }, [area])
+  }, [area, user?.id])
   useEffect(() => { void cargar() }, [cargar])
   useEffect(() => {
     if (isAdmin && supabase) void supabase.rpc('tareas_tablero_duenos', { p_area: area }).then(({ data }) => setDuenos((data as { id: string; nombre: string }[] | null) ?? []))
@@ -125,10 +146,32 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
     return true
   }), [tareas, dueno, filtro, lunes, hoy, user?.id])
 
-  const nombreDueno = useCallback((id: string) => duenos.find((d) => d.id === id)?.nombre ?? '', [duenos])
+  const nombreDueno = useCallback((id: string) => duenos.find((d) => d.id === id)?.nombre ?? usuarios.find((u) => u.id === id)?.nombre ?? '', [duenos, usuarios])
+  const esMia = (t: Tarea) => t.usuario_id === user?.id || isAdmin
+
+  /** Avisa a los mencionados de la tarjeta (la base no repite a los que ya estaban) */
+  function avisar(t: Pick<Tarea, 'id' | 'titulo' | 'nota' | 'area' | 'mencionados'>) {
+    if (!t.mencionados.length) return
+    void avisarMenciones({
+      para: t.mencionados,
+      modulo: 'tareas',
+      ref: String(t.id),
+      ruta: `/tareas/${t.area}?tarjeta=${t.id}`,
+      titulo: `Organizador de tareas · ${getArea(t.area)?.name ?? t.area}`,
+      extracto: [t.titulo, t.nota].filter(Boolean).join(' — '),
+    })
+  }
 
   async function guardar(id: number, cambios: Partial<Tarea>) {
     if (!supabase) return
+    const previa = tareas.find((t) => t.id === id)
+    if (previa && ('titulo' in cambios || 'nota' in cambios)) {
+      const titulo = cambios.titulo ?? previa.titulo
+      const nota = 'nota' in cambios ? cambios.nota ?? null : previa.nota
+      const mencionados = mencionadosEn([titulo, nota], usuarios).filter((u) => u !== previa.usuario_id)
+      cambios = { ...cambios, mencionados }
+      avisar({ ...previa, titulo, nota, mencionados })
+    }
     setTareas((ts) => ts.map((t) => (t.id === id ? { ...t, ...cambios } : t)))
     const { error: e } = await supabase.from('tareas_tablero').update(cambios).eq('id', id)
     if (e) { setError(e.message); void cargar() }
@@ -147,13 +190,15 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
     if (!supabase) return
     const titulo = nueva.trim()
     if (!titulo) { setErrNueva(true); return }
+    const mencionados = mencionadosEn([titulo], usuarios).filter((u) => u !== user?.id)
     const { data, error: e } = await supabase
       .from('tareas_tablero')
-      .insert({ titulo, etiqueta: etiquetaNueva, fecha_idea: hoy, area })
-      .select('id,usuario_id,titulo,nota,etiqueta,estado,fecha_idea,fecha_inicio,fecha_fin')
+      .insert({ titulo, etiqueta: etiquetaNueva, fecha_idea: hoy, area, mencionados })
+      .select(COLS)
       .single()
     if (e) { setError(e.message); return }
     setTareas((ts) => [data as Tarea, ...ts])
+    avisar(data as Tarea)
     setNueva('')
   }
 
@@ -169,7 +214,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
     ev.preventDefault()
     setSobre(null)
     const t = tareas.find((x) => x.id === arrastrando)
-    if (t) mover(t, estado)
+    if (t && esMia(t)) mover(t, estado)
     setArrastrando(null)
   }
 
@@ -228,10 +273,10 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
               {col.k === 'idea' && (
                 <div className="rounded-xl border border-line bg-surface2 p-2">
                   <div className="flex gap-2">
-                    <input value={nueva} onChange={(e) => { setNueva(e.target.value); setErrNueva(false) }}
+                    <TextoConMenciones value={nueva} onChange={(v) => { setNueva(v); setErrNueva(false) }}
                       onKeyDown={(e) => { if (e.key === 'Enter') void agregar() }}
-                      placeholder="Escribí la idea y Enter" aria-label="Nueva idea"
-                      className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 text-sm text-ink" />
+                      placeholder="Escribí la idea y Enter · @ para nombrar a alguien" aria-label="Nueva idea"
+                      className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink" />
                     <button type="button" onClick={() => void agregar()} aria-label="Agregar idea"
                       className="btn-press flex h-9 w-9 items-center justify-center rounded-lg bg-violet-500 text-white"><Plus size={18} /></button>
                   </div>
@@ -252,17 +297,21 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
 
               {lista.map((t) => {
                 const atraso = t.estado !== 'hecha' ? dias(t.fecha_idea, hoy) : 0
+                const mia = esMia(t)
+                const otraArea = t.area !== area
                 return (
-                  <article key={t.id} draggable
+                  <article key={t.id} draggable={mia}
                     onDragStart={() => setArrastrando(t.id)} onDragEnd={() => { setArrastrando(null); setSobre(null) }}
                     onClick={() => setEditando(t)}
-                    className={`cursor-grab rounded-xl border border-line bg-surface2 p-2.5 text-sm text-ink transition hover:border-violet-500/40 active:cursor-grabbing ${arrastrando === t.id ? 'opacity-40' : ''}`}>
+                    className={`rounded-xl border bg-surface2 p-2.5 text-sm text-ink transition hover:border-violet-500/40 ${mia ? 'cursor-grab border-line active:cursor-grabbing' : 'cursor-pointer border-violet-500/40'} ${arrastrando === t.id ? 'opacity-40' : ''}`}>
                     <div className="mb-1 flex items-center gap-1.5">
                       <span className={`rounded-md border px-1.5 text-[11px] ${ETIQUETAS[t.etiqueta] ?? ETIQUETAS.General}`}>{nombreEtiqueta(t.etiqueta)}</span>
-                      {verDueno && <span className="truncate text-[11px] text-sub">{nombreDueno(t.usuario_id)}</span>}
+                      {(verDueno || !mia) && <span className="truncate text-[11px] text-sub">{nombreDueno(t.usuario_id)}</span>}
+                      {otraArea && <span className="truncate text-[11px] text-sub">· {getArea(t.area)?.name ?? t.area}</span>}
+                      {!mia && <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded-md bg-violet-500/15 px-1.5 text-[11px] font-semibold text-violet-500"><AtSign size={11} aria-hidden /> te mencionó</span>}
                     </div>
-                    <p className={t.estado === 'hecha' ? 'text-sub' : ''}>{t.titulo}</p>
-                    {t.nota && <p className="mt-0.5 line-clamp-2 text-xs text-sub">{t.nota}</p>}
+                    <p className={t.estado === 'hecha' ? 'text-sub' : ''}><ConMenciones texto={t.titulo} usuarios={usuarios} /></p>
+                    {t.nota && <p className="mt-0.5 line-clamp-2 text-xs text-sub"><ConMenciones texto={t.nota} usuarios={usuarios} /></p>}
                     <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-sub">
                       <span className="flex items-center gap-1"><Lightbulb size={12} style={{ color: COLUMNAS[0].color }} /> {ddmm(t.fecha_idea)}</span>
                       {t.fecha_inicio && <span className="flex items-center gap-1"><Play size={12} style={{ color: COLUMNAS[1].color }} /> {ddmm(t.fecha_inicio)}</span>}
@@ -270,7 +319,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
                         ? <span className="flex items-center gap-1"><CircleCheck size={12} style={{ color: COLUMNAS[2].color }} /> {ddmm(t.fecha_fin)} · {dias(t.fecha_idea, t.fecha_fin)} días</span>
                         : <span className={`flex items-center gap-1 ${atraso > 7 ? 'font-semibold text-red-500' : ''}`}><Clock size={12} /> hace {atraso} días</span>}
                     </div>
-                    <div className="mt-2 flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    {mia && <div className="mt-2 flex gap-1.5" onClick={(e) => e.stopPropagation()}>
                       {ix > 0 && (
                         <button type="button" onClick={() => mover(t, COLUMNAS[ix - 1].k)} aria-label="Volver a la columna anterior"
                           className="btn-press flex h-7 items-center rounded-md border border-line px-2 text-sub hover:text-ink"><ArrowLeft size={14} /></button>
@@ -281,7 +330,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
                           {col.boton} <ArrowRight size={14} />
                         </button>
                       )}
-                    </div>
+                    </div>}
                   </article>
                 )
               })}
@@ -291,15 +340,19 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
       </div>
 
       {editando && (
-        <Editor tarea={editando} onCerrar={() => setEditando(null)} onBorrar={() => void borrar(editando.id)}
+        <Editor tarea={editando} soloLectura={!esMia(editando)} usuarios={usuarios}
+          nombreDueno={nombreDueno(editando.usuario_id)} onCerrar={() => setEditando(null)} onBorrar={() => void borrar(editando.id)}
           onGuardar={(c) => { void guardar(editando.id, c); setEditando(null) }} />
       )}
     </Layout>
   )
 }
 
-function Editor({ tarea, onCerrar, onGuardar, onBorrar }: {
+function Editor({ tarea, soloLectura, usuarios, nombreDueno, onCerrar, onGuardar, onBorrar }: {
   tarea: Tarea
+  soloLectura: boolean
+  usuarios: UsuarioMencionable[]
+  nombreDueno: string
   onCerrar: () => void
   onGuardar: (c: Partial<Tarea>) => void
   onBorrar: () => void
@@ -325,6 +378,32 @@ function Editor({ tarea, onCerrar, onGuardar, onBorrar }: {
   }
 
   const campo = 'h-9 w-full rounded-lg border border-line bg-surface2 px-2 text-sm text-ink'
+  if (soloLectura) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={onCerrar}>
+        <div className="w-full max-w-md rounded-2xl border border-line bg-[var(--surface-solid)] p-4" onClick={(e) => e.stopPropagation()}>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-base font-semibold text-ink">
+              <AtSign size={17} className="text-violet-500" aria-hidden /> Te mencionó {nombreDueno || 'alguien'}
+            </h2>
+            <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-sub hover:text-ink"><X size={20} /></button>
+          </div>
+          <p className="text-[11px] text-sub">{getArea(tarea.area)?.name ?? tarea.area} · {nombreEtiqueta(tarea.etiqueta)} · {COLUMNAS.find((c) => c.k === tarea.estado)?.n}</p>
+          <p className="mt-2 text-sm font-medium text-ink"><ConMenciones texto={tarea.titulo} usuarios={usuarios} /></p>
+          {tarea.nota && <p className="mt-2 whitespace-pre-wrap text-sm text-sub"><ConMenciones texto={tarea.nota} usuarios={usuarios} /></p>}
+          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-sub">
+            <span>Idea {ddmm(tarea.fecha_idea)}</span>
+            {tarea.fecha_inicio && <span>Arrancó {ddmm(tarea.fecha_inicio)}</span>}
+            {tarea.fecha_fin && <span>Terminada {ddmm(tarea.fecha_fin)}</span>}
+          </div>
+          <p className="mt-3 text-[11px] text-sub/70">Solo la puede cambiar quien la creó.</p>
+          <div className="mt-4 flex justify-end">
+            <button type="button" onClick={onCerrar} className="btn-press rounded-lg border border-line px-3 py-1.5 text-sm text-sub">Cerrar</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={onCerrar}>
       <div className="w-full max-w-md rounded-2xl border border-line bg-[var(--surface-solid)] p-4" onClick={(e) => e.stopPropagation()}>
@@ -333,9 +412,9 @@ function Editor({ tarea, onCerrar, onGuardar, onBorrar }: {
           <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-sub hover:text-ink"><X size={20} /></button>
         </div>
         <label className="mb-1 block text-xs text-sub">Título</label>
-        <input value={titulo} onChange={(e) => { setTitulo(e.target.value); setErr(null) }} className={campo} />
-        <label className="mb-1 mt-3 block text-xs text-sub">Nota</label>
-        <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={3}
+        <TextoConMenciones value={titulo} onChange={(v) => { setTitulo(v); setErr(null) }} className={campo} aria-label="Título" />
+        <label className="mb-1 mt-3 block text-xs text-sub">Nota <span className="text-sub/70">· @ para nombrar a alguien</span></label>
+        <TextoConMenciones multiline rows={3} value={nota} onChange={setNota} aria-label="Nota"
           className="w-full rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm text-ink" />
         <p className="mb-1 mt-3 text-xs text-sub">Etiqueta</p>
         <div className="flex flex-wrap gap-1">

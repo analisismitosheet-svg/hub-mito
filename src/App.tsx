@@ -111,6 +111,7 @@ const AnalisisVentas = lazy(() => import('@/pages/AnalisisVentas'))
 const IngresosVuelan = lazy(() => import('@/pages/IngresosVuelan'))
 const PlanificacionCompras = lazy(() => import('@/pages/PlanificacionCompras'))
 const TrackingTransporte = lazy(() => import('@/pages/TrackingTransporte'))
+const Menciones = lazy(() => import('@/pages/Menciones'))
 const TrackingKm = lazy(() => import('@/pages/TrackingKm'))
 const OrdenesCompra = lazy(() => import('@/pages/OrdenesCompra'))
 const ReposicionEscaneo = lazy(() => import('@/pages/ReposicionEscaneo'))
@@ -1067,6 +1068,14 @@ export default function App() {
           <Route
             path="/tareas/:areaId"
             element={<TareasTablero />}
+          />
+          <Route
+            path="/menciones"
+            element={
+              <ProtectedRoute>
+                <Menciones />
+              </ProtectedRoute>
+            }
           />
           <Route
             path="/chat-ia"

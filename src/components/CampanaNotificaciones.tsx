@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell, UserCheck, ClipboardList, Truck, CalendarX, FileText, ArrowRightLeft, PackageCheck, X, Pause,
-  ChevronRight, Building2, Wrench, Banknote, ClipboardCheck, AlertTriangle,
+  ChevronRight, Building2, Wrench, Banknote, ClipboardCheck, AlertTriangle, AtSign,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
@@ -29,6 +29,7 @@ interface Notificacion {
     | 'arqueo'
     | 'control_fisico'
     | 'sistema'
+    | 'mencion'
   titulo: string
   detalle: string
   ruta: string
@@ -70,6 +71,8 @@ const GRUPOS: Record<string, { area: string; seccion: string; color: string; ico
   control_fisico: { area: 'Depósito', seccion: 'Control físico con diferencias', color: 'bg-cyan-500/15 text-cyan-400', icono: ClipboardCheck },
   // Avisos del Puente (sql/avisos_sistema.sql): ej. un local sin venta en la repo automática
   sistema: { area: 'Sistema', seccion: 'Datos que no llegan', color: 'bg-zinc-500/20 text-zinc-300', icono: AlertTriangle },
+  // Menciones con @ (sql/menciones.sql): a cualquier usuario
+  menciones: { area: 'General', seccion: 'Te mencionaron', color: 'bg-fuchsia-500/15 text-fuchsia-400', icono: AtSign },
 }
 const GRUPO_DE_TIPO: Record<Notificacion['tipo'], keyof typeof GRUPOS> = {
   usuarios: 'usuarios',
@@ -85,6 +88,7 @@ const GRUPO_DE_TIPO: Record<Notificacion['tipo'], keyof typeof GRUPOS> = {
   arqueo: 'arqueo',
   control_fisico: 'control_fisico',
   sistema: 'sistema',
+  mencion: 'menciones',
 }
 
 /** Ícono de cada aviso dentro del grupo (ej. en Facturación: sin fecha vs sin enviar). */
@@ -102,6 +106,7 @@ const ICONO_TIPO: Record<Notificacion['tipo'], typeof Bell> = {
   arqueo: Banknote,
   control_fisico: ClipboardCheck,
   sistema: AlertTriangle,
+  mencion: AtSign,
 }
 
 /**
@@ -180,7 +185,45 @@ export default function CampanaNotificaciones() {
   const verArmados = isAdmin || esMayorista || esPiso
   // Quien autoriza las pausas del piso (sql/pausas_autorizacion.sql): le llegan acá
   const puedeAutorizarPausas = can('mayorista.pausas.autorizar')
-  const visible = isAdmin || esMayorista || esLocal || verArmados || puedeAutorizarPausas || avisosIndo
+
+  /**
+   * Menciones con @ (sql/menciones.sql): le llegan a cualquiera, así que la
+   * campana aparece también para quien solo tiene menciones. Sondeo cada 60 s
+   * con la pestaña a la vista y al volver a ella.
+   */
+  const hayPerfil = !!perfil
+  const [menciones, setMenciones] = useState<{ id: string; de_nombre: string | null; titulo: string; extracto: string | null; creado_at: string }[]>([])
+  useEffect(() => {
+    if (!supabase || !hayPerfil) return
+    const sb = supabase
+    let activo = true
+    async function cargar() {
+      const { data, error } = await sb.rpc('menciones_pendientes')
+      if (activo && !error) setMenciones((data as typeof menciones | null) ?? [])
+    }
+    void cargar()
+    const intervalo = setInterval(() => { if (document.visibilityState === 'visible') void cargar() }, 60000)
+    const alVolver = () => { if (document.visibilityState === 'visible') void cargar() }
+    document.addEventListener('visibilitychange', alVolver)
+    window.addEventListener('hub-menciones', cargar)
+    return () => {
+      activo = false
+      clearInterval(intervalo)
+      document.removeEventListener('visibilitychange', alVolver)
+      window.removeEventListener('hub-menciones', cargar)
+    }
+  }, [hayPerfil])
+  const notisMenciones = useMemo<Notificacion[]>(() => menciones.map((m) => ({
+    id: `men-${m.id}`,
+    tipo: 'mencion' as const,
+    titulo: `${m.de_nombre ?? 'Alguien'} te mencionó · ${m.titulo}`,
+    detalle: m.extracto ?? '',
+    ruta: `/menciones?abrir=${m.id}`,
+    fecha: m.creado_at,
+    destinoId: m.id,
+  })), [menciones])
+
+  const visible = isAdmin || esMayorista || esLocal || verArmados || puedeAutorizarPausas || avisosIndo || notisMenciones.length > 0
 
   /**
    * Armados de pedidos (sql/mayorista_armados.sql): se miran en vivo con
@@ -644,7 +687,7 @@ export default function CampanaNotificaciones() {
   if (!visible || !supabase) return null
 
   // Todo junto: las notificaciones de siempre + los armados de pedidos + las pausas
-  const lista = [...items, ...notisArmados, ...notisPausas, ...notisArqueo].sort(
+  const lista = [...items, ...notisArmados, ...notisPausas, ...notisArqueo, ...notisMenciones].sort(
     (a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime(),
   )
   const total = lista.length
@@ -738,6 +781,13 @@ export default function CampanaNotificaciones() {
                                       // nunca se marcaba visto y el aviso volvía en el siguiente sondeo
                                       void supabase.rpc('aviso_sistema_visto', { p_id: id }).then(({ error }) => {
                                         if (error) console.warn('aviso_sistema_visto', error.message)
+                                      })
+                                    }
+                                    if (n.tipo === 'mencion' && n.destinoId && supabase) {
+                                      const id = n.destinoId
+                                      setMenciones((xs) => xs.filter((x) => x.id !== id))
+                                      void supabase.rpc('mencion_vista', { p_id: id }).then(({ error }) => {
+                                        if (error) console.warn('mencion_vista', error.message)
                                       })
                                     }
                                     // Control físico: se marca visto al tocarlo, sin esperar a que cargue la pantalla

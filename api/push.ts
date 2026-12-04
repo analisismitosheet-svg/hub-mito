@@ -502,6 +502,37 @@ async function avisarControlFisico(req: Req, res: Res, uid: string) {
   return res.status(200).json({ ...r, receptores: uids.length, suscripciones: subs.length })
 }
 
+/**
+ * Menciones con @ (sql/menciones.sql): la base reclama las que este usuario acaba
+ * de dejar y todavía no avisaron (push_at), así no salen dos veces.
+ */
+async function avisarMencion(res: Res, uid: string) {
+  const rA = await rest('rpc/menciones_reclamar_push', { method: 'POST', body: JSON.stringify({ p_de: uid }) })
+  if (!rA.ok) return res.status(502).json({ error: `No se pudieron leer las menciones (${rA.status})` })
+  const avisos = (await rA.json()) as { para: string; de_nombre: string | null; ruta: string; titulo: string; extracto: string | null }[]
+  const uids = [...new Set(avisos.map((a) => a.para))].filter(esUuid)
+  if (!uids.length) return res.status(200).json({ enviados: 0 })
+  const rS = await rest(`push_suscripciones?select=endpoint,usuario_id,p256dh,auth&usuario_id=in.(${uids.join(',')})`)
+  if (!rS.ok) return res.status(502).json({ error: `No se pudieron leer las suscripciones (${rS.status})` })
+  const subs = (await rS.json()) as Suscripcion[]
+  let enviados = 0
+  let vencidas = 0
+  for (const a of avisos) {
+    const destino = subs.filter((x) => x.usuario_id === a.para)
+    if (!destino.length) continue
+    const payload = JSON.stringify({
+      title: `@ ${a.de_nombre ?? 'Alguien'} te mencionó`,
+      body: `${a.titulo}${a.extracto ? ` · ${a.extracto.slice(0, 140)}` : ''}`,
+      url: '/menciones',
+      urgente: false,
+    })
+    const r = await entregar(payload, destino)
+    enviados += r.enviados
+    vencidas += r.vencidas
+  }
+  return res.status(200).json({ enviados, vencidas, receptores: uids.length })
+}
+
 /** Requerimiento programado: al local que lo pidió, con la tarea, el día y el horario. */
 async function avisarRequerimiento(req: Req, res: Res, token: string) {
   let id = ''
@@ -650,5 +681,6 @@ export default async function handler(req: Req, res: Res) {
   if (tipo === 'transferencia') return avisarTransferencia(req, res, token)
   if (tipo === 'requerimiento') return avisarRequerimiento(req, res, token)
   if (tipo === 'control_fisico') return avisarControlFisico(req, res, uid)
+  if (tipo === 'mencion') return avisarMencion(res, uid)
   return avisarArmado(req, res, uid)
 }
