@@ -73,6 +73,22 @@ export async function enviarTelegram(telefono: string, texto: string, png?: Buff
   }
 }
 
+/** Manda un archivo (PDF, imagen, etc.) como documento, con un texto corto debajo. */
+export async function enviarDocumentoTelegram(telefono: string, archivo: Buffer, nombre: string, caption?: string, tipo = 'application/octet-stream'): Promise<ResultadoTelegram> {
+  try {
+    const chat = await chatDe(telefono)
+    if (!chat) return { ok: false, sinVinculo: true, via: 'sin_telegram', detalle: 'Todavía no vinculó Telegram' }
+    const form = new FormData()
+    form.append('chat_id', String(chat))
+    if (caption) form.append('caption', caption.slice(0, 1024))
+    form.append('document', new Blob([new Uint8Array(archivo)], { type: tipo }), nombre)
+    const res = await llamar('sendDocument', form)
+    return res.ok ? { ok: true, via: 'telegram', detalle: 'Archivo enviado por Telegram' } : { ok: false, via: 'telegram', detalle: res.description ?? 'Telegram rechazó el archivo' }
+  } catch (e) {
+    return { ok: false, via: 'telegram', detalle: `No se pudo mandar el archivo: ${(e as Error).name}` }
+  }
+}
+
 /** Secreto del webhook: Telegram lo manda en un encabezado. Sale del token, así no hay otra variable que cargar. */
 export const secretoWebhookTelegram = (): string =>
   createHash('sha256').update(`webhook:${process.env.TELEGRAM_BOT_TOKEN ?? ''}`).digest('hex')

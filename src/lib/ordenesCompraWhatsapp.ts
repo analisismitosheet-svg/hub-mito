@@ -10,7 +10,7 @@
  * - Plantilla «oc_autorizar_link» (es_AR): estado y alta en Meta desde Autorizadores (admin).
  */
 import { enviarConVentana } from './informesServidor.js'
-import { chatDe, enviarTelegram, llamar, telegramActivo, type BotonTelegram } from './telegram.js'
+import { chatDe, enviarDocumentoTelegram, enviarTelegram, llamar, telegramActivo, type BotonTelegram } from './telegram.js'
 
 export const PLANTILLA_OC = 'oc_autorizar_link'
 const IDIOMA = 'es_AR'
@@ -73,11 +73,32 @@ async function tokenDelEnvio(id: number): Promise<string | null> {
 }
 
 export interface ExtrasOc { forma_pago?: string | null; plazo?: string | null; fecha_entrega?: string | null }
+interface FilaExtras extends ExtrasOc { archivo_path?: string | null; archivo_url?: string | null }
 
 /** Datos de la OC que no vienen en el lote (solo Telegram: la plantilla de WhatsApp tiene campos fijos). */
-async function extrasOc(numero: number): Promise<ExtrasOc> {
-  const r = await rest(`ordenes_compra?numero=eq.${numero}&select=forma_pago,plazo,fecha_entrega`).catch(() => null)
-  return r?.ok ? (((await r.json().catch(() => [])) as ExtrasOc[])[0] ?? {}) : {}
+async function extrasOc(numero: number): Promise<FilaExtras> {
+  const r = await rest(`ordenes_compra?numero=eq.${numero}&select=forma_pago,plazo,fecha_entrega,archivo_path,archivo_url`).catch(() => null)
+  return r?.ok ? (((await r.json().catch(() => [])) as FilaExtras[])[0] ?? {}) : {}
+}
+
+/** Telegram no acepta más de 50 MB por bot. */
+const MAX_ARCHIVO = 50 * 1024 * 1024
+
+/** Baja el archivo adjunto de la OC del bucket privado «ordenes-compra» (service role). */
+async function bajarArchivoOc(path: string): Promise<{ archivo: Buffer; nombre: string; tipo: string } | null> {
+  const url = process.env.SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) return null
+  const r = await fetch(`${url}/storage/v1/object/ordenes-compra/${path.split('/').map(encodeURIComponent).join('/')}`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (!r.ok) return null
+  const archivo = Buffer.from(await r.arrayBuffer())
+  if (!archivo.length || archivo.length > MAX_ARCHIVO) return null
+  // «1796417582706_Transporte_2027.pdf» → «Transporte_2027.pdf»
+  const nombre = (path.split('/').pop() ?? 'archivo').replace(/^\d{10,}_/, '') || 'archivo'
+  return { archivo, nombre, tipo: r.headers.get('content-type') ?? 'application/octet-stream' }
 }
 
 /** «Forma de pago: Bancos», «Plazo: Transferencias», «Entrega: 05/11/2026»; solo lo que está cargado. */
@@ -103,15 +124,25 @@ async function mandarPlantilla(envio: EnvioCola, oc: DatosOc): Promise<{ ok: boo
       .reduce((t, valor, i) => t.replace(`{{${i + 1}}}`, () => valor), CUERPO)
       .replace('Tocá el botón para verla y responder.', `Entrá para verla y responder:\n${URL_OC}${link}`)
     if (telegramActivo()) {
-      const extra = lineasExtraOc(await extrasOc(oc.numero))
+      const fila = await extrasOc(oc.numero)
+      const extra = lineasExtraOc(fila)
       const cuerpo = texto
         .replace('hay una orden de compra para autorizar.', oc.etapa === 'compra'
           ? 'hay una orden de compra para la AUTORIZACIÓN DE COMPRA (después pasa a la financiera).'
           : 'hay una orden de compra para la autorización financiera.')
         .replace(/\nQué es:/, extra ? `\n${extra}\nQué es:` : '\nQué es:')
         .replace(/Entrá para verla y responder:[\s\S]*$/, 'Respondé con los botones.')
-      const t = await enviarTelegram(envio.telefono, cuerpo, null, botonesOc(envio.id, link))
-      return t.ok ? { ok: true, detalle: 'enviado por Telegram' } : { ok: false, detalle: t.detalle }
+      const linkExterno = !fila.archivo_path && /^https?:\/\//i.test(fila.archivo_url ?? '') ? fila.archivo_url! : null
+      const t = await enviarTelegram(envio.telefono, cuerpo, null, botonesOc(envio.id, link, linkExterno))
+      if (!t.ok) return { ok: false, detalle: t.detalle }
+      // El archivo adjunto de la OC va justo debajo, para verlo sin salir de Telegram
+      if (fila.archivo_path) {
+        const a = await bajarArchivoOc(fila.archivo_path).catch(() => null)
+        const d = a ? await enviarDocumentoTelegram(envio.telefono, a.archivo, a.nombre, `Archivo de la OC N° ${oc.numero}`, a.tipo) : null
+        if (!d?.ok) return { ok: true, detalle: `enviado por Telegram (sin el archivo: ${d?.detalle ?? 'no se pudo bajar'})` }
+        return { ok: true, detalle: 'enviado por Telegram con el archivo' }
+      }
+      return { ok: true, detalle: 'enviado por Telegram' }
     }
     const r = await enviarConVentana(
       envio.telefono,
@@ -135,9 +166,9 @@ async function mandarPlantilla(envio: EnvioCola, oc: DatosOc): Promise<{ ok: boo
 }
 
 /* ---------------- Botones de Telegram ---------------- */
-const botonesOc = (id: number, token: string): BotonTelegram[][] => [
+const botonesOc = (id: number, token: string, archivoUrl?: string | null): BotonTelegram[][] => [
   [{ text: 'Autorizar', callback_data: `oc:a:${id}` }, { text: 'No autorizar', callback_data: `oc:n:${id}` }],
-  [{ text: 'Ver detalle', url: `${URL_OC}${token}` }],
+  [{ text: 'Ver detalle', url: `${URL_OC}${token}` }, ...(archivoUrl ? [{ text: 'Ver archivo', url: archivoUrl }] : [])],
 ]
 
 export interface BotonPulsado {
