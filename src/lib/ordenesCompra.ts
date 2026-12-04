@@ -353,6 +353,13 @@ export interface DatosProveedor {
   mail: string | null
   /** Código del proveedor en Dragon cuando el dato sale del maestro */
   dragon?: string
+  /** Código del proveedor en Flexxus y sus otros datos, cuando sale del maestro de Flexxus */
+  flexxus?: string
+  fantasia?: string | null
+  direccion?: string | null
+  localidad?: string | null
+  condicion_iva?: string | null
+  activo?: boolean
 }
 interface FilaProvDragon { codigo: string; nombre: string; cuit: string | null; contacto: string | null; telefono: string | null; mail: string | null }
 const deDragon = (p: FilaProvDragon): DatosProveedor => ({
@@ -450,16 +457,42 @@ export async function datosProveedorPorCodigo(codigo: string): Promise<DatosProv
   return data ? deDragon(data as FilaProvDragon) : null
 }
 
-/** Buscador de razón social del alta: proveedores ya usados en OC (la última de cada uno) + el maestro de Dragon. */
+/* Maestro de proveedores de Flexxus (tabla ordenes_compra_proveedores_flexxus, la llena el puente cada 1 hora
+   desde PROVEEDORES de Flexxus): es la lista del campo «Razón social» del alta. */
+interface FilaProvFlexxus {
+  codigo: string; razon_social: string; fantasia: string | null; cuit: string | null; telefono: string | null; mail: string | null
+  contacto: string | null; direccion: string | null; localidad: string | null; condicion_iva: string | null; activo: boolean; ultima_compra: string | null
+}
+const COLS_FLEXXUS = 'codigo,razon_social,fantasia,cuit,telefono,mail,contacto,direccion,localidad,condicion_iva,activo,ultima_compra'
+const deFlexxus = (p: FilaProvFlexxus): DatosProveedor => ({
+  proveedor: p.razon_social, proveedor_cuit: p.cuit, contacto: p.contacto, telefono: p.telefono, mail: p.mail,
+  flexxus: p.codigo, fantasia: p.fantasia, direccion: p.direccion, localidad: p.localidad, condicion_iva: p.condicion_iva, activo: p.activo,
+})
+
+/** Proveedores de Flexxus por razón social, nombre de fantasía, CUIT o código (cada palabra tiene que estar).
+    Primero los activos y los de compra más reciente. */
+export async function buscarProveedoresFlexxus(texto: string, limite = 20): Promise<DatosProveedor[]> {
+  const limpio = texto.replace(/[,()*%\\]/g, ' ').trim()
+  const cuit = /^[\d\s-]{11,13}$/.test(limpio) ? cuitConGuiones(limpio) : null
+  const palabras = cuit ? [cuit] : limpio.split(/\s+/).filter(Boolean).slice(0, 4)
+  if (!palabras.length || limpio.length < 2) return []
+  let q = sb().from('ordenes_compra_proveedores_flexxus').select(COLS_FLEXXUS)
+  for (const w of palabras) q = q.or(`razon_social.ilike.%${w}%,fantasia.ilike.%${w}%,cuit.ilike.%${w}%,codigo.ilike.%${w}%`)
+  const { data, error } = await q.order('activo', { ascending: false }).order('ultima_compra', { ascending: false, nullsFirst: false }).limit(limite)
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as FilaProvFlexxus[]).map(deFlexxus)
+}
+
+/** Buscador de razón social del alta: el maestro de proveedores de Flexxus (con CUIT, teléfono, mail, localidad)
+    y, al final, los proveedores de OC anteriores que no están en Flexxus (ni por CUIT ni por nombre). */
 export async function buscarProveedoresOc(texto: string): Promise<DatosProveedor[]> {
   const w = texto.replace(/[,()*%\\]/g, ' ').trim()
   if (w.length < 2) return []
-  const [oc, dragon] = await Promise.all([
+  const [flexxus, oc] = await Promise.all([
+    buscarProveedoresFlexxus(w).catch(() => [] as DatosProveedor[]),
     sb().from('ordenes_compra').select('proveedor,proveedor_cuit,contacto,telefono,mail,numero')
       .ilike('proveedor', `%${w}%`).order('numero', { ascending: false }).limit(80),
-    provDragonPorPalabras(normalizar(w).split(' ').filter(Boolean), 12).catch(() => [] as FilaProvDragon[]),
   ])
-  if (oc.error) throw new Error(oc.error.message)
   const vistos = new Map<string, DatosProveedor>()
   for (const f of (oc.data ?? []) as OrdenCompra[]) {
     const k = normalizar(f.proveedor)
@@ -473,11 +506,30 @@ export async function buscarProveedoresOc(texto: string): Promise<DatosProveedor
       v.mail ||= f.mail
     }
   }
-  const lista = [...vistos.values()].slice(0, 12)
-  // Los de Dragon con datos primero (hay nombres repetidos con códigos vacíos, ej. 3 «HAVAIANAS»)
-  const cuantos = (p: FilaProvDragon) => [p.cuit, p.contacto, p.telefono, p.mail].filter(Boolean).length
-  for (const p of [...dragon].sort((a, b) => cuantos(b) - cuantos(a))) if (!vistos.has(normalizar(p.nombre))) lista.push(deDragon(p))
-  return lista
+  const cuitsFlexxus = new Set(flexxus.map((p) => p.proveedor_cuit).filter(Boolean))
+  const nombresFlexxus = new Set(flexxus.map((p) => normalizar(p.proveedor)))
+  const historial = [...vistos.values()].filter((p) => !(p.proveedor_cuit && cuitsFlexxus.has(p.proveedor_cuit)) && !nombresFlexxus.has(normalizar(p.proveedor)))
+  return [...flexxus, ...historial.slice(0, 8)]
+}
+
+/** Proveedores de Dragon con un CUIT (maestro de Dragon, mismos códigos que INDOD). Se usa al tildar
+    «Esta OC va a Dragon» para corroborar que el proveedor de la OC existe en Dragon. */
+export async function proveedoresDragonPorCuit(cuit: string): Promise<ProveedorDragon[]> {
+  const c = cuitConGuiones(cuit)
+  if (!c) return []
+  const { data, error } = await sb().from('ordenes_compra_proveedores').select('codigo,nombre').eq('cuit', c).order('nombre').limit(20)
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as ProveedorDragon[]).map((p) => ({ codigo: p.codigo.trim(), nombre: p.nombre.trim() }))
+}
+/** CUIT de un proveedor de Dragon (para avisar si el elegido no coincide con el de la OC) */
+export async function cuitProveedorDragon(codigo: string): Promise<string | null> {
+  const { data } = await sb().from('ordenes_compra_proveedores').select('cuit').eq('codigo', codigo.trim()).maybeSingle()
+  return (data as { cuit: string | null } | null)?.cuit ?? null
+}
+/** Mismo CUIT, sin importar guiones ni espacios */
+export const mismoCuit = (a?: string | null, b?: string | null) => {
+  const x = (a ?? '').replace(/\D/g, ''), y = (b ?? '').replace(/\D/g, '')
+  return x.length === 11 && x === y
 }
 
 export interface ArticuloBusqueda {

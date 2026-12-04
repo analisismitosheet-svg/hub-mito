@@ -164,11 +164,56 @@ async function syncProveedoresOc(token) {
   anotar(`Proveedores para Órdenes de compras: ${lista.length} leídos de ${PROV}, ${n} nuevos o cambiados`)
 }
 
+/** Proveedores de Flexxus (Órdenes de compras: lista del campo «Razón social» con CUIT, teléfono, etc.).
+ *  Tabla PROVEEDORES de Firebird por el servidor vinculado FLEXXUS (solo lectura, OPENQUERY). */
+async function syncProveedoresFlexxus(token) {
+  const filas = leerJson(
+    `SELECT CODIGOPROVEEDOR, RAZONSOCIAL, NOMBREFANTASIA, CUIT, TELEFONO, TELEFONOVENTAS, TELEFONODEPOSITO,
+            EMAIL, DIRECCION, LOCALIDAD, CONDICIONIVA, ACTIVO, CONVERT(char(10), FECHAULTIMACOMPRA, 23) AS ULTIMA,
+            CNOMBRE, CTEL, CCEL, CMAIL
+     FROM OPENQUERY([FLEXXUS], 'SELECT p.CODIGOPROVEEDOR, p.RAZONSOCIAL, p.NOMBREFANTASIA, p.CUIT, p.TELEFONO,
+            p.TELEFONOVENTAS, p.TELEFONODEPOSITO, p.EMAIL, p.DIRECCION, p.LOCALIDAD, p.CONDICIONIVA, p.ACTIVO,
+            p.FECHAULTIMACOMPRA, c.NOMBRE AS CNOMBRE, c.TELEFONO AS CTEL, c.CELULAR AS CCEL, c.EMAIL AS CMAIL
+       FROM PROVEEDORES p
+       LEFT JOIN CONTACTOSPROVEEDORES c ON c.CODIGOPROVEEDOR = p.CODIGOPROVEEDOR
+        AND c.CODIGOCONTACTO = (SELECT MIN(x.CODIGOCONTACTO) FROM CONTACTOSPROVEEDORES x WHERE x.CODIGOPROVEEDOR = p.CODIGOPROVEEDOR)')
+     FOR JSON PATH, INCLUDE_NULL_VALUES`,
+  )
+  // En Flexxus el teléfono vacío suele estar como «-» o una fila de guiones: sin dígitos no es teléfono
+  const tel = (...vs) => vs.map(txt).find((v) => /\d{4,}/.test(v)) ?? ''
+  const vistos = new Set()
+  const lista = []
+  for (const f of filas) {
+    const codigo = txt(f.CODIGOPROVEEDOR)
+    if (!codigo || vistos.has(codigo)) continue
+    vistos.add(codigo)
+    lista.push({
+      codigo,
+      razon_social: txt(f.RAZONSOCIAL),
+      fantasia: txt(f.NOMBREFANTASIA),
+      cuit: cuitLindo(f.CUIT),
+      telefono: tel(f.TELEFONO, f.TELEFONOVENTAS, f.TELEFONODEPOSITO, f.CTEL, f.CCEL),
+      mail: (txt(f.EMAIL) || txt(f.CMAIL)).toLowerCase(),
+      contacto: txt(f.CNOMBRE),
+      direccion: txt(f.DIRECCION),
+      localidad: txt(f.LOCALIDAD),
+      condicion_iva: txt(f.CONDICIONIVA),
+      activo: Number(f.ACTIVO) !== 0,
+      ultima_compra: txt(f.ULTIMA),
+    })
+  }
+  const validos = lista.filter((p) => p.razon_social)
+  const n = await rpc('ordenes_compra_proveedores_flexxus_sync', { p_token: token, p_filas: validos })
+  anotar(`Proveedores de Flexxus para Órdenes de compras: ${validos.length} leídos, ${n} nuevos o cambiados`)
+}
+
 async function main() {
   if (!cfg('PUENTE_TOKEN')) throw new Error('Falta PUENTE_TOKEN en puente-sql/.env')
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error('Falta SUPABASE_URL / SUPABASE_ANON_KEY')
   // node scripts/sync-pedidos-compra.js --solo-proveedores -> solo el catálogo de proveedores de OC
   if (process.argv.includes('--solo-proveedores')) return syncProveedoresOc(cfg('PUENTE_TOKEN'))
+  // node scripts/sync-pedidos-compra.js --solo-flexxus -> solo los proveedores de Flexxus
+  if (process.argv.includes('--solo-flexxus')) return syncProveedoresFlexxus(cfg('PUENTE_TOKEN'))
 
   const t0 = Date.now()
   const filas = leerJson(
@@ -300,6 +345,11 @@ async function main() {
     await syncProveedoresOc(token)
   } catch (err) {
     anotar(`Proveedores para Órdenes de compras: ERROR ${err instanceof Error ? err.message : String(err)}`)
+  }
+  try {
+    await syncProveedoresFlexxus(token)
+  } catch (err) {
+    anotar(`Proveedores de Flexxus: ERROR ${err instanceof Error ? err.message : String(err)}`)
   }
 
   // Después, las cancelaciones (DWH.dbo.vw_FACT_CANCELADOS): si fallan, los pedidos ya quedaron copiados

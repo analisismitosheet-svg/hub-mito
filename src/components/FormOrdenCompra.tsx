@@ -3,7 +3,7 @@ import { FileText, Loader2, Paperclip, Plus, ScanText, Trash2, X } from 'lucide-
 import { useAuth } from '@/context/AuthContext'
 import {
   AREAS, AREA_POR_PERMISO, BASES_DRAGON, CONDICIONES_DRAGON, IVA, LISTAS_DRAGON, MOTIVOS_DRAGON, PLAZOS, PLAZO_A_CONDICION, TIPOS,
-  buscarArticulos, buscarProveedoresDragon, buscarProveedoresOc, datosArticulosDragon, datosProveedorDragon, datosProveedorHistorial, datosProveedorPorCodigo, guardarOrden, leerTxtArticulos, mandarADragon, pedirAutorizacion, pesos,
+  buscarArticulos, buscarProveedoresDragon, buscarProveedoresOc, datosArticulosDragon, datosProveedorDragon, datosProveedorHistorial, datosProveedorPorCodigo, cuitProveedorDragon, mismoCuit, proveedoresDragonPorCuit, guardarOrden, leerTxtArticulos, mandarADragon, pedirAutorizacion, pesos,
   buscarEmpleadosOc, miLegajoOc, type EmpleadoOc,
   cargarSubtipos, netoItem, separarVariante, subirArchivo, totalItems, variantesArticulo, type SubtipoOc,
   type ArticuloBusqueda, type DatosProveedor, type ItemDragon, type OrdenCompra, type ProveedorDragon, type Variantes,
@@ -215,10 +215,17 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
   const montoMostrado = f.dragon ? String(totalDragon) : f.monto_bruto
 
   const buscarProvOc = useMemo(() => async (t: string) => (await buscarProveedoresOc(t)).map((p) => ({
-    clave: p.dragon ? `dragon:${p.dragon}` : `oc:${p.proveedor}`, valor: p,
-    render: <span><b className="text-ink">{p.proveedor}</b>{p.proveedor_cuit && <span className="ml-2 text-sub">{p.proveedor_cuit}</span>}
-      {p.dragon && <span className="ml-2 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold text-teal-300">Dragon {p.dragon}</span>}</span>,
+    clave: p.flexxus ? `flexxus:${p.flexxus}` : p.dragon ? `dragon:${p.dragon}` : `oc:${p.proveedor}`, valor: p,
+    render: <span className="block">
+      <span><b className="text-ink">{p.proveedor}</b>{p.fantasia && p.fantasia !== p.proveedor && <span className="ml-1.5 text-sub">({p.fantasia})</span>}
+        {p.flexxus ? <span className="ml-2 rounded bg-lime-500/15 px-1.5 py-0.5 text-[10px] font-bold text-lime-300">Flexxus {p.flexxus}</span>
+          : <span className="ml-2 rounded bg-surface2 px-1.5 py-0.5 text-[10px] text-sub">de OC anteriores</span>}
+        {p.activo === false && <span className="ml-1.5 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-300">inactivo</span>}</span>
+      <span className="block text-[11px] text-sub">{[p.proveedor_cuit && `CUIT ${p.proveedor_cuit}`, p.telefono && `Tel. ${p.telefono}`, p.mail, p.localidad].filter(Boolean).join(' · ') || 'sin datos'}</span>
+    </span>,
   })), [])
+  /** Proveedor elegido del maestro de Flexxus (para mostrar dirección, localidad y condición de IVA) */
+  const [provFlexxus, setProvFlexxus] = useState<DatosProveedor | null>(null)
   /** Completa CUIT, contacto, teléfono y mail que estén vacíos (lo que ya se cargó a mano no se pisa) */
   const completarContacto = (d: Partial<DatosProveedor> | null, soloSi?: string) => {
     if (!d) return
@@ -231,8 +238,22 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
     }))
   }
   const elegirProveedor = (p: DatosProveedor) => {
-    setF((x) => ({ ...x, proveedor: p.proveedor }))
-    completarContacto(p)
+    setProvFlexxus(p.flexxus ? p : null)
+    if (p.flexxus) {
+      // Elegido de Flexxus: sus datos reemplazan a los del proveedor anterior (lo que Flexxus no tiene queda como estaba)
+      setF((x) => ({
+        ...x, proveedor: p.proveedor,
+        proveedor_cuit: p.proveedor_cuit || x.proveedor_cuit,
+        contacto: p.contacto || x.contacto,
+        telefono: p.telefono || x.telefono,
+        mail: p.mail || x.mail,
+      }))
+    } else {
+      setF((x) => ({ ...x, proveedor: p.proveedor }))
+      completarContacto(p)
+    }
+    // Cambió el proveedor: el de Dragon se vuelve a corroborar con el CUIT nuevo
+    if (!bloqueadoDragon) { setF((x) => ({ ...x, dragon_proveedor: '', dragon_proveedor_nombre: '' })); setProvDragonTxt('') }
     // Si falta algún dato: primero el historial de OC (por CUIT o nombre), después el maestro de Dragon.
     // completarContacto solo llena lo vacío, así que el historial tiene prioridad.
     if (!(p.proveedor_cuit && p.contacto && p.telefono && p.mail)) {
@@ -241,6 +262,44 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
         completarContacto(await datosProveedorDragon(p.proveedor, p.proveedor_cuit).catch(() => null), p.proveedor)
       })()
     }
+  }
+  /* Con el tilde «Esta OC va a Dragon» se corrobora el proveedor de la OC contra el maestro de Dragon por CUIT:
+     si hay uno solo se elige solo; si hay varios o ninguno, hay que elegir a mano el proveedor de Dragon. */
+  type VerifDragon =
+    | { estado: 'nada' } | { estado: 'buscando' } | { estado: 'auto'; codigo: string } | { estado: 'ok' } | { estado: 'sin_cuit' }
+    | { estado: 'varios'; opciones: ProveedorDragon[] } | { estado: 'sin' } | { estado: 'distinto'; cuitDragon: string }
+  const [verif, setVerif] = useState<VerifDragon>({ estado: 'nada' })
+  useEffect(() => {
+    if (!f.dragon || bloqueadoDragon) { setVerif({ estado: 'nada' }); return }
+    let vivo = true
+    const h = setTimeout(() => {
+      void (async () => {
+        if (f.dragon_proveedor) {
+          const c = await cuitProveedorDragon(f.dragon_proveedor).catch(() => null)
+          if (!vivo) return
+          setVerif((v) => (v.estado === 'auto' && v.codigo === f.dragon_proveedor ? v
+            : !c || !f.proveedor_cuit.trim() ? { estado: 'nada' }
+            : mismoCuit(c, f.proveedor_cuit) ? { estado: 'ok' } : { estado: 'distinto', cuitDragon: c }))
+          return
+        }
+        if (!f.proveedor_cuit.trim()) { setVerif({ estado: 'sin_cuit' }); return }
+        setVerif({ estado: 'buscando' })
+        const lista = await proveedoresDragonPorCuit(f.proveedor_cuit).catch(() => [] as ProveedorDragon[])
+        if (!vivo) return
+        if (lista.length === 1) {
+          const p = lista[0]
+          setProvDragonTxt(`${p.codigo} — ${p.nombre}`)
+          setF((x) => (x.dragon_proveedor ? x : { ...x, dragon_proveedor: p.codigo, dragon_proveedor_nombre: p.nombre }))
+          setVerif({ estado: 'auto', codigo: p.codigo })
+        } else setVerif(lista.length ? { estado: 'varios', opciones: lista } : { estado: 'sin' })
+      })()
+    }, 400)
+    return () => { vivo = false; clearTimeout(h) }
+  }, [f.dragon, f.dragon_proveedor, f.proveedor_cuit, bloqueadoDragon])
+  const elegirProvDragon = (p: ProveedorDragon) => {
+    setProvDragonTxt(`${p.codigo} — ${p.nombre}`)
+    setF((x) => ({ ...x, dragon_proveedor: p.codigo, dragon_proveedor_nombre: p.nombre }))
+    void datosProveedorPorCodigo(p.codigo).then((d) => completarContacto(d)).catch(() => {})
   }
   const buscarProvDragon = useMemo(() => async (t: string) => (await buscarProveedoresDragon(t)).map((p) => ({
     clave: p.codigo, valor: p,
@@ -332,6 +391,11 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
     if (!f.fecha_compra || !f.fecha_entrega) { setError('Completá la fecha de compra y la fecha de entrega: sin las fechas no se puede guardar la OC.'); return }
     if (f.fecha_entrega < f.fecha_compra) { setError('La fecha de entrega no puede ser anterior a la fecha de compra.'); return }
     if (respTxt.trim() && !f.responsable) { setError('Elegí el responsable de la lista (por número de legajo o nombre).'); return }
+    if (f.dragon && !bloqueadoDragon && !f.dragon_proveedor) {
+      setError('La OC va a Dragon: elegí el proveedor de Dragon donde tiene que impactar (sección DragonFish).')
+      boxDragon.current?.scrollIntoView({ block: 'center' })
+      return
+    }
     setGuardando(despues ?? 'guardar')
     setError(null)
     try {
@@ -569,8 +633,13 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
 
           <p className="mt-2 border-t border-line pt-3 text-[10.5px] font-bold uppercase tracking-wide text-lime-400 sm:col-span-2">Proveedor</p>
           <div className="sm:col-span-2"><span className={lbl}>Razón social</span>
-            <Buscador valor={f.proveedor} onTexto={(t) => set('proveedor', t)} buscar={buscarProvOc} placeholder="Escribí el nombre (completa CUIT y contacto de Dragon o de la última OC)"
-              onElegir={elegirProveedor} /></div>
+            <Buscador valor={f.proveedor} onTexto={(t) => set('proveedor', t)} buscar={buscarProvOc} placeholder="Buscá en los proveedores de Flexxus por nombre, fantasía o CUIT"
+              onElegir={elegirProveedor} />
+            {provFlexxus && provFlexxus.proveedor === f.proveedor && (
+              <p className="mt-1 text-xs text-sub"><span className="font-bold text-lime-300">Flexxus {provFlexxus.flexxus}</span>
+                {[provFlexxus.fantasia && provFlexxus.fantasia !== provFlexxus.proveedor && provFlexxus.fantasia, provFlexxus.direccion, provFlexxus.localidad,
+                  provFlexxus.condicion_iva && `IVA ${provFlexxus.condicion_iva}`].filter(Boolean).map((t) => ` · ${t}`).join('')}
+                {provFlexxus.activo === false && <span className="ml-1 text-red-300">· inactivo en Flexxus</span>}</p>)}</div>
           <div><span className={lbl}>CUIT</span><input value={f.proveedor_cuit} onChange={(e) => set('proveedor_cuit', e.target.value)} className={campoCls} /></div>
           <div><span className={lbl}>Contacto</span><input value={f.contacto} onChange={(e) => set('contacto', e.target.value)} className={campoCls} /></div>
           <div><span className={lbl}>Teléfono</span><input value={f.telefono} onChange={(e) => set('telefono', e.target.value)} className={campoCls} /></div>
@@ -630,11 +699,27 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
                 <div><span className={lbl}>% Descuento general</span>
                   <InputPorcentaje valor={f.dragon_descuento} disabled={bloqueadoDragon} onCambio={(v) => set('dragon_descuento', v)} className={campoCls} />
                   <p className="mt-1 text-xs text-sub">Sobre el total del pedido. Cada artículo puede tener además su «% Desc.».</p></div>
-                <div className="sm:col-span-2"><span className={lbl}>Proveedor en Dragon</span>
+                <div className="sm:col-span-2"><span className={lbl}>Proveedor en Dragon *</span>
                   <Buscador<ProveedorDragon> valor={provDragonTxt} buscar={buscarProvDragon} placeholder="Buscá por código o nombre…"
                     onTexto={(t) => { setProvDragonTxt(t); setF((x) => ({ ...x, dragon_proveedor: '', dragon_proveedor_nombre: '' })) }}
-                    onElegir={(p) => { setProvDragonTxt(`${p.codigo} — ${p.nombre}`); setF((x) => ({ ...x, dragon_proveedor: p.codigo, dragon_proveedor_nombre: p.nombre })); void datosProveedorPorCodigo(p.codigo).then((d) => completarContacto(d)).catch(() => {}) }} />
-                  {!f.dragon_proveedor && provDragonTxt && <p className="mt-1 text-xs text-amber-300">Elegilo de la lista</p>}</div>
+                    onElegir={elegirProvDragon} />
+                  {!bloqueadoDragon && verif.estado === 'buscando' && <p className="mt-1 text-xs text-sub">Buscando el CUIT en Dragon…</p>}
+                  {!bloqueadoDragon && verif.estado === 'auto' && f.dragon_proveedor && <p className="mt-1 text-xs text-lime-300">✓ Encontrado en Dragon por el CUIT {f.proveedor_cuit}</p>}
+                  {!bloqueadoDragon && verif.estado === 'ok' && <p className="mt-1 text-xs text-lime-300">✓ Coincide el CUIT con Dragon</p>}
+                  {!bloqueadoDragon && verif.estado === 'distinto' && <p className="mt-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">
+                    Ojo: en Dragon este proveedor tiene CUIT {verif.cuitDragon} y la OC dice {f.proveedor_cuit}. Revisá que sea el correcto.</p>}
+                  {!f.dragon_proveedor && !bloqueadoDragon && verif.estado === 'varios' && (
+                    <div className="mt-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">
+                      Hay {verif.opciones.length} proveedores en Dragon con el CUIT {f.proveedor_cuit}. Elegí en cuál tiene que impactar:
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">{verif.opciones.map((p) => (
+                        <button key={p.codigo} type="button" onClick={() => elegirProvDragon(p)} className="rounded-lg border border-teal-500/40 bg-surface2 px-2 py-1 text-teal-200 hover:bg-line">
+                          <b>{p.codigo}</b> — {p.nombre}</button>))}</div>
+                    </div>)}
+                  {!f.dragon_proveedor && !bloqueadoDragon && (verif.estado === 'sin' || verif.estado === 'sin_cuit') && (
+                    <p className="mt-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-200">
+                      {verif.estado === 'sin' ? <>No hay ningún proveedor en Dragon con el CUIT {f.proveedor_cuit}{f.proveedor && <> («{f.proveedor}»)</>}.</> : <>La OC no tiene CUIT para buscar el proveedor en Dragon.</>}
+                      {' '}Buscá y elegí arriba el proveedor de Dragon donde tiene que impactar la OC.</p>)}
+                  {!f.dragon_proveedor && provDragonTxt && verif.estado !== 'sin' && verif.estado !== 'sin_cuit' && <p className="mt-1 text-xs text-amber-300">Elegilo de la lista</p>}</div>
                 <div><span className={lbl}>Motivo *</span>
                   <select value={f.dragon_motivo} disabled={bloqueadoDragon} onChange={(e) => set('dragon_motivo', e.target.value)} className={`${campoCls} ${!f.dragon_motivo ? 'border-amber-500/60' : ''}`}>
                     <option value="">— elegí el motivo —</option>
