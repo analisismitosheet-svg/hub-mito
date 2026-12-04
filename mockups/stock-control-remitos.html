@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock · Control de remitos entre locales</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+  body { background: #0b1020; font-family: system-ui, sans-serif; }
+  .glow { position: fixed; border-radius: 9999px; filter: blur(90px); opacity: .35; pointer-events: none; }
+  .glass { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(14px); }
+  .tab-on { background: rgba(255,255,255,.16); color: #fff; }
+  .chip-on { outline: 2px solid rgba(255,255,255,.5); }
+  .row-open { background: rgba(255,255,255,.05); }
+  tbody tr.r:hover { background: rgba(255,255,255,.04); cursor: pointer; }
+</style>
+</head>
+<body class="min-h-screen text-slate-100">
+<div class="glow" style="width:420px;height:420px;background:#0d9488;top:-120px;left:-120px"></div>
+<div class="glow" style="width:380px;height:380px;background:#7c3aed;bottom:-140px;right:-100px"></div>
+
+<main class="relative w-full p-4">
+  <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Maqueta · datos de ejemplo</p>
+
+  <!-- 1) El área nueva en el menú -->
+  <section class="mt-2">
+    <div class="flex items-center gap-2 text-xs text-slate-400"><span>Inicio</span><span>›</span><span class="text-slate-200">Stock</span><span class="ml-2 rounded-md bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-bold text-teal-300">ÁREA NUEVA</span></div>
+    <div class="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+      <div class="glass rounded-2xl p-3 ring-2 ring-teal-400/60">
+        <div class="grid h-10 w-10 place-items-center rounded-xl bg-teal-500/20 text-teal-300">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h13v10H3z"/><path d="M16 10h3l2 3v4h-5"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="m7 11 2 2 4-4"/></svg>
+        </div>
+        <p class="mt-2 text-sm font-semibold">Remitos entre locales</p>
+        <p class="text-[11px] text-slate-400">¿Llegó lo que salió?</p>
+      </div>
+      <div class="glass rounded-2xl p-3 opacity-40">
+        <div class="grid h-10 w-10 place-items-center rounded-xl bg-amber-500/20 text-amber-300">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
+        </div>
+        <p class="mt-2 text-sm font-semibold">(próximas apps)</p>
+        <p class="text-[11px] text-slate-400">lugar para crecer</p>
+      </div>
+    </div>
+  </section>
+
+  <hr class="my-5 border-white/10">
+
+  <!-- 2) La pantalla -->
+  <div class="flex items-center gap-2 text-xs text-slate-400"><span>Stock</span><span>›</span><span class="text-slate-200">Remitos entre locales</span></div>
+  <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="grid h-11 w-11 place-items-center rounded-2xl bg-teal-500/20 text-teal-300">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h13v10H3z"/><path d="M16 10h3l2 3v4h-5"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="m7 11 2 2 4-4"/></svg>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold">Remitos entre locales</h1>
+        <p class="text-xs text-slate-400">Remito de salida en el origen (Dragon, tipo 11) contra la aceptación en el local destino (entrada de stock con el mismo N° de remito)</p>
+      </div>
+    </div>
+    <div class="flex gap-2">
+      <button class="glass rounded-xl px-3 py-2 text-xs font-semibold hover:bg-white/10">↻ Actualizar</button>
+      <button class="rounded-xl bg-emerald-500/90 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500">⬇ Excel</button>
+    </div>
+  </div>
+
+  <!-- Filtros -->
+  <section class="mt-4 flex flex-wrap items-center gap-2">
+    <div class="glass inline-flex rounded-xl p-0.5 text-xs font-semibold" id="periodo">
+      <button data-d="7" class="pbtn rounded-lg px-3 py-1.5">7 días</button>
+      <button data-d="15" class="pbtn rounded-lg px-3 py-1.5">15 días</button>
+      <button data-d="30" class="pbtn rounded-lg px-3 py-1.5">30 días</button>
+    </div>
+    <select id="fOrig" class="glass rounded-xl bg-transparent px-3 py-2 text-xs font-semibold"></select>
+    <select id="fDest" class="glass rounded-xl bg-transparent px-3 py-2 text-xs font-semibold"></select>
+    <input id="q" placeholder="Buscar remito o artículo…" class="glass w-full rounded-xl px-3 py-2 text-sm placeholder:text-slate-500 focus:outline-none md:w-72">
+    <div class="glass ml-auto inline-flex rounded-2xl p-1 text-sm font-semibold">
+      <button data-tab="rem" class="tab rounded-xl px-4 py-1.5 text-slate-300">Por remito</button>
+      <button data-tab="loc" class="tab rounded-xl px-4 py-1.5 text-slate-300">Por local destino</button>
+      <button data-tab="art" class="tab rounded-xl px-4 py-1.5 text-slate-300">Artículos con diferencia</button>
+    </div>
+  </section>
+
+  <!-- KPIs = filtros de estado -->
+  <section id="kpis" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"></section>
+
+  <section class="glass mt-3 overflow-hidden rounded-2xl">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead id="thead" class="text-left text-[11px] uppercase tracking-wide text-slate-400"></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="mt-4 grid gap-3 text-[11px] text-slate-400 md:grid-cols-2">
+    <div class="glass rounded-2xl p-3">
+      <p class="mb-1 font-semibold text-slate-200">Cómo se cruza</p>
+      <ul class="list-disc space-y-0.5 pl-4">
+        <li><b>Salida</b>: remito del local origen (COMPROBANTEV FACTTIPO 11, no anulado) a un cliente local (código con letras: NCEND2, POLO52, REPOLOC…).</li>
+        <li><b>Llegada</b>: en la base del destino, MSTOCK con DIRMOV = 1, ORIGDEST = origen y REMITO = «R 0001-…» (renglones en DETMSTOCK).</li>
+        <li>Se compara por artículo + color + talle. Fecha y usuario de aceptación = FALTAFW/HALTAFW y UALTAFW.</li>
+        <li>Solo lectura en SQL Server; si alguien «resuelve» una diferencia queda anotado solo en el hub.</li>
+      </ul>
+    </div>
+    <div class="glass rounded-2xl p-3">
+      <p class="mb-1 font-semibold text-slate-200">Estados</p>
+      <ul class="space-y-1">
+        <li><span class="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300">Llegó bien</span> aceptado y coincide renglón por renglón.</li>
+        <li><span class="rounded-md bg-rose-500/20 px-1.5 py-0.5 font-semibold text-rose-300">Faltante</span> aceptó menos de lo que salió (o cambió talle/color).</li>
+        <li><span class="rounded-md bg-lime-400/20 px-1.5 py-0.5 font-semibold text-lime-300">De más</span> aceptó más de lo que salió.</li>
+        <li><span class="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-300">Sin aceptar</span> salió y el destino todavía no lo cargó (rojo a partir de 2 días hábiles).</li>
+        <li><span class="rounded-md bg-violet-500/20 px-1.5 py-0.5 font-semibold text-violet-300">Entrada sin salida</span> el destino aceptó un remito que no aparece emitido en el origen.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<script>
+const HOY = new Date('2026-12-04T12:00');
+const LOCALES = { INDOD:'Depósito Indo', MITO:'MITO', POLO52:'Polo 52', NCEND2:'Nuevo Centro', '9DEJU2':'9 de Julio', VCPD:'Villa Carlos Paz', RIVERAD:'Rivera', MUNOZ:'Muñoz', ESPINOD:'Espinosa', CFD:'CF Dino', WALMARTD:'Walmart', GPAZD:'General Paz' };
+const ART = [
+  ['REM0110','REMERA BÁSICA ALGODÓN','AZUL',['S','M','L','XL']],
+  ['BUZ0789','BUZO CANGURO FRISA','GRIS MELANGE',['S','M','L']],
+  ['ZAP0456','ZAPATILLA RUNNER','BLANCO',['38','39','40','41','42']],
+  ['PAN0332','PANTALÓN CARGO','BEIGE',['38','40','42','44']],
+  ['CAM0221','CAMPERA ROMPEVIENTO','VERDE',['S','M','L']],
+  ['MOC1234','MOCHILA URBANA 20L','NEGRO',['U']],
+  ['GOR0443','GORRA TRUCKER','NEGRO',['U']],
+  ['VS263501','VESTIDO LINO','NATURAL',['S','M','L']],
+];
+const USR = { NCEND2:'NCENTRO.INDONESIASHOP', '9DEJU2':'STOCK.9DEJULIO', VCPD:'VCP.STOCK', RIVERAD:'RIVERA.STOCK', MUNOZ:'MUNOZ.STOCK', ESPINOD:'ESPINOSA.STOCK', CFD:'DINO20.STOCK', WALMARTD:'WALMART.STOCK', GPAZD:'GPAZ.STOCK', POLO52:'POLO', INDOD:'INDO.DEPO', MITO:'MITO.DEPO' };
+
+// generador fijo para que la maqueta sea siempre igual
+let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+const pick = a => a[Math.floor(rnd() * a.length)];
+const origenes = ['INDOD','INDOD','INDOD','MITO','MITO','POLO52','NCEND2','9DEJU2','VCPD'];
+const destinos = Object.keys(LOCALES).filter(k => !['INDOD','MITO'].includes(k));
+
+const remitos = [];
+for (let i = 0; i < 46; i++) {
+  const orig = pick(origenes);
+  let dest = pick(destinos); if (dest === orig) dest = 'GPAZD';
+  const dias = Math.floor(rnd() * 28);
+  const salida = new Date(HOY - dias * 864e5 - rnd() * 8 * 36e5);
+  const lineas = [];
+  const n = 1 + Math.floor(rnd() * 4);
+  for (let j = 0; j < n; j++) {
+    const a = pick(ART);
+    a[3].forEach(t => { if (rnd() < .6) lineas.push({ cod:a[0], desc:a[1], color:a[2], talle:t, env: 1 + Math.floor(rnd() * 6), rec: 0 }); });
+  }
+  if (!lineas.length) lineas.push({ cod:'MOC1234', desc:'MOCHILA URBANA 20L', color:'NEGRO', talle:'U', env:4, rec:0 });
+  // qué pasó en el destino
+  const r = rnd();
+  let estado, acept = null;
+  if (dias <= 1 && r < .6 || r < .12) estado = 'sin';
+  else {
+    acept = new Date(+salida + (4 + rnd() * 70) * 36e5); if (acept > HOY) acept = new Date(+HOY - 36e5);
+    lineas.forEach(l => l.rec = l.env);
+    if (r < .26) { const l = pick(lineas); l.rec = Math.max(0, l.env - 1 - Math.floor(rnd() * 2)); estado = 'falta'; }
+    else if (r < .32) { const l = pick(lineas); l.rec = l.env + 1 + Math.floor(rnd() * 2); estado = 'mas'; }
+    else if (r < .36) { // cambió de talle: falta uno y sobra otro
+      const l = lineas[0]; l.rec = l.env - 1;
+      lineas.push({ cod:l.cod, desc:l.desc, color:l.color, talle:'XL', env:0, rec:1, extra:true });
+      estado = 'falta';
+    } else estado = 'ok';
+  }
+  const pv = orig === 'INDOD' ? '0013' : orig === 'MITO' ? '0001' : orig === 'POLO52' ? '0021' : '0005';
+  remitos.push({ nro:`R ${pv}-${String(131200 + i * 7).padStart(8,'0')}`, orig, dest, salida, acept, usr: acept ? USR[dest] : null, estado, lineas });
+}
+// entradas sin salida
+[['MITO','RIVERAD',3],['INDOD','VCPD',9]].forEach(([o,d,dd],k) => remitos.push({
+  nro:`R 0013-${String(130977 + k).padStart(8,'0')}`, orig:o, dest:d, salida:null, acept:new Date(HOY - dd*864e5), usr:USR[d], estado:'huerf',
+  lineas:[{ cod:'REM0110', desc:'REMERA BÁSICA ALGODÓN', color:'AZUL', talle:'M', env:0, rec:6 },{ cod:'REM0110', desc:'REMERA BÁSICA ALGODÓN', color:'AZUL', talle:'L', env:0, rec:4 }]
+}));
+
+const ESTADOS = {
+  todos:{ t:'Remitos', c:'text-slate-100' },
+  ok:{ t:'Llegó bien', c:'text-emerald-300', b:'bg-emerald-500/15 text-emerald-300' },
+  falta:{ t:'Faltante', c:'text-rose-300', b:'bg-rose-500/20 text-rose-300' },
+  mas:{ t:'De más', c:'text-lime-300', b:'bg-lime-400/20 text-lime-300' },
+  sin:{ t:'Sin aceptar', c:'text-amber-300', b:'bg-amber-500/20 text-amber-300' },
+  huerf:{ t:'Entrada sin salida', c:'text-violet-300', b:'bg-violet-500/20 text-violet-300' },
+};
+
+let periodo = 15, tab = 'rem', est = 'todos', abierta = null;
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('es-AR');
+const tot = (r, k) => r.lineas.reduce((a, l) => a + l[k], 0);
+const fch = d => d ? d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'}) + ' ' + d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}) : '—';
+const horas = (a, b) => (b - a) / 36e5;
+const demora = h => h < 24 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`;
+const badge = e => `<span class="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${ESTADOS[e].b}">${ESTADOS[e].t}</span>`;
+const loc = k => `<span title="${LOCALES[k]}">${k}</span>`;
+const th = (t, r) => `<th class="px-3 py-2 ${r ? 'text-right' : ''}">${t}</th>`;
+const difTxt = d => d === 0 ? '<span class="text-slate-500">0</span>' : d < 0 ? `<b class="text-rose-300">${d}</b>` : `<b class="text-lime-300">+${d}</b>`;
+
+// selects
+$('fOrig').innerHTML = '<option value="">Origen: todos</option>' + Object.keys(LOCALES).map(k => `<option value="${k}" class="bg-slate-900">${k} · ${LOCALES[k]}</option>`).join('');
+$('fDest').innerHTML = '<option value="">Destino: todos</option>' + Object.keys(LOCALES).map(k => `<option value="${k}" class="bg-slate-900">${k} · ${LOCALES[k]}</option>`).join('');
+
+function filtrados(conEstado = true) {
+  const q = $('q').value.trim().toUpperCase();
+  const lim = HOY - periodo * 864e5;
+  return remitos.filter(r => (r.salida || r.acept) >= lim
+    && (!$('fOrig').value || r.orig === $('fOrig').value)
+    && (!$('fDest').value || r.dest === $('fDest').value)
+    && (!q || r.nro.includes(q) || r.lineas.some(l => l.cod.includes(q) || l.desc.includes(q)))
+    && (!conEstado || est === 'todos' || r.estado === est))
+    .sort((a, b) => (b.salida || b.acept) - (a.salida || a.acept));
+}
+
+function kpis() {
+  const base = filtrados(false);
+  const cuenta = e => e === 'todos' ? base.length : base.filter(r => r.estado === e).length;
+  const sub = {
+    todos: `${fmt(base.reduce((a, r) => a + tot(r, 'env'), 0))} u. salieron`,
+    ok: `${Math.round(cuenta('ok') / Math.max(1, base.length - cuenta('sin')) * 100)} % de los aceptados`,
+    falta: `${fmt(base.filter(r => r.estado === 'falta').reduce((a, r) => a + r.lineas.reduce((x, l) => x + Math.max(0, l.env - l.rec), 0), 0))} u. faltan`,
+    mas: `${fmt(base.filter(r => r.estado === 'mas').reduce((a, r) => a + r.lineas.reduce((x, l) => x + Math.max(0, l.rec - l.env), 0), 0))} u. de más`,
+    sin: `${base.filter(r => r.estado === 'sin' && horas(r.salida, HOY) > 48).length} con más de 2 días`,
+    huerf: 'revisar en el origen',
+  };
+  $('kpis').innerHTML = Object.keys(ESTADOS).map(e => `
+    <button data-e="${e}" class="kpi glass rounded-2xl p-3 text-left hover:bg-white/10 ${est === e ? 'chip-on' : ''}">
+      <p class="text-[11px] uppercase tracking-wide text-slate-400">${ESTADOS[e].t}</p>
+      <p class="mt-1 text-2xl font-bold ${ESTADOS[e].c}">${cuenta(e)}</p>
+      <p class="text-[11px] text-slate-400">${sub[e]}</p>
+    </button>`).join('');
+  document.querySelectorAll('.kpi').forEach(b => b.onclick = () => { est = b.dataset.e; abierta = null; render(); });
+}
+
+function tablaRemitos() {
+  $('thead').innerHTML = '<tr>' + th('Remito') + th('Salió') + th('Origen → Destino') + th('Enviadas', 1) + th('Recibidas', 1) + th('Dif.', 1) + th('Aceptado') + th('Demora', 1) + th('Estado') + '</tr>';
+  const rows = filtrados();
+  $('tbody').innerHTML = rows.map(r => {
+    const env = tot(r, 'env'), rec = tot(r, 'rec');
+    const h = r.salida ? horas(r.salida, r.acept || HOY) : null;
+    const tarde = r.estado === 'sin' && h > 48;
+    const dem = h == null ? '—' : `<span class="${tarde ? 'font-bold text-rose-300' : h > 48 ? 'text-amber-300' : 'text-slate-300'}">${demora(h)}${r.acept ? '' : ' esperando'}</span>`;
+    let html = `<tr class="r border-t border-white/5 ${abierta === r.nro ? 'row-open' : ''}" data-n="${r.nro}">
+      <td class="px-3 py-2 font-mono text-xs">${r.nro}</td>
+      <td class="px-3 py-2 text-xs text-slate-300">${fch(r.salida)}</td>
+      <td class="px-3 py-2 text-xs font-semibold">${loc(r.orig)} <span class="text-slate-500">→</span> ${loc(r.dest)}</td>
+      <td class="px-3 py-2 text-right">${env ? fmt(env) : '—'}</td>
+      <td class="px-3 py-2 text-right">${r.acept ? fmt(rec) : '—'}</td>
+      <td class="px-3 py-2 text-right">${r.acept && r.salida ? difTxt(rec - env) : '—'}</td>
+      <td class="px-3 py-2 text-xs text-slate-300">${r.acept ? fch(r.acept) + `<br><span class="text-[10px] text-slate-500">${r.usr}</span>` : '—'}</td>
+      <td class="px-3 py-2 text-right text-xs">${dem}</td>
+      <td class="px-3 py-2">${badge(r.estado)}</td></tr>`;
+    if (abierta === r.nro) html += `<tr class="row-open"><td colspan="9" class="px-3 pb-3">${detalle(r)}</td></tr>`;
+    return html;
+  }).join('') || `<tr><td colspan="9" class="px-3 py-8 text-center text-slate-500">Nada con estos filtros</td></tr>`;
+  document.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { abierta = abierta === tr.dataset.n ? null : tr.dataset.n; render(); });
+}
+
+function detalle(r) {
+  const filas = r.lineas.map(l => {
+    const d = l.rec - l.env, mal = r.acept && d !== 0;
+    return `<tr class="border-t border-white/5 ${mal ? (d < 0 ? 'bg-rose-500/10' : 'bg-lime-400/10') : ''}">
+      <td class="px-2 py-1 font-mono">${l.cod}</td><td class="px-2 py-1">${l.desc}</td><td class="px-2 py-1">${l.color}</td><td class="px-2 py-1 text-center font-semibold">${l.talle}</td>
+      <td class="px-2 py-1 text-right">${l.env || '—'}</td><td class="px-2 py-1 text-right">${r.acept ? l.rec : '—'}</td><td class="px-2 py-1 text-right">${r.acept ? difTxt(d) : '—'}</td>
+      <td class="px-2 py-1 text-[11px] text-slate-400">${l.extra ? 'No salió en el remito: ¿cambió el talle?' : ''}</td></tr>`;
+  }).join('');
+  const acciones = r.estado === 'ok' ? '' : `
+    <div class="mt-2 flex flex-wrap items-center gap-2">
+      ${r.estado === 'sin' ? '<button class="rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200">🔔 Avisar al local destino</button>' : ''}
+      ${['falta','mas','huerf'].includes(r.estado) ? '<button class="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold">💬 Anotar explicación</button><button class="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200">✓ Marcar resuelto</button>' : ''}
+      <span class="text-[11px] text-slate-500">Lo que se anota queda en el hub; no toca Dragon.</span>
+    </div>`;
+  return `<div class="glass rounded-xl p-2">
+    <table class="w-full text-xs"><thead class="text-[10px] uppercase text-slate-400"><tr>
+      <th class="px-2 py-1 text-left">Artículo</th><th class="px-2 py-1 text-left">Descripción</th><th class="px-2 py-1 text-left">Color</th><th class="px-2 py-1">Talle</th>
+      <th class="px-2 py-1 text-right">Salió</th><th class="px-2 py-1 text-right">Llegó</th><th class="px-2 py-1 text-right">Dif.</th><th></th></tr></thead>
+      <tbody>${filas}</tbody></table>${acciones}</div>`;
+}
+
+function tablaLocales() {
+  $('thead').innerHTML = '<tr>' + th('Local destino') + th('Remitos', 1) + th('Llegó bien', 1) + th('Con diferencia', 1) + th('Sin aceptar', 1) + th('U. faltantes', 1) + th('U. de más', 1) + th('Demora prom. en aceptar', 1) + th('% OK') + '</tr>';
+  const g = {};
+  filtrados().forEach(r => {
+    const x = g[r.dest] ||= { n:0, ok:0, dif:0, sin:0, f:0, m:0, h:0, hn:0 };
+    x.n++; if (r.estado === 'ok') x.ok++; else if (r.estado === 'sin') x.sin++; else x.dif++;
+    r.lineas.forEach(l => { if (r.acept) { x.f += Math.max(0, l.env - l.rec); x.m += Math.max(0, l.rec - l.env); } });
+    if (r.acept && r.salida) { x.h += horas(r.salida, r.acept); x.hn++; }
+  });
+  $('tbody').innerHTML = Object.entries(g).sort((a, b) => (b[1].dif + b[1].sin) - (a[1].dif + a[1].sin)).map(([k, x]) => {
+    const pct = Math.round(x.ok / Math.max(1, x.n - x.sin) * 100);
+    const col = pct >= 90 ? 'bg-emerald-400' : pct >= 70 ? 'bg-amber-400' : 'bg-rose-400';
+    return `<tr class="border-t border-white/5">
+      <td class="px-3 py-2 font-semibold">${k} <span class="text-xs font-normal text-slate-400">${LOCALES[k]}</span></td>
+      <td class="px-3 py-2 text-right">${x.n}</td><td class="px-3 py-2 text-right text-emerald-300">${x.ok}</td>
+      <td class="px-3 py-2 text-right ${x.dif ? 'text-rose-300 font-semibold' : 'text-slate-500'}">${x.dif}</td>
+      <td class="px-3 py-2 text-right ${x.sin ? 'text-amber-300 font-semibold' : 'text-slate-500'}">${x.sin}</td>
+      <td class="px-3 py-2 text-right ${x.f ? 'text-rose-300' : 'text-slate-500'}">${x.f}</td>
+      <td class="px-3 py-2 text-right ${x.m ? 'text-lime-300' : 'text-slate-500'}">${x.m}</td>
+      <td class="px-3 py-2 text-right">${x.hn ? demora(x.h / x.hn) : '—'}</td>
+      <td class="px-3 py-2"><div class="flex items-center gap-2"><div class="h-2 w-24 overflow-hidden rounded-full bg-white/10"><div class="h-full ${col}" style="width:${pct}%"></div></div><span class="text-xs">${pct} %</span></div></td></tr>`;
+  }).join('');
+}
+
+function tablaArticulos() {
+  $('thead').innerHTML = '<tr>' + th('Artículo') + th('Color') + th('Talle') + th('Remitos', 1) + th('Faltan', 1) + th('De más', 1) + th('Neto', 1) + th('Dónde') + '</tr>';
+  const g = {};
+  filtrados().filter(r => r.acept && r.salida).forEach(r => r.lineas.forEach(l => {
+    const d = l.rec - l.env; if (!d) return;
+    const x = g[l.cod + '|' + l.color + '|' + l.talle] ||= { l, n:0, f:0, m:0, donde:new Set() };
+    x.n++; if (d < 0) x.f -= d; else x.m += d; x.donde.add(`${r.orig}→${r.dest}`);
+  }));
+  $('tbody').innerHTML = Object.values(g).sort((a, b) => (b.f + b.m) - (a.f + a.m)).map(x => `<tr class="border-t border-white/5">
+    <td class="px-3 py-2"><span class="font-mono text-xs">${x.l.cod}</span> <span class="text-xs text-slate-400">${x.l.desc}</span></td>
+    <td class="px-3 py-2 text-xs">${x.l.color}</td><td class="px-3 py-2 text-xs font-semibold">${x.l.talle}</td>
+    <td class="px-3 py-2 text-right">${x.n}</td><td class="px-3 py-2 text-right ${x.f ? 'text-rose-300' : 'text-slate-500'}">${x.f}</td>
+    <td class="px-3 py-2 text-right ${x.m ? 'text-lime-300' : 'text-slate-500'}">${x.m}</td><td class="px-3 py-2 text-right">${difTxt(x.m - x.f)}</td>
+    <td class="px-3 py-2 text-[11px] text-slate-400">${[...x.donde].join(' · ')}</td></tr>`).join('')
+    || `<tr><td colspan="8" class="px-3 py-8 text-center text-slate-500">Sin diferencias en el período</td></tr>`;
+}
+
+function render() {
+  document.querySelectorAll('.pbtn').forEach(b => b.classList.toggle('tab-on', +b.dataset.d === periodo));
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('tab-on', b.dataset.tab === tab));
+  kpis();
+  ({ rem: tablaRemitos, loc: tablaLocales, art: tablaArticulos })[tab]();
+}
+document.querySelectorAll('.pbtn').forEach(b => b.onclick = () => { periodo = +b.dataset.d; render(); });
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+['fOrig','fDest','q'].forEach(id => $(id).oninput = render);
+render();
+</script>
+</body>
+</html>
