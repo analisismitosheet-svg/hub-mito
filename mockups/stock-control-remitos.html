@@ -76,7 +76,6 @@
     <div class="glass ml-auto inline-flex rounded-2xl p-1 text-sm font-semibold">
       <button data-tab="rem" class="tab rounded-xl px-4 py-1.5 text-slate-300">Por remito</button>
       <button data-tab="loc" class="tab rounded-xl px-4 py-1.5 text-slate-300">Por local destino</button>
-      <button data-tab="art" class="tab rounded-xl px-4 py-1.5 text-slate-300">Artículos con diferencia</button>
     </div>
   </section>
 
@@ -328,28 +327,11 @@ function tablaLocales() {
   }).join('');
 }
 
-function tablaArticulos() {
-  $('thead').innerHTML = '<tr>' + th('Artículo') + th('Color') + th('Talle') + th('Remitos', 1) + th('Faltan', 1) + th('De más', 1) + th('Neto', 1) + th('Dónde') + '</tr>';
-  const g = {};
-  filtrados().filter(r => r.acept && r.salida).forEach(r => r.lineas.forEach(l => {
-    const d = l.rec - l.env; if (!d) return;
-    const x = g[l.cod + '|' + l.color + '|' + l.talle] ||= { l, n:0, f:0, m:0, donde:new Set() };
-    x.n++; if (d < 0) x.f -= d; else x.m += d; x.donde.add(`${r.orig}→${r.dest}`);
-  }));
-  $('tbody').innerHTML = Object.values(g).sort((a, b) => (b.f + b.m) - (a.f + a.m)).map(x => `<tr class="border-t border-white/5">
-    <td class="px-3 py-2"><span class="font-mono text-xs">${x.l.cod}</span> <span class="text-xs text-slate-400">${x.l.desc}</span></td>
-    <td class="px-3 py-2 text-xs">${x.l.color}</td><td class="px-3 py-2 text-xs font-semibold">${x.l.talle}</td>
-    <td class="px-3 py-2 text-right">${x.n}</td><td class="px-3 py-2 text-right ${x.f ? 'text-rose-300' : 'text-slate-500'}">${x.f}</td>
-    <td class="px-3 py-2 text-right ${x.m ? 'text-lime-300' : 'text-slate-500'}">${x.m}</td><td class="px-3 py-2 text-right">${difTxt(x.m - x.f)}</td>
-    <td class="px-3 py-2 text-[11px] text-slate-400">${[...x.donde].join(' · ')}</td></tr>`).join('')
-    || `<tr><td colspan="8" class="px-3 py-8 text-center text-slate-500">Sin diferencias en el período</td></tr>`;
-}
-
 function render() {
   document.querySelectorAll('.pbtn').forEach(b => b.classList.toggle('tab-on', +b.dataset.d === periodo));
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('tab-on', b.dataset.tab === tab));
   kpis();
-  ({ rem: tablaRemitos, loc: tablaLocales, art: tablaArticulos })[tab]();
+  ({ rem: tablaRemitos, loc: tablaLocales })[tab]();
 }
 document.querySelectorAll('.pbtn').forEach(b => b.onclick = () => { periodo = +b.dataset.d; render(); });
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
