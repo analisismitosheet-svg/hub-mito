@@ -28,7 +28,7 @@ import {
 } from '@/lib/controlFisico'
 
 type Pestana = 'pendientes' | 'en_curso' | 'hechos'
-type FiltroLinea = 'todos' | 'faltan' | 'desglosar' | 'dif'
+type FiltroLinea = 'faltan' | 'listos' | 'desglosar' | 'dif' | 'todos'
 
 /**
  * Depósito → Control físico (27/11/2026), pensado para el celular.
@@ -182,7 +182,7 @@ function DetalleFactura({
 }) {
   const [lineas, setLineas] = useState<LineaControl[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [filtro, setFiltro] = useState<FiltroLinea>('todos')
+  const [filtro, setFiltro] = useState<FiltroLinea>('faltan')
   const [q, setQ] = useState('')
   const [desglosando, setDesglosando] = useState<string | null>(null)
   const [terminando, setTerminando] = useState(false)
@@ -232,16 +232,21 @@ function DetalleFactura({
     onCambio()
   }
 
+  // Faltan = algún renglón sin contar; Listos = todo contado (a medida que se cuenta pasa de una a otra)
+  const enPestana = useCallback((tj: Tarjeta, f: FiltroLinea) => {
+    if (f === 'faltan') return tj.lineas.some((l) => l.contado == null)
+    if (f === 'listos') return tj.lineas.every((l) => l.contado != null)
+    if (f === 'desglosar') return tj.desglose
+    if (f === 'dif') return tj.lineas.some((l) => l.contado != null && l.contado !== l.picking)
+    return true
+  }, [])
   const visibles = useMemo(() => {
     const t = q.trim().toUpperCase()
     return tarjetas.filter((tj) => {
       if (t && !tj.lineas.some((l) => [l.articulo, l.descripcion ?? '', l.color, l.talle].some((v) => v.toUpperCase().includes(t)))) return false
-      if (filtro === 'faltan') return tj.lineas.some((l) => l.contado == null)
-      if (filtro === 'desglosar') return tj.desglose
-      if (filtro === 'dif') return tj.lineas.some((l) => l.contado != null && l.contado !== l.picking)
-      return true
+      return enPestana(tj, filtro)
     })
-  }, [tarjetas, q, filtro])
+  }, [tarjetas, q, filtro, enPestana])
 
   const enDesglose = desglosando ? tarjetas.find((tj) => tj.clave === desglosando) : null
   if (enDesglose && !enDesglose.desglose) {
@@ -326,14 +331,20 @@ function DetalleFactura({
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar artículo"
           className="h-11 w-full rounded-xl border border-line bg-surface pl-9 pr-3 text-sm text-ink outline-none focus:border-orange-500" />
       </div>
-      <div className="grid grid-cols-4 gap-1">
-        {([['todos', 'Todos'], ['faltan', 'Faltan'], ['desglosar', 'Desglosar'], ['dif', 'Con dif.']] as const).map(([k, t]) => (
+      <div className="grid grid-cols-5 gap-1">
+        {([['faltan', 'Faltan'], ['listos', 'Listos'], ['desglosar', 'Desglosar'], ['dif', 'Con dif.'], ['todos', 'Todos']] as const).map(([k, t]) => (
           <button key={k} type="button" onClick={() => setFiltro(k)}
-            className={`rounded-lg border px-1 py-1.5 text-xs font-bold ${filtro === k ? 'border-orange-600 bg-orange-600 text-white' : 'border-line bg-surface2 text-sub'}`}>
+            className={`rounded-lg border px-0.5 py-1 text-xs font-bold leading-tight ${filtro === k ? 'border-orange-600 bg-orange-600 text-white' : 'border-line bg-surface2 text-sub'}`}>
             {t}
+            <span className={`block text-[11px] tabular-nums ${filtro === k ? 'text-white/80' : 'text-sub'}`}>{tarjetas.filter((tj) => enPestana(tj, k)).length}</span>
           </button>
         ))}
       </div>
+      {filtro === 'faltan' && lineas && lineas.length > 0 && !visibles.length && !q && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-6 text-center text-sm font-semibold text-emerald-400">
+          ✓ No falta contar nada. Revisá «Listos» y terminá el control abajo.
+        </div>
+      )}
 
       {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-500">{error}</div>}
       {aviso && <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-center text-sm font-semibold text-emerald-400">{aviso}</div>}
