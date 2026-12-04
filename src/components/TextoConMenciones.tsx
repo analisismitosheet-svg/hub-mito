@@ -70,8 +70,12 @@ export default function TextoConMenciones({ value, onChange, multiline, rows = 3
         const n = sinTildes(u.nombre)
         return n.startsWith(q) || n.split(/\s+/).some((p) => p.startsWith(q))
       })
-      .slice(0, 8)
   }, [busca, usuarios])
+  // Con las flechas la lista (con scroll, están todos) acompaña al elegido
+  const listaRef = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    listaRef.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [sel])
 
   /** Mira si el cursor está justo después de un «@algo» y abre o cierra la lista */
   function revisar(texto: string, cursor: number | null) {
@@ -130,11 +134,16 @@ export default function TextoConMenciones({ value, onChange, multiline, rows = 3
     <div className="relative min-w-0 flex-1">
       {multiline ? <textarea rows={rows} {...comunes} /> : <input {...comunes} />}
       {busca && (
-        <ul role="listbox" className="absolute left-0 top-full z-50 mt-1 max-h-64 w-64 max-w-full overflow-auto rounded-xl border border-line bg-[var(--surface-solid)] py-1 shadow-xl">
+        <ul ref={listaRef} role="listbox" className="absolute left-0 top-full z-50 mt-1 max-h-72 w-64 max-w-full overflow-auto overscroll-contain rounded-xl border border-line bg-[var(--surface-solid)] py-1 shadow-xl">
           {!usuarios.length && <li className="px-3 py-2 text-xs text-sub">Cargando usuarios…</li>}
+          {opciones.length > 0 && (
+            <li className="px-3 pb-1 pt-0.5 text-[11px] text-sub">
+              {busca.q ? `${opciones.length} con «${busca.q}»` : `${opciones.length} usuarios · seguí escribiendo para filtrar`}
+            </li>
+          )}
           {usuarios.length > 0 && !opciones.length && <li className="px-3 py-2 text-xs text-sub">Nadie con «{busca.q}»</li>}
           {opciones.map((u, i) => (
-            <li key={u.id} role="option" aria-selected={i === sel}>
+            <li key={u.id} role="option" aria-selected={i === sel} data-i={i}>
               <button type="button"
                 onMouseDown={(e) => { e.preventDefault(); elegir(u) }}
                 onMouseEnter={() => setSel(i)}
