@@ -4,6 +4,7 @@ import { ArrowLeft, Check, ClipboardCheck, Loader2, RefreshCw, Search, X } from 
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import AvisosCelular from '@/components/AvisosCelular'
+import { compararTalles } from '@/lib/ordenPiso'
 import GrillaDesglose from '@/components/control/GrillaDesglose'
 import DesgloseChips from '@/components/control/DesgloseChips'
 import GrillaConteo, { ejesArticulo } from '@/components/control/GrillaConteo'
@@ -13,6 +14,8 @@ import {
   estadoLinea,
   fechaHora,
   esExtra,
+  esSinColor,
+  esSinTalle,
   guardarExtras,
   guardarLinea,
   lineasControl,
@@ -208,16 +211,23 @@ function DetalleFactura({
   }
 
   // Los renglones con color y talle del mismo artículo (y OC) van en una tarjeta con
-  // grilla color × talle; los 00/U, una tarjeta por renglón (cada uno con su desglose)
+  // grilla color × talle. Los de desglose también se juntan por artículo cuando traen
+  // una dimensión (00 con talles → se agregan colores; color con U → se agregan talles);
+  // los 00/U, una tarjeta por renglón.
   const tarjetas = useMemo<Tarjeta[]>(() => {
     const out: Tarjeta[] = []
     const grupos = new Map<string, Tarjeta>()
     for (const l of lineas ?? []) {
-      if (l.requiere_desglose) { out.push({ clave: claveLinea(l), lineas: [l], desglose: true }); continue }
-      const k = `A|${l.codigo}|${l.articulo}`
+      let k = `A|${l.codigo}|${l.articulo}`
+      if (l.requiere_desglose) {
+        const sinC = esSinColor(l.color)
+        const sinT = esSinTalle(l.talle)
+        if (sinC && sinT) { out.push({ clave: claveLinea(l), lineas: [l], desglose: true }); continue }
+        k = `D|${sinC ? 'T' : 'C'}|${l.codigo}|${l.articulo}`
+      }
       const g = grupos.get(k)
       if (g) g.lineas.push(l)
-      else { const n: Tarjeta = { clave: k, lineas: [l], desglose: false }; grupos.set(k, n); out.push(n) }
+      else { const n: Tarjeta = { clave: k, lineas: [l], desglose: l.requiere_desglose }; grupos.set(k, n); out.push(n) }
     }
     return out
   }, [lineas])
@@ -358,7 +368,9 @@ function DetalleFactura({
           !tj.desglose ? (
             <TarjetaArticulo key={tj.clave} lineas={tj.lineas} editable={editable} onContar={() => setDesglosando(tj.clave)} onGuardar={guardarVarias} />
           ) : (
-            <TarjetaLinea key={tj.clave} l={tj.lineas[0]} editable={editable} onDesglosar={() => setDesglosando(tj.clave)} onGuardar={guardar} />
+            tj.lineas.length > 1
+              ? <TarjetaDesgloseGrupo key={tj.clave} lineas={tj.lineas} editable={editable} onDesglosar={() => setDesglosando(tj.clave)} />
+              : <TarjetaLinea key={tj.clave} l={tj.lineas[0]} editable={editable} onDesglosar={() => setDesglosando(tj.clave)} onGuardar={guardar} />
           ),
         )}
       </div>
@@ -501,6 +513,77 @@ function TarjetaArticulo({
         )}
       </div>
       {error && <p className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-xs text-red-400">{error}</p>}
+    </div>
+  )
+}
+
+/** Renglones de desglose del mismo artículo (00 con talles, o color con U): una tarjeta */
+function TarjetaDesgloseGrupo({
+  lineas,
+  editable,
+  onDesglosar,
+}: {
+  lineas: LineaControl[]
+  editable: boolean
+  onDesglosar: () => void
+}) {
+  const l0 = lineas[0]
+  const porTalle = esSinColor(l0.color)
+  const orden = [...lineas].sort((a, b) => (porTalle ? compararTalles(a.talle, b.talle) : a.color.localeCompare(b.color, 'es', { numeric: true })))
+  const picking = lineas.reduce((s, l) => s + l.picking, 0)
+  const hechas = lineas.filter((l) => l.contado != null)
+  const contado = hechas.reduce((s, l) => s + (l.contado ?? 0), 0)
+  const completo = hechas.length === lineas.length
+  const faltan = lineas.reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
+  const sobran = lineas.reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
+  const todoOk = completo && !faltan && !sobran
+  const motivos = [...new Set(lineas.map((l) => l.motivo).filter(Boolean))].join(' · ')
+  const desglose = lineas.flatMap((l) => l.desglose ?? [])
+  const borde = !hechas.length ? 'border-violet-500/60 shadow-[inset_3px_0_0_#8b5cf6]' : !completo ? 'border-amber-500/50' : todoOk ? 'border-emerald-500/40' : faltan ? 'border-red-500/50' : 'border-lime-400/50'
+
+  return (
+    <div className={`rounded-2xl border bg-surface p-3 ${borde}`}>
+      <div className="flex items-center gap-1.5">
+        <span className="font-display text-base font-bold text-ink">{l0.articulo}</span>
+        <span className={`rounded px-1.5 text-xs font-bold ${porTalle ? 'border border-dashed border-violet-500/50 text-violet-300' : 'bg-surface2 text-sub'}`}>
+          {porTalle ? l0.color || '00' : `${lineas.length} col.`}
+        </span>
+        <span className={`rounded px-1.5 text-xs font-bold ${porTalle ? 'bg-surface2 text-sub' : 'border border-dashed border-violet-500/50 text-violet-300'}`}>
+          {porTalle ? `${lineas.length} talles` : l0.talle || 'U'}
+        </span>
+        <span className="ml-auto font-display text-lg font-bold tabular-nums text-ink">{n0.format(picking)}</span>
+      </div>
+      <p className="truncate text-xs text-sub">{l0.descripcion || '—'}{l0.numero ? ` · OC ${l0.numero}` : ''}</p>
+
+      <div className="mt-2 flex flex-wrap gap-1">
+        {orden.map((l) => {
+          const est = estadoLinea(l)
+          const cls = est === 'sin' ? 'bg-surface2 text-ink' : est === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : est === 'falta' ? 'bg-red-500/15 text-red-400' : 'bg-lime-400/15 text-lime-300'
+          return (
+            <span key={claveLinea(l)} className={`rounded-lg px-2 py-1 text-xs tabular-nums ${cls}`}>
+              <b className={porTalle ? 'text-violet-400' : 'text-sky-400'}>{porTalle ? nombreTalle(l.talle) : l.color}</b>{' '}
+              {l.contado != null && est !== 'ok' ? `${l.contado}/${l.picking}` : l.picking}
+            </span>
+          )
+        })}
+      </div>
+
+      <div className="mt-2 space-y-1.5">
+        {hechas.length > 0 && <DesgloseChips desglose={desglose} />}
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-sub">
+            {!hechas.length
+              ? porTalle ? 'Sin color: cargá los colores que hay en el piso' : 'Sin talle: cargá los talles que hay en el piso'
+              : <>Contado <b className={todoOk ? 'text-emerald-400' : faltan ? 'text-red-400' : completo ? 'text-lime-300' : 'text-amber-400'}>{n0.format(contado)}</b>
+                {faltan ? ` · faltan ${faltan}` : ''}{sobran ? ` · sobran ${sobran}` : ''}{!completo ? ' · a medias' : ''}{motivos ? ` · ${motivos}` : ''}</>}
+          </span>
+          {editable && (
+            <button type="button" onClick={onDesglosar} className="ml-auto shrink-0 rounded-xl bg-violet-600 px-3 py-1.5 text-xs font-bold text-white">
+              {!hechas.length ? 'Desglosar →' : 'Editar'}
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
