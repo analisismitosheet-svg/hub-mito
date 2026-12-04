@@ -25,6 +25,9 @@ export interface ConteoPorLinea {
 
 const celda = (color: string, talle: string) => `${color}|${talle}`
 const ordenColor = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true })
+/** Mismas cantidades sin importar el orden (ej. 4, 4, 2, 4 y 4, 2, 4, 4) */
+const mismasCantidades = (a: number[], b: number[]) =>
+  a.length >= 2 && a.length === b.length && [...a].sort((x, y) => x - y).every((v, i) => v === [...b].sort((x, y) => x - y)[i])
 
 /** Colores (filas) y talles (columnas) de los renglones de un artículo, ordenados */
 export function ejesArticulo(lineas: LineaControl[]) {
@@ -102,6 +105,25 @@ export default function GrillaConteo({
   const falta = cortas.reduce((s, l) => s + l.picking - valor(l), 0)
   const sobra = delPicking.reduce((s, l) => s + Math.max(0, valor(l) - l.picking), 0) + totalExtras
   const pideMotivo = cortas.length > 0
+  /*
+   * Agregado que repite lo ya contado (04/12, ADIDAS 015400547273): el operario
+   * volvió a cargar las mismas prendas con el talle de la etiqueta (XS/S/M/L → 28/32/36/38)
+   * o con el color del artículo vecino. Si las cantidades nuevas son iguales a las de
+   * un color o talle del picking (o a todo lo contado), se pide confirmar antes de guardar.
+   */
+  const repetido = (() => {
+    if (extras.length < 2) return null
+    const contadas = (f: (l: LineaControl) => boolean) => delPicking.filter((l) => f(l) && valor(l) > 0).map(valor)
+    const grupos: { nombre: string; cants: number[] }[] = [{ nombre: 'lo agregado', cants: extras.map((x) => x.n) }]
+    for (const c of colores) if (!colPicking.has(c)) grupos.push({ nombre: `el color ${c}`, cants: extras.filter((x) => x.c === c).map((x) => x.n) })
+    for (const t of talles) if (!talPicking.has(t)) grupos.push({ nombre: `el talle ${nombreTalle(t)}`, cants: extras.filter((x) => x.t === t).map((x) => x.n) })
+    const refs: { nombre: string; cants: number[] }[] = [{ nombre: 'lo contado del picking', cants: contadas(() => true) }]
+    for (const c of colPicking) refs.push({ nombre: `el color ${c}`, cants: contadas((l) => l.color === c) })
+    for (const t of talPicking) refs.push({ nombre: `el talle ${nombreTalle(t)}`, cants: contadas((l) => l.talle === t) })
+    for (const g of grupos) for (const r of refs) if (mismasCantidades(g.cants, r.cants)) return { nuevo: g.nombre, igual: r.nombre }
+    return null
+  })()
+  const [confirmaRepetido, setConfirmaRepetido] = useState(false)
   const tono = (hecho: number, meta: number) => (hecho === meta ? 'text-emerald-400' : hecho < meta ? 'text-red-400' : 'text-lime-300')
   const metaDe = (c: string | null, t: string | null) =>
     delPicking.filter((l) => (c == null || l.color === c) && (t == null || l.talle === t)).reduce((s, l) => s + l.picking, 0)
@@ -129,6 +151,7 @@ export default function GrillaConteo({
   async function guardar() {
     setError(null)
     if (pideMotivo && !motivo) { setError(`Faltan ${n0.format(falta)} u.: elegí el motivo.`); return }
+    if (repetido && !confirmaRepetido) { setError('Revisá el aviso amarillo: lo agregado repite lo ya contado.'); return }
     setGuardando(true)
     try {
       await onGuardar(
@@ -297,6 +320,18 @@ export default function GrillaConteo({
             {extras.length > 0 && <> ({extras.map((x) => `${x.c} ${nombreTalle(x.t)}: ${x.n}`).join(' · ')} no están en el picking)</>}
             . Se guarda y queda como diferencia.
           </p>
+        )}
+        {repetido && (
+          <div className="space-y-1.5 rounded-xl border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-300">
+            <p>
+              <b>¿Lo contaste dos veces?</b> Las cantidades de {repetido.nuevo} son las mismas que las de {repetido.igual}.
+              Si son las mismas prendas (por ejemplo, el talle de la etiqueta en vez del de Dragon, o el color del otro artículo), quitá lo agregado con la ✕.
+            </p>
+            <label className="flex items-center gap-2 font-semibold">
+              <input type="checkbox" checked={confirmaRepetido} onChange={(e) => setConfirmaRepetido(e.target.checked)} className="h-4 w-4" />
+              No, son otras prendas: sobran de verdad
+            </label>
+          </div>
         )}
         {error && <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-400">{error}</p>}
         <button type="button" onClick={() => void guardar()} disabled={guardando}
