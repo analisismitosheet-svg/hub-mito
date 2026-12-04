@@ -322,6 +322,34 @@ export default function CortesNuevos() {
     setReparto((r) => ({ ...r, [codigo]: { ...(r[codigo] ?? {}), [k]: v } }))
     setModo('manual')
   }
+  /* ---------- Tildes «completo»: cliente (fila) o talle (columna) del color elegido ---------- */
+  const celdas = (filtro: (p: PedidoCorte, t: string) => boolean) => {
+    const out: { cod: string; k: string; pe: number }[] = []
+    if (!datos) return out
+    for (const p of datos.pedidos) {
+      if (fuera.has(p.cab.codigo)) continue
+      for (const t of datos.talles) {
+        const k = sku(color, t)
+        const pe = pend(p, k)
+        if (pe > 0 && filtro(p, t)) out.push({ cod: p.cab.codigo, k, pe })
+      }
+    }
+    return out
+  }
+  const estaCompleto = (cs: { cod: string; k: string; pe: number }[]) => cs.length > 0 && cs.every((c) => asig(c.cod, c.k) >= c.pe)
+  function alternarCompleto(cs: { cod: string; k: string; pe: number }[]) {
+    if (!cs.length) return
+    const lleno = estaCompleto(cs)
+    setReparto((r) => {
+      const n: Reparto = { ...r }
+      for (const c of cs) n[c.cod] = { ...(n[c.cod] ?? {}), [c.k]: lleno ? 0 : c.pe }
+      return n
+    })
+    setModo('manual')
+  }
+  const delCliente = (cod: string) => celdas((p) => p.cab.codigo === cod)
+  const delTalle = (t: string) => celdas((_, tt) => tt === t)
+
   function alternarFuera(codigo: string) {
     setFuera((f) => { const s = new Set(f); if (s.has(codigo)) s.delete(codigo); else s.add(codigo); return s })
   }
@@ -553,8 +581,19 @@ export default function CortesNuevos() {
                     <tr className="text-[11px] uppercase tracking-wide text-sub">
                       <th className="w-8 border-b border-line px-2 py-2" />
                       <th className="border-b border-line px-2 py-2 text-left">Cliente / pedido</th>
-                      {datos.talles.map((t) => <th key={t} className="border-b border-line px-1.5 py-2 text-center">{t}</th>)}
-                      <th className="border-b border-line px-2 py-2 text-center">Total</th>
+                      {datos.talles.map((t) => {
+                        const cs = delTalle(t)
+                        return (
+                          <th key={t} className="border-b border-line px-1.5 py-2 text-center">
+                            <span className="block">{t}</span>
+                            <label className={`mt-1 inline-flex items-center gap-1 text-[10px] font-semibold normal-case tracking-normal ${cs.length ? 'cursor-pointer' : 'opacity-30'}`} title={`Completar el talle ${t} a todos los clientes`}>
+                              <input type="checkbox" checked={estaCompleto(cs)} disabled={!cs.length} onChange={() => alternarCompleto(cs)} className="h-3.5 w-3.5 accent-emerald-500" />
+                              Todo
+                            </label>
+                          </th>
+                        )
+                      })}
+                      <th className="border-b border-line px-2 py-2 text-center">Total<span className="block text-[10px] font-semibold normal-case tracking-normal">✓ = completo</span></th>
                       <th className="border-b border-line px-2 py-2 text-center">Pedido de venta</th>
                     </tr>
                   </thead>
@@ -602,7 +641,12 @@ export default function CortesNuevos() {
                               </td>
                             )
                           })}
-                          <td className="border-b border-line/60 px-2 text-center font-bold tabular-nums text-ink">{sc}<span className="font-normal text-sub"> / {pc}</span></td>
+                          <td className="border-b border-line/60 px-2 text-center font-bold tabular-nums text-ink">
+                            <label className="inline-flex cursor-pointer items-center gap-1.5" title="Completar todo lo que pide este cliente en este color">
+                              <input type="checkbox" checked={estaCompleto(delCliente(cod))} disabled={out || pc === 0} onChange={() => alternarCompleto(delCliente(cod))} className="h-4 w-4 accent-emerald-500" />
+                              <span>{sc}<span className="font-normal text-sub"> / {pc}</span></span>
+                            </label>
+                          </td>
                           <td className="border-b border-line/60 px-2 py-2 text-center">
                             {deshacer[cod] ? (
                               <span className="inline-flex flex-col items-center gap-0.5">
