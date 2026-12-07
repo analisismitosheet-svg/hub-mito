@@ -1,5 +1,6 @@
 import {
   Ban,
+  UserCheck,
   Repeat,
   Fingerprint,
   CalendarClock,
@@ -1072,6 +1073,17 @@ export const APPS: AppDef[] = [
     target: '/objetivos-locales',
     color: '#84cc16',
     permiso: 'objetivos.view',
+  },
+  {
+    id: 'supervisores',
+    areaId: 'locales',
+    title: 'Supervisores',
+    description: 'Vendedores y promos, zapas Captain Fin y Converse, y comisiones de los CF (lo del Power BI SUPERVISORES).',
+    icon: UserCheck,
+    kind: 'internal',
+    target: '/supervisores',
+    color: '#2dd4bf',
+    permiso: 'supervisores.view',
   },
   {
     id: 'datos-sql',

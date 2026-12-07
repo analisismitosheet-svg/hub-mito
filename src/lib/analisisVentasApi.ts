@@ -64,8 +64,8 @@ export default async function handler(req: Req, res: Res) {
     const b0 = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body ?? {}) as Record<string, unknown>
     modo = typeof b0.modo === 'string' ? b0.modo : ''
   } catch { /* se rechaza abajo */ }
-  // El comparativo año contra año también lo ve quien ve todos los objetivos (Locales > Objetivos)
-  const permisos = modo === 'comparativo' ? [PERMISO, 'objetivos.ver_todo'] : [PERMISO]
+  // El comparativo año contra año también lo ve quien ve todos los objetivos (Locales > Objetivos); Supervisores tiene su permiso
+  const permisos = modo === 'comparativo' ? [PERMISO, 'objetivos.ver_todo'] : modo === 'supervisores' ? ['supervisores.view'] : [PERMISO]
   if (!token || !(await autorizado(token, permisos))) return res.status(401).json({ error: 'No autorizado' })
 
   const destino = await urlDestino()
@@ -94,6 +94,9 @@ export default async function handler(req: Req, res: Res) {
     // Compras > Histórico de precios (accion 'historico_precios')
     accion: 'historico_precios', desde: body.desde, hasta: body.hasta, filtros: body.filtros, listas: body.listas, usuarios: body.usuarios,
     buscar: body.buscar, gran: body.gran, top: body.top, forzar: body.forzar === true, opciones: body.opciones === true,
+  } : body.modo === 'supervisores' ? {
+    // Locales > Supervisores: venta por vendedor, artículo/material y promo (accion 'supervisores')
+    accion: 'supervisores', desde: body.desde, hasta: body.hasta, filtros: body.filtros, nivel: body.nivel, web: body.web, opciones: body.opciones === true,
   } : body.modo === 'plan' ? {
     // Compras > Planificación de compras (accion 'planificacion_compras', puente-sql/planificacion.js)
     accion: 'planificacion_compras',

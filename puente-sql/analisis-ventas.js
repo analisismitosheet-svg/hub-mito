@@ -726,6 +726,8 @@ function crear(deps) {
 
   // Canal de cada local (como la columna Min/May del PBI). Depósitos y bases internas no entran.
   const DEPOSITOS = new Set(['INDO', 'INDOD', 'FABRICA', 'CENTRALD', 'NOMED', 'OUTLETD'])
+  // bases que no son locales a la calle: Supervisores no las lee
+  const DEPOSITOS_BASE = new Set(['DRAGONFISH_INDO', 'DRAGONFISH_INDOD', 'DRAGONFISH_FABRICA', 'DRAGONFISH_CENTRALD', 'DRAGONFISH_NOMED', 'DRAGONFISH_OUTLETD', 'DRAGONFISH_MITO'])
   const canalDe = (l) => (l === 'MITO' ? 'MAY' : l === 'POLO52' || l === 'TX-POLO' ? 'POLO' : DEPOSITOS.has(l) ? null : 'LOC')
 
   /**
@@ -881,6 +883,92 @@ function crear(deps) {
       grid: [...grid.values()].map(red), locales: [...porLocal.values()].map(red), dias,
       nombres: Object.fromEntries([...new Set([...porLocal.values()].map((p) => p[0]))].map((l) => [l, NOMBRE_LOCAL[l] ?? ''])),
       fallidas: d.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
+    }
+  }
+
+  /* ------------------------------ supervisores (Power BI SUPERVISORES) ------------------------------ */
+
+  const SQL_SUPER = path.join(__dirname, 'sql', 'supervisores.sql')
+  const SUPER_MAX_DIAS = 93
+  const supers = new Map()
+
+  async function leerSupervisores(desde, hasta) {
+    const { filas, bases } = await leerPorBase(fs.readFileSync(SQL_SUPER, 'utf8'), { desde, hasta }, DEPOSITOS_BASE)
+    const n = filas.length
+    const d = {
+      en: Date.now(), n, bases,
+      l: new Int16Array(n), pv: new Int16Array(n), v: new Int32Array(n), a: new Int32Array(n), p: new Int32Array(n), f: new Int32Array(n),
+      c: new Int32Array(n), m: new Float64Array(n), pr: new Float64Array(n),
+      vens: [], vnom: new Map(), promos: [], pdesc: new Map(),
+    }
+    const vIdx = new Map(), pIdx = new Map()
+    const idx = (mapa, lista, k) => { let i = mapa.get(k); if (i == null) { i = lista.length; lista.push(k); mapa.set(k, i) } return i }
+    filas.forEach((r, i) => {
+      const l = localDe(r.Tienda)
+      const ven = txt(r.ven).toUpperCase(), promo = txt(r.promo).toUpperCase()
+      d.l[i] = idxLocal(l); d.pv[i] = Number(r.pv) || 0
+      d.v[i] = idx(vIdx, d.vens, `${ven}`)
+      if (r.vnom && !d.vnom.has(ven)) d.vnom.set(ven, txt(r.vnom))
+      d.a[i] = idxArt(txt(r.art)); d.p[i] = idx(pIdx, d.promos, promo)
+      if (r.pdesc && !d.pdesc.has(promo)) d.pdesc.set(promo, txt(r.pdesc))
+      d.f[i] = diasEntre(desde, txt(r.f))
+      d.c[i] = Number(r.cant) || 0; d.m[i] = Number(r.monto) || 0; d.pr[i] = Number(r.prom) || 0
+    })
+    return d
+  }
+
+  /**
+   * accion 'supervisores': venta por local, vendedor, artículo (o material) y promo, con la semana.
+   * body: { desde, hasta, filtros (tipificaciones, locales, excluir), nivel: 'art'|'mat', web: 'fuera'|'local' }
+   *   web 'fuera' (páginas de vendedores del PBI): sin los puntos de venta 1 y 39 ni el 94 de CFD.
+   *   web 'local' (páginas de zapas): el punto de venta 39 cuenta como el local «WEB»; el 94 de CFD afuera.
+   * -> { estado: 'calculando' } | { estado: 'listo', filas: [[local, ven, art|mat, promo, semana, unid, monto, promos]],
+   *      vendedores: {cod: nombre}, promos: {cod: desc}, nombres: {art: nombre}, semanas: [desde], fallidas }
+   */
+  async function accionSupervisores(body) {
+    await asegurarMaestro()
+    const q = normalizar(body)
+    const original = q.desde
+    if (diasEntre(q.desde, q.hasta) >= SUPER_MAX_DIAS) q.desde = sumarDia(q.hasta, -(SUPER_MAX_DIAS - 1))
+    const x = cacheLectura(supers, `${q.desde}|${q.hasta}`, () => leerSupervisores(q.desde, q.hasta), 10 * 60_000)
+    const d = await esperar(x)
+    if (!d) return { estado: 'calculando', desde: q.desde, hasta: q.hasta }
+    const nivel = body?.nivel === 'art' ? 'art' : 'mat'
+    const web = body?.web === 'local' ? 'local' : 'fuera'
+    const artOk = pruebaArt(q, { conCamino: false })
+    const locOk = pruebaLocal(q, { conCamino: false })
+    const acc = new Map()
+    const artsVistos = new Set()
+    for (let i = 0; i < d.n; i++) {
+      if (!artOk(d.a[i])) continue
+      let l = locales[d.l[i]]
+      const pv = d.pv[i]
+      if (l === 'CFD' && pv === 94) continue
+      if (web === 'fuera') {
+        if (pv === 1 || pv === 39 || !locOk[d.l[i]]) continue
+      } else if (pv === 39) {
+        l = 'WEB'
+        if ((q.locales && !q.locales.has('WEB')) || q.excluir.has('WEB')) continue
+      } else if (!locOk[d.l[i]]) continue
+      const k3 = nivel === 'art' ? arts[d.a[i]] : info(d.a[i])[POS.mat]
+      if (nivel === 'art') artsVistos.add(d.a[i])
+      const sem = Math.floor(d.f[i] / 7)
+      const k = `${l}|${d.v[i]}|${k3}|${d.p[i]}|${sem}`
+      let y = acc.get(k)
+      if (!y) { y = [l, d.vens[d.v[i]], k3, d.promos[d.p[i]], sem, 0, 0, 0]; acc.set(k, y) }
+      y[5] += d.c[i]; y[6] += d.m[i]; y[7] += d.pr[i]
+    }
+    const filas = [...acc.values()].map((y) => { y[6] = Math.round(y[6]); y[7] = Math.round(y[7]); return y })
+    const semanas = []
+    for (let s = 0; s * 7 <= diasEntre(q.desde, q.hasta); s++) semanas.push(sumarDia(q.desde, s * 7))
+    return {
+      estado: 'listo', desde: q.desde, hasta: q.hasta, recortado: q.desde !== original, calculado: new Date(d.en).toISOString(),
+      nivel, filas, semanas,
+      vendedores: Object.fromEntries(d.vnom),
+      promos: Object.fromEntries(d.pdesc),
+      nombres: Object.fromEntries([...artsVistos].map((ai) => [arts[ai], info(ai)[POS.nombre] ?? ''])),
+      fallidas: d.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
+      ...(body?.opciones ? { opciones: await deps.opciones().catch(() => null) } : {}),
     }
   }
 
@@ -1369,7 +1457,7 @@ function crear(deps) {
   const nombreArticulo = (art) => maestro.mapa?.get(art) ?? null
   const nombreProveedor = async () => { await asegurarMaestro(); return maestro }
 
-  return { accion, accionStock, accionHorario, accionComparativo, accionStockVenta, accionPrecios, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
+  return { accion, accionStock, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
 }
 
 module.exports = { crear, localDe }

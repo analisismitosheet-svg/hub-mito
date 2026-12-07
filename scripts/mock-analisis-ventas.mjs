@@ -28,7 +28,7 @@ function tokenPuente() {
 const token = tokenPuente()
 const ACCIONES = {
   stock: 'analisis_stock', vuelan: 'ingresos_vuelan', plan: 'planificacion_compras',
-  horario: 'analisis_horario', comparativo: 'analisis_comparativo', stock_venta: 'stock_venta', precios: 'historico_precios',
+  horario: 'analisis_horario', comparativo: 'analisis_comparativo', stock_venta: 'stock_venta', precios: 'historico_precios', supervisores: 'supervisores',
 }
 
 http

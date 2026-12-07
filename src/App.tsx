@@ -110,6 +110,7 @@ import AutorizarOc from '@/pages/AutorizarOc'
 const ComparativaPrecios = lazy(() => import('@/pages/ComparativaPrecios'))
 const AnalisisVentas = lazy(() => import('@/pages/AnalisisVentas'))
 const StockVenta = lazy(() => import('@/pages/StockVenta'))
+const Supervisores = lazy(() => import('@/pages/Supervisores'))
 const HistoricoPrecios = lazy(() => import('@/pages/HistoricoPrecios'))
 const IngresosVuelan = lazy(() => import('@/pages/IngresosVuelan'))
 const PlanificacionCompras = lazy(() => import('@/pages/PlanificacionCompras'))
@@ -904,6 +905,14 @@ export default function App() {
             element={
               <PermissionRoute permiso="conversion.view">
                 <TasaConversion />
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/supervisores"
+            element={
+              <PermissionRoute permiso="supervisores.view">
+                <Supervisores />
               </PermissionRoute>
             }
           />
