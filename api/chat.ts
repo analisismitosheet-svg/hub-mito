@@ -25,6 +25,11 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { tokenDe } from '../src/lib/apiAuth.js'
 import { postAlPuente, urlsDelPuente } from '../src/lib/puenteRetry.js'
+import { GUIA_TABLAS } from '../src/lib/chatGuiaHub.js'
+
+/** Descripción de cada tabla del hub (para listar_tablas) y el mapa por área que va al prompt. */
+const DESCRIPCION_TABLA = new Map(GUIA_TABLAS.flatMap((g) => Object.entries(g.tablas)))
+const MAPA_HUB = GUIA_TABLAS.map((g) => `- ${g.area}: ${Object.keys(g.tablas).join(', ')}`).join('\n')
 
 type Req = {
   method?: string
@@ -744,15 +749,22 @@ const HERRAMIENTAS: Herramienta[] = [
   {
     nombre: 'listar_tablas',
     descripcion:
-      'Catálogo de TODAS las tablas del hub (Supabase) que se pueden leer, con sus columnas. Sin "buscar" devuelve solo los nombres; ' +
-      'con "buscar" (parte del nombre de tabla o columna) devuelve las columnas de las que coinciden. Usala antes de leer_tabla.',
-    parametros: { type: 'object', properties: { buscar: { type: 'string', description: 'Texto a buscar en tablas/columnas (opcional)' } } },
+      'Catálogo de TODAS las tablas del hub (Supabase) que se pueden leer, con qué guarda cada una. Sin "buscar" devuelve nombre y descripción; ' +
+      'con "buscar" (tema, parte del nombre de tabla o de columna, ej. "guia", "caja", "proveedor") devuelve además las columnas. Usala antes de leer_tabla.',
+    parametros: { type: 'object', properties: { buscar: { type: 'string', description: 'Tema o texto a buscar en tablas, descripciones o columnas (opcional)' } } },
     correr: async (a) => {
       const tablas = await leerCatalogo()
       const q = texto(a.buscar, 40).toLowerCase()
-      if (!q) return { tablas: [...tablas.keys()].sort() }
-      const coinciden = [...tablas.entries()].filter(([t, cols]) => t.includes(q) || cols.some((c) => c.columna.includes(q)))
-      return { tablas: Object.fromEntries(coinciden.slice(0, 20).map(([t, cols]) => [t, cols.map((c) => `${c.columna}:${c.tipo}`).join(', ')])) }
+      const desc = (t: string) => DESCRIPCION_TABLA.get(t) ?? ''
+      if (!q) return { tablas: [...tablas.keys()].sort().map((t) => (desc(t) ? `${t}: ${desc(t)}` : t)) }
+      const coinciden = [...tablas.entries()].filter(
+        ([t, cols]) => t.includes(q) || desc(t).toLowerCase().includes(q) || cols.some((c) => c.columna.includes(q)),
+      )
+      return {
+        tablas: Object.fromEntries(
+          coinciden.slice(0, 20).map(([t, cols]) => [t, { que_guarda: desc(t) || undefined, columnas: cols.map((c) => `${c.columna}:${c.tipo}`).join(', ') }]),
+        ),
+      }
     },
   },
   {
@@ -857,6 +869,17 @@ const TABLAS_BLOQUEADAS = new Set([
   'puente_secreto', 'push_suscripciones', 'tracking_push', 'qr_tokens', 'ordenes_compra_claves',
   'sql_conexion', 'telegram_vinculos', 'app_config', 'config_app', 'contador_config',
 ])
+/** Datos personales que el chat no lee aunque el usuario pueda (RRHH, DNI, usuarios, clientes de la tienda web). */
+const TABLAS_PERSONALES = /^(empleados|dni|usuarios|usuario_|tienda_clientes|rrhh_|novedades|cuentas_amigos)/
+/** Columnas personales dentro de tablas que sí se leen (nombre del comprador web, fotos y caras de no gratas, teléfonos). */
+const COLUMNAS_PERSONALES: Record<string, RegExp> = {
+  tn_pedidos: /^(cliente|retira|retira_dni|pago_id)$/,
+  no_gratas: /^(fotos|huellas|huellas_at|cargado_email|baja_email)$/,
+  no_gratas_avisos: /^(captura|resuelto_email)$/,
+  tracking_vehiculos: /^dispositivo$/,
+  franquicias_contactos: /^telefono/,
+  informes_contactos: /^telefono/,
+}
 /** Columnas que nunca se leen, en ninguna tabla. */
 const COLUMNA_SECRETA = /^(token|token_hash|hash|qr_token|p256dh|auth|endpoint)$|pass|contrase|secret|api_?key|private|clave_api/i
 
@@ -881,9 +904,9 @@ async function leerCatalogo(): Promise<Catalogo> {
   const api = (await r.json()) as { definitions?: Record<string, { properties?: Record<string, { type?: string; format?: string }> }> }
   const tablas: Catalogo = new Map()
   for (const [nombre, def] of Object.entries(api.definitions ?? {})) {
-    if (TABLAS_BLOQUEADAS.has(nombre)) continue
+    if (TABLAS_BLOQUEADAS.has(nombre) || TABLAS_PERSONALES.test(nombre)) continue
     const cols = Object.entries(def.properties ?? {})
-      .filter(([c]) => !COLUMNA_SECRETA.test(c))
+      .filter(([c]) => !COLUMNA_SECRETA.test(c) && !COLUMNAS_PERSONALES[nombre]?.test(c))
       .map(([c, d]) => ({ columna: c, tipo: d.format || d.type || '' }))
     if (cols.length) tablas.set(nombre, cols)
   }
@@ -945,6 +968,10 @@ function sistema(): string {
       'Contabilidad: flexxus. Arqueos de caja: arqueos. Renglones de un pedido mayorista: items_pedido_venta.',
     'Preferí las herramientas específicas (ventas, contador, ventas_por_articulo, etc.). Si ninguna sirve, usá listar_tablas + leer_tabla ' +
       '(cualquier tabla del hub) o listar_vistas_sql + leer_vista_sql (SQL Server). Pedí solo las columnas y filas necesarias.',
+    'Además de las herramientas específicas, el hub guarda en sus tablas todo lo que se carga en las pantallas. Mapa por área ' +
+      '(usá listar_tablas con "buscar" = la tabla o el tema para ver qué guarda y sus columnas, y después leer_tabla):\n' + MAPA_HUB,
+    'Antes de decir que un dato no está, buscalo en ese mapa. Para contar o sumar muchas filas usá el "total" que devuelve leer_tabla ' +
+      'y filtros por fecha/estado en vez de traer todo. Datos personales (RRHH, DNI, usuarios, clientes de la tienda web) no se consultan.',
     'Los resultados de las herramientas vienen como tabla: primera línea = columnas, después una fila por línea separada por |.',
     'Mostrá montos en pesos con separador de miles (ej. $ 1.234.567) y usá tablas Markdown cortas cuando haya varias filas.',
     'Si el pedido es ambiguo (qué local, qué fechas), elegí lo más razonable y aclaralo en una línea.',
