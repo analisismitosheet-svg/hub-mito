@@ -203,6 +203,7 @@ begin
            case when to_char(d, 'MM-DD') = any (v_misma_fecha)
                 then (d - interval '1 year')::date
                 else d::date - 364 end as base,
+           to_char(d, 'MM-DD') = any (v_misma_fecha) as fiesta,
            m.mes_obj,
            coalesce(ia.interanual, case when a.n = 12 then a.pct end) as pct
       from generate_series(p_desde, p_hasta, interval '1 day') d
@@ -246,17 +247,31 @@ begin
     select x.local from (select t.local from todas t union select c.local from cargados c) x
      where v_local is null or x.local = v_local
   ),
-  armado as (
-    select l.local, d.fecha, d.base, t.total as vb, d.pct, c.monto, mc.local is not null as mes_cargado,
-           case when mc.local is not null then coalesce(c.monto, 0) <> 0 else coalesce(t.total, 0) <> 0 end as opera,
-           exists (select 1 from public.objetivos_feriados f
-                    where f.fecha = d.fecha and (f.local is null or upper(f.local) = l.local)) as feriado
+  -- Día base sin venta (el año pasado fue feriado y el local no abrió, p. ej. 08/12/2025): la base
+  -- pasa al mismo día de la semana anterior (no a la siguiente: en diciembre abren domingos que
+  -- el resto del año no). Si tampoco vendió, queda «No abre».
+  -- No corre en las fiestas (25/12 y 1/1 tienen que quedar sin objetivo) ni en CFR4, que sale
+  -- de CFR9 por semana. Desde 07/12/2026.
+  bases as (
+    select d.*, l.local,
+           case when coalesce(t0.total, 0) <> 0 or d.fiesta or l.local = 'CFR4' then d.base
+                when coalesce(t1.total, 0) <> 0 then d.base - 7
+                else d.base end as base_usada
       from dias d
      cross join locs l
-      left join todas t on t.local = l.local and t.fecha = d.base
-      left join cargados c on c.local = l.local and c.fecha = d.fecha
-      left join meses_cargados mc on mc.local = l.local and mc.mes_obj = d.mes_obj
-     where d.pct is not null or mc.local is not null
+      left join todas t0 on t0.local = l.local and t0.fecha = d.base
+      left join todas t1 on t1.local = l.local and t1.fecha = d.base - 7
+  ),
+  armado as (
+    select l.local, l.fecha, l.base_usada as base, t.total as vb, l.pct, c.monto, mc.local is not null as mes_cargado,
+           case when mc.local is not null then coalesce(c.monto, 0) <> 0 else coalesce(t.total, 0) <> 0 end as opera,
+           exists (select 1 from public.objetivos_feriados f
+                    where f.fecha = l.fecha and (f.local is null or upper(f.local) = l.local)) as feriado
+      from bases l
+      left join todas t on t.local = l.local and t.fecha = l.base_usada
+      left join cargados c on c.local = l.local and c.fecha = l.fecha
+      left join meses_cargados mc on mc.local = l.local and mc.mes_obj = l.mes_obj
+     where l.pct is not null or mc.local is not null
   )
   select a.local, a.fecha, a.base, a.vb, a.pct,
          case when a.feriado then null
