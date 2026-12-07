@@ -353,26 +353,26 @@ export default function StockVenta() {
               y la tabla de artículos sube debajo de las otras dos, sin dejar hueco. */}
           {(() => {
             const tarjeta = (d: DimSV, limite?: number) => {
-                const [, t] = DIMS.find((x) => x[0] === d)!
-                return <Barras key={d} titulo={t} filas={listo.por[d]} limite={limite} etiqueta={(x) => etiqueta(d, x)}
-                  elegidos={tild[d] ?? VACIO} onTildar={(cod) => tildar(d, cod)} onLimpiar={() => destildar(d)} />
-              }
+              const [, t] = DIMS.find((x) => x[0] === d)!
+              return <Barras key={d} titulo={t} filas={listo.por[d]} limite={limite} etiqueta={(x) => etiqueta(d, x)}
+                elegidos={tild[d] ?? VACIO} onTildar={(cod) => tildar(d, cod)} onLimpiar={() => destildar(d)} />
+            }
             return (
               <div className="mb-4 grid items-start gap-3 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
                 <section className="min-w-0 rounded-2xl border border-line bg-surface p-3 lg:col-span-2">
-              <div className="mb-2 flex flex-wrap items-center gap-3">
-                <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
-                  <Boxes size={15} style={{ color: cPor }} aria-hidden /> Stock y venta por…
-                </h2>
-                <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cStock }} />Stock + tránsito</span>
-                <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cVenta }} />Cantidad venta</span>
-                {nTild > 0 && (
-                  <button type="button" onClick={() => destildar()} className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25">
-                    Quitar {nTild} tildado{nTild > 1 ? 's' : ''} ✕
-                  </button>
-                )}
-                <span className="ml-auto text-[11px] text-sub">Tocá una barra para filtrar el resto de la pantalla; tocala de nuevo para volver a ver todo (pasá el mouse para ver el % vendido).</span>
-              </div>
+                  <div className="mb-2 flex flex-wrap items-center gap-3">
+                    <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
+                      <Boxes size={15} style={{ color: cPor }} aria-hidden /> Stock y venta por…
+                    </h2>
+                    <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cStock }} />Stock + tránsito</span>
+                    <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cVenta }} />Cantidad venta</span>
+                    {nTild > 0 && (
+                      <button type="button" onClick={() => destildar()} className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25">
+                        Quitar {nTild} tildado{nTild > 1 ? 's' : ''} ✕
+                      </button>
+                    )}
+                    <span className="ml-auto text-[11px] text-sub">Tocá una barra para filtrar el resto de la pantalla; tocala de nuevo para volver a ver todo (pasá el mouse para ver el % vendido).</span>
+                  </div>
                   <div className="grid gap-3 md:grid-cols-2">
                     <div className="space-y-3">{tarjeta('local', 30)}</div>
                     <div className="space-y-3">
@@ -391,74 +391,74 @@ export default function StockVenta() {
                   {tarjeta('linea', 6)}
                   {tarjeta('temp', 6)}
                 </section>
-              <section className="min-w-0 self-start rounded-2xl border border-line bg-surface p-3 lg:col-span-2">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
-                    <PackageSearch size={15} style={{ color: cTabla }} aria-hidden /> Artículo › color › talle
-                  </h2>
-                  <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-sub">
-                    <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar artículo o descripción"
-                      className="h-8 w-56 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" />
-                    Mostrar
-                    <select value={top} onChange={(e) => setTop(Number(e.target.value))} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
-                      <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option><option value={1000}>1000</option>
-                    </select>
+                <section className="min-w-0 self-start rounded-2xl border border-line bg-surface p-3 lg:col-span-2">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
+                      <PackageSearch size={15} style={{ color: cTabla }} aria-hidden /> Artículo › color › talle
+                    </h2>
+                    <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-sub">
+                      <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar artículo o descripción"
+                        className="h-8 w-56 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" />
+                      Mostrar
+                      <select value={top} onChange={(e) => setTop(Number(e.target.value))} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
+                        <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option><option value={1000}>1000</option>
+                      </select>
+                    </div>
                   </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[820px] text-[12.5px] tabular-nums [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
-                    <thead className="text-[10px] uppercase tracking-wider text-sub">
-                      <tr className="border-b border-line">
-                        <th className="px-2 py-1.5 text-left">Artículo</th>
-                        <th className="px-2 py-1.5 text-right">Stock</th>
-                        <th className="px-2 py-1.5 text-right">Tránsito</th>
-                        <th className="px-2 py-1.5 text-right">Stock + tráns.</th>
-                        <th className="px-2 py-1.5 text-right">Vendido</th>
-                        <th className="px-2 py-1.5 text-right">Venta $</th>
-                        <th className="px-2 py-1.5 text-right">% vendido</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {listo.arts.map((a: ArtSV) => {
-                        const p = vendido(a.unid, a.stock + a.tra)
-                        const ab = abiertos.has(a.cod)
-                        return [
-                          <tr key={a.cod} className="cursor-pointer border-b border-line hover:bg-white/[.04]" onClick={() => alternar(a.cod)}>
-                            <td className="max-w-[420px] truncate px-2 py-1.5 text-ink" title={`${a.cod} · ${a.nom}`}>
-                              <span className="text-sub">{ab ? '▾' : '▸'}</span> <b>{a.cod}</b> <span className="text-sub">{a.nom}</span>
-                            </td>
-                            <td className="px-2 py-1.5 text-right text-ink">{num(a.stock)}</td>
-                            <td className="px-2 py-1.5 text-right text-amber-300">{a.tra ? num(a.tra) : ''}</td>
-                            <td className="px-2 py-1.5 text-right font-semibold text-ink">{num(a.stock + a.tra)}</td>
-                            <td className="px-2 py-1.5 text-right text-lime-300">{num(a.unid)}</td>
-                            <td className="px-2 py-1.5 text-right text-ink">{millones(a.monto)}</td>
-                            <td className="px-2 py-1.5 text-right text-ink">{p == null ? '—' : pct1(p)}</td>
-                          </tr>,
-                          ...(ab ? a.skus.map((s) => {
-                            const ps = vendido(s.unid, s.stock + s.tra)
-                            return (
-                              <tr key={`${a.cod}|${s.col}|${s.tal}`} className="border-b border-line bg-white/[.02] text-[12px]">
-                                <td className="py-1 pl-8 pr-2 text-sub">{s.col || '—'}{s.coln ? ` ${s.coln}` : ''} · talle <b className="text-ink">{s.tal || '—'}</b></td>
-                                <td className="px-2 py-1 text-right text-ink">{num(s.stock)}</td>
-                                <td className="px-2 py-1 text-right text-amber-300">{s.tra ? num(s.tra) : ''}</td>
-                                <td className="px-2 py-1 text-right text-ink">{num(s.stock + s.tra)}</td>
-                                <td className="px-2 py-1 text-right text-lime-300">{num(s.unid)}</td>
-                                <td />
-                                <td className="px-2 py-1 text-right text-sub">{ps == null ? '—' : pct1(ps)}</td>
-                              </tr>
-                            )
-                          }) : []),
-                        ]
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="mt-2 text-[11px] text-sub">
-                  {num(listo.arts.length)} de {num(listo.encontrados)} artículos, de los que más se vendieron. Tocá un artículo para abrirlo por color y talle.
-                  Stock = stock de hoy de cada base (COMB); tránsito = lo que viaja hacia esa base; vendido = unidades vendidas menos devueltas en el período.
-                  Stock de las {new Date(listo.stock_al).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada media hora).
-                </p>
-              </section>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[820px] text-[12.5px] tabular-nums [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
+                      <thead className="text-[10px] uppercase tracking-wider text-sub">
+                        <tr className="border-b border-line">
+                          <th className="px-2 py-1.5 text-left">Artículo</th>
+                          <th className="px-2 py-1.5 text-right">Stock</th>
+                          <th className="px-2 py-1.5 text-right">Tránsito</th>
+                          <th className="px-2 py-1.5 text-right">Stock + tráns.</th>
+                          <th className="px-2 py-1.5 text-right">Vendido</th>
+                          <th className="px-2 py-1.5 text-right">Venta $</th>
+                          <th className="px-2 py-1.5 text-right">% vendido</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {listo.arts.map((a: ArtSV) => {
+                          const p = vendido(a.unid, a.stock + a.tra)
+                          const ab = abiertos.has(a.cod)
+                          return [
+                            <tr key={a.cod} className="cursor-pointer border-b border-line hover:bg-white/[.04]" onClick={() => alternar(a.cod)}>
+                              <td className="max-w-[420px] truncate px-2 py-1.5 text-ink" title={`${a.cod} · ${a.nom}`}>
+                                <span className="text-sub">{ab ? '▾' : '▸'}</span> <b>{a.cod}</b> <span className="text-sub">{a.nom}</span>
+                              </td>
+                              <td className="px-2 py-1.5 text-right text-ink">{num(a.stock)}</td>
+                              <td className="px-2 py-1.5 text-right text-amber-300">{a.tra ? num(a.tra) : ''}</td>
+                              <td className="px-2 py-1.5 text-right font-semibold text-ink">{num(a.stock + a.tra)}</td>
+                              <td className="px-2 py-1.5 text-right text-lime-300">{num(a.unid)}</td>
+                              <td className="px-2 py-1.5 text-right text-ink">{millones(a.monto)}</td>
+                              <td className="px-2 py-1.5 text-right text-ink">{p == null ? '—' : pct1(p)}</td>
+                            </tr>,
+                            ...(ab ? a.skus.map((s) => {
+                              const ps = vendido(s.unid, s.stock + s.tra)
+                              return (
+                                <tr key={`${a.cod}|${s.col}|${s.tal}`} className="border-b border-line bg-white/[.02] text-[12px]">
+                                  <td className="py-1 pl-8 pr-2 text-sub">{s.col || '—'}{s.coln ? ` ${s.coln}` : ''} · talle <b className="text-ink">{s.tal || '—'}</b></td>
+                                  <td className="px-2 py-1 text-right text-ink">{num(s.stock)}</td>
+                                  <td className="px-2 py-1 text-right text-amber-300">{s.tra ? num(s.tra) : ''}</td>
+                                  <td className="px-2 py-1 text-right text-ink">{num(s.stock + s.tra)}</td>
+                                  <td className="px-2 py-1 text-right text-lime-300">{num(s.unid)}</td>
+                                  <td />
+                                  <td className="px-2 py-1 text-right text-sub">{ps == null ? '—' : pct1(ps)}</td>
+                                </tr>
+                              )
+                            }) : []),
+                          ]
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-2 text-[11px] text-sub">
+                    {num(listo.arts.length)} de {num(listo.encontrados)} artículos, de los que más se vendieron. Tocá un artículo para abrirlo por color y talle.
+                    Stock = stock de hoy de cada base (COMB); tránsito = lo que viaja hacia esa base; vendido = unidades vendidas menos devueltas en el período.
+                    Stock de las {new Date(listo.stock_al).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada media hora).
+                  </p>
+                </section>
               </div>
             )
           })()}
