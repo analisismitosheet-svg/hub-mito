@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { lazy, Suspense, type ReactNode } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import ErrorPantalla, { CargandoPantalla } from '@/components/ErrorPantalla'
 import { AuthProvider } from '@/context/AuthContext'
 import ProtectedRoute from '@/components/ProtectedRoute'
 import PermissionRoute from '@/components/PermissionRoute'
@@ -129,10 +130,25 @@ const ChatIa = lazy(() => import('@/pages/ChatIa'))
 const TareasTablero = lazy(() => import('@/pages/TareasTablero'))
 const PreciosPublicos = lazy(() => import('@/pages/PreciosPublicos'))
 
+/**
+ * Red de contención de todas las rutas: un error al dibujar o un archivo de pantalla que no
+ * baja ya no deja la app en blanco (antes las pantallas diferidas sin <Suspense> propio,
+ * como el Organizador de tareas, dejaban todo vacío mientras bajaban). Al cambiar de ruta se limpia el error (sin remontar las pantallas).
+ */
+function Contencion({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  return (
+    <ErrorPantalla ruta={pathname}>
+      <Suspense fallback={<CargandoPantalla />}>{children}</Suspense>
+    </ErrorPantalla>
+  )
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <Contencion>
         <Routes>
           <Route path="/login" element={<Login />} />
           {/* Ingreso de empleados: legajo + contraseña asignada por el admin */}
@@ -1230,6 +1246,7 @@ export default function App() {
             }
           />
         </Routes>
+        </Contencion>
       </BrowserRouter>
     </AuthProvider>
   )
