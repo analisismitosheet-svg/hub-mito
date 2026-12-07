@@ -167,7 +167,7 @@ export interface PedidoPrecios {
 export const pedirPrecios = (p: PedidoPrecios, signal?: AbortSignal) => postAnalisis<Precios>({ modo: 'precios', ...p }, signal)
 
 /* ---------------- Supervisores (Power BI SUPERVISORES) ---------------- */
-/** [local, vendedor, artículo o material, promo, semana (índice de semanas), unidades, $, promos] */
+/** [local, vendedor, artículo / material / «art|color|talle», promo, semana (índice de semanas), unidades, $, promos] */
 export type FilaSup = [string, string, string, string, number, number, number, number]
 export type Supervisores =
   | { estado: 'calculando'; desde: string; hasta: string }
@@ -177,12 +177,14 @@ export type Supervisores =
       hasta: string
       recortado: boolean
       calculado: string
-      nivel: 'art' | 'mat'
+      nivel: 'art' | 'mat' | 'sku'
       filas: FilaSup[]
       semanas: string[]
       vendedores: Record<string, string>
       promos: Record<string, string>
       nombres: Record<string, string>
+      /** con nivel 'sku': nombre de cada color */
+      colores?: Record<string, string>
       fallidas: { base: string; error: string }[]
       opciones?: Record<DimFiltro, OpcionFiltro[]> | null
     }
@@ -190,8 +192,9 @@ export interface PedidoSupervisores {
   desde: string
   hasta: string
   filtros: PedidoAnalisis['filtros']
-  /** 'art' = por artículo (zapas), 'mat' = por material (vendedores) */
-  nivel: 'art' | 'mat'
+  /** 'art' = por artículo (zapas), 'mat' = por material (vendedores), 'sku' = artículo|color|talle de los que empiezan con pre */
+  nivel: 'art' | 'mat' | 'sku'
+  pre?: string
   /** 'fuera' = sin web ni pv 1 (vendedores), 'local' = la web (pv 39) como local «WEB» (zapas) */
   web: 'fuera' | 'local'
   opciones?: boolean

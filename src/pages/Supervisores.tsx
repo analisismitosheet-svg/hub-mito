@@ -10,6 +10,7 @@ import type { OpcionFiltro } from '@/lib/reparto'
 import { I, useLegajos, useSupervisores, type Listo } from '@/components/supervisores/datos'
 import Vendedores from '@/components/supervisores/Vendedores'
 import Zapas, { type ConfigZapas } from '@/components/supervisores/Zapas'
+import ArticulosSR from '@/components/supervisores/ArticulosSR'
 
 /**
  * Locales > Supervisores (/supervisores, permiso supervisores.view): réplica del Power BI SUPERVISORES.
@@ -18,12 +19,13 @@ import Zapas, { type ConfigZapas } from '@/components/supervisores/Zapas'
  *   Zapas CF       · calzado Captain Fin (MOCF) temporada Continuo: locales, semanas, artículo × local CF, vendedores
  *   Zapas Converse · calzado Converse (ID) temporada Continuo, en los locales Indonesia
  *   CF Vendedores  · vendedores de los Captain Fin con la comisión del legajo
+ *   SR             · artículos que empiezan con SR (u otro comienzo): local › vendedor › SKU (color y talle)
  * Datos: Puente SQL, accion 'supervisores' (puente-sql/sql/supervisores.sql): venta de Dragon por local, vendedor
  * (FVEN = legajo), artículo y promo (PROMDET). Puesto, clasificación y comisión: legajo en RR. HH. (supervisores_legajos).
  */
 
-type Pestana = 'vendedores' | 'zapas_cf' | 'zapas_conv' | 'cf_vend'
-const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_cf', 'Zapas CF'], ['zapas_conv', 'Zapas Converse'], ['cf_vend', 'CF Vendedores']]
+type Pestana = 'vendedores' | 'zapas_cf' | 'zapas_conv' | 'cf_vend' | 'sr'
+const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_cf', 'Zapas CF'], ['zapas_conv', 'Zapas Converse'], ['cf_vend', 'CF Vendedores'], ['sr', 'SR']]
 const LOCALES_CF = ['CFD', 'CFPO', 'CFR4', 'CFR9', 'CFRA']
 // como los filtros de página del PBI: sin depósitos, mayorista, Polo 52 ni MITOSHD / GRALPAZ en las zapas
 const FUERA_ZAPAS = [...NO_MINORISTAS, 'MITOSHD', 'GRALPAZ']
@@ -51,6 +53,11 @@ export default function Supervisores() {
   const [hasta, setHasta] = useState(() => rango('mes')[1])
   const [locSel, setLocSel] = useState<Set<string>>(new Set())
   const [opciones, setOpciones] = useState<Record<string, OpcionFiltro[]> | null>(null)
+  // pestaña SR: comienzo del código de artículo (por defecto SR)
+  const [pre, setPre] = useState('SR')
+  const [preD, setPreD] = useState('SR')
+  useEffect(() => { const t = setTimeout(() => setPreD(pre.trim().toUpperCase()), 600); return () => clearTimeout(t) }, [pre])
+  const preOk = /^[A-Z0-9]{1,20}$/.test(preD)
   const legajos = useLegajos()
   useEffect(() => { sessionStorage.setItem('sup_pestana', pestana); setLocSel(new Set()) }, [pestana])
 
@@ -64,11 +71,12 @@ export default function Supervisores() {
     const base = { desde, hasta, opciones: !opciones }
     if (pestana === 'vendedores') return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } }
     if (pestana === 'cf_vend') return { ...base, nivel: 'mat', web: 'fuera', filtros: { locales: LOCALES_CF } }
+    if (pestana === 'sr') return preOk ? { ...base, nivel: 'sku', pre: preD, web: 'local', filtros: { excluir: NO_MINORISTAS } } : null
     if (!tempContinuo) return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } } // primero las opciones
     const zap = { mat: ['1'], temp: [tempContinuo] }
     if (pestana === 'zapas_cf') return { ...base, nivel: 'art', web: 'local', filtros: { ...zap, prov: ['MOCF'], excluir: FUERA_ZAPAS } }
     return { ...base, nivel: 'art', web: 'local', filtros: { ...zap, prov: ['ID'], excluir: [...FUERA_ZAPAS, ...LOCALES_CF] } }
-  }, [pestana, desde, hasta, opciones, tempContinuo])
+  }, [pestana, desde, hasta, opciones, tempContinuo, preD, preOk])
 
   const { datos, calculando, cargando, error, recargar } = useSupervisores(pedido)
   useEffect(() => { if (datos?.opciones && !opciones) setOpciones(datos.opciones as Record<string, OpcionFiltro[]>) }, [datos, opciones])
@@ -121,6 +129,13 @@ export default function Supervisores() {
           <span className="text-xs text-sub">a</span>
           <input type="date" value={hasta} max={ayerISO()} onChange={(e) => { setRapido(''); setHasta(e.target.value) }} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" />
         </div>
+        {pestana === 'sr' && (
+          <label className="flex flex-col text-[11px] font-semibold uppercase tracking-wider text-sub">
+            Artículos que empiezan con
+            <input value={pre} onChange={(e) => setPre(e.target.value.toUpperCase())} maxLength={20}
+              className={`mt-1 h-9 w-28 rounded-lg border bg-surface2 px-2 text-sm font-semibold normal-case text-ink ${preOk || !pre ? 'border-line' : 'border-red-500'}`} />
+          </label>
+        )}
         <div className="w-60">
           <FiltroDesplegable titulo="Local" todos="Todos" opciones={localesDe.map((l) => ({ id: l, label: l }))} valor={locSel} onChange={setLocSel} />
         </div>
@@ -145,10 +160,12 @@ export default function Supervisores() {
           {pestana === 'cf_vend' && <Vendedores datos={filtrados} legajos={legajos} nombreMat={nombreMat} colores={coloresVen} comisiones />}
           {pestana === 'zapas_cf' && <Zapas datos={filtrados} legajos={legajos} cfg={cfgCF} />}
           {pestana === 'zapas_conv' && <Zapas datos={filtrados} legajos={legajos} cfg={cfgConv} />}
+          {pestana === 'sr' && <ArticulosSR datos={filtrados} legajos={legajos} pre={preD} colores={{ loc: cLoc, kpi: [cTop, cTabla, cLoc, cVen, cMat] }} />}
           <p className="mb-6 text-[11px] text-sub">
             Del {fechaCorta(filtrados.desde)} al {fechaCorta(filtrados.hasta)} · venta con IVA, devoluciones restando · leído a las{' '}
             {new Date(filtrados.calculado).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada 10 minutos).
             {pestana.startsWith('zapas') && ' Calzado (material 1) de temporada Continuo; la web (punto de venta 39) cuenta como local WEB.'}
+            {pestana === 'sr' && ` Artículos cuyo código empieza con ${preD}, sin depósitos ni mayorista.`}
             {(pestana === 'vendedores' || pestana === 'cf_vend') && ' Sin la web (punto de venta 39) ni el punto de venta 1, como el Power BI.'}
           </p>
         </>

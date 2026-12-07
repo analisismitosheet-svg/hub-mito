@@ -889,17 +889,20 @@ function crear(deps) {
   /* ------------------------------ supervisores (Power BI SUPERVISORES) ------------------------------ */
 
   const SQL_SUPER = path.join(__dirname, 'sql', 'supervisores.sql')
+  const SQL_SUPER_SKU = path.join(__dirname, 'sql', 'supervisores-sku.sql')
   const SUPER_MAX_DIAS = 93
   const supers = new Map()
 
-  async function leerSupervisores(desde, hasta) {
-    const { filas, bases } = await leerPorBase(fs.readFileSync(SQL_SUPER, 'utf8'), { desde, hasta }, DEPOSITOS_BASE)
+  /** pre = comienzo de código: lee por SKU (color y talle) solo esos artículos (pestaña SR) */
+  async function leerSupervisores(desde, hasta, pre = '') {
+    const sqlTxt = fs.readFileSync(pre ? SQL_SUPER_SKU : SQL_SUPER, 'utf8')
+    const { filas, bases } = await leerPorBase(sqlTxt, pre ? { desde, hasta, art: pre } : { desde, hasta }, DEPOSITOS_BASE)
     const n = filas.length
     const d = {
       en: Date.now(), n, bases,
       l: new Int16Array(n), pv: new Int16Array(n), v: new Int32Array(n), a: new Int32Array(n), p: new Int32Array(n), f: new Int32Array(n),
       c: new Int32Array(n), m: new Float64Array(n), pr: new Float64Array(n),
-      vens: [], vnom: new Map(), promos: [], pdesc: new Map(),
+      vens: [], vnom: new Map(), promos: [], pdesc: new Map(), sku: pre ? new Array(n) : null,
     }
     const vIdx = new Map(), pIdx = new Map()
     const idx = (mapa, lista, k) => { let i = mapa.get(k); if (i == null) { i = lista.length; lista.push(k); mapa.set(k, i) } return i }
@@ -910,6 +913,7 @@ function crear(deps) {
       d.v[i] = idx(vIdx, d.vens, `${ven}`)
       if (r.vnom && !d.vnom.has(ven)) d.vnom.set(ven, txt(r.vnom))
       d.a[i] = idxArt(txt(r.art)); d.p[i] = idx(pIdx, d.promos, promo)
+      if (d.sku) d.sku[i] = `${txt(r.art)}|${txt(r.col)}|${txt(r.tal)}`
       if (r.pdesc && !d.pdesc.has(promo)) d.pdesc.set(promo, txt(r.pdesc))
       d.f[i] = diasEntre(desde, txt(r.f))
       d.c[i] = Number(r.cant) || 0; d.m[i] = Number(r.monto) || 0; d.pr[i] = Number(r.prom) || 0
@@ -919,7 +923,8 @@ function crear(deps) {
 
   /**
    * accion 'supervisores': venta por local, vendedor, artículo (o material) y promo, con la semana.
-   * body: { desde, hasta, filtros (tipificaciones, locales, excluir), nivel: 'art'|'mat', web: 'fuera'|'local' }
+   * body: { desde, hasta, filtros (tipificaciones, locales, excluir), nivel: 'art'|'mat'|'sku', pre (con 'sku'), web: 'fuera'|'local' }
+   *   nivel 'sku': la clave es «art|color|talle» y solo entran los artículos que empiezan con pre (sql/supervisores-sku.sql).
    *   web 'fuera' (páginas de vendedores del PBI): sin los puntos de venta 1 y 39 ni el 94 de CFD.
    *   web 'local' (páginas de zapas): el punto de venta 39 cuenta como el local «WEB»; el 94 de CFD afuera.
    * -> { estado: 'calculando' } | { estado: 'listo', filas: [[local, ven, art|mat, promo, semana, unid, monto, promos]],
@@ -930,10 +935,13 @@ function crear(deps) {
     const q = normalizar(body)
     const original = q.desde
     if (diasEntre(q.desde, q.hasta) >= SUPER_MAX_DIAS) q.desde = sumarDia(q.hasta, -(SUPER_MAX_DIAS - 1))
-    const x = cacheLectura(supers, `${q.desde}|${q.hasta}`, () => leerSupervisores(q.desde, q.hasta), 10 * 60_000)
+    const nivel = body?.nivel === 'art' || body?.nivel === 'sku' ? body.nivel : 'mat'
+    // nivel 'sku': solo los artículos que empiezan con «pre» (letras y números), por color y talle
+    const pre = nivel === 'sku' ? txt(body?.pre).toUpperCase() : ''
+    if (nivel === 'sku' && !/^[A-Z0-9]{1,20}$/.test(pre)) throw new Error('Falta el comienzo del código de artículo (pre)')
+    const x = cacheLectura(supers, `${q.desde}|${q.hasta}|${pre}`, () => leerSupervisores(q.desde, q.hasta, pre), 10 * 60_000)
     const d = await esperar(x)
     if (!d) return { estado: 'calculando', desde: q.desde, hasta: q.hasta }
-    const nivel = body?.nivel === 'art' ? 'art' : 'mat'
     const web = body?.web === 'local' ? 'local' : 'fuera'
     const artOk = pruebaArt(q, { conCamino: false })
     const locOk = pruebaLocal(q, { conCamino: false })
@@ -950,8 +958,8 @@ function crear(deps) {
         l = 'WEB'
         if ((q.locales && !q.locales.has('WEB')) || q.excluir.has('WEB')) continue
       } else if (!locOk[d.l[i]]) continue
-      const k3 = nivel === 'art' ? arts[d.a[i]] : info(d.a[i])[POS.mat]
-      if (nivel === 'art') artsVistos.add(d.a[i])
+      const k3 = nivel === 'sku' ? d.sku[i] : nivel === 'art' ? arts[d.a[i]] : info(d.a[i])[POS.mat]
+      if (nivel !== 'mat') artsVistos.add(d.a[i])
       const sem = Math.floor(d.f[i] / 7)
       const k = `${l}|${d.v[i]}|${k3}|${d.p[i]}|${sem}`
       let y = acc.get(k)
@@ -967,6 +975,7 @@ function crear(deps) {
       vendedores: Object.fromEntries(d.vnom),
       promos: Object.fromEntries(d.pdesc),
       nombres: Object.fromEntries([...artsVistos].map((ai) => [arts[ai], info(ai)[POS.nombre] ?? ''])),
+      ...(nivel === 'sku' ? { colores: Object.fromEntries([...new Set(filas.map((y) => y[2].split('|')[1]))].map((c) => [c, nombreColor(c)])) } : {}),
       fallidas: d.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
       ...(body?.opciones ? { opciones: await deps.opciones().catch(() => null) } : {}),
     }

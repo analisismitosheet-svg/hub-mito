@@ -96,7 +96,7 @@ export default async function handler(req: Req, res: Res) {
     buscar: body.buscar, gran: body.gran, top: body.top, forzar: body.forzar === true, opciones: body.opciones === true,
   } : body.modo === 'supervisores' ? {
     // Locales > Supervisores: venta por vendedor, artículo/material y promo (accion 'supervisores')
-    accion: 'supervisores', desde: body.desde, hasta: body.hasta, filtros: body.filtros, nivel: body.nivel, web: body.web, opciones: body.opciones === true,
+    accion: 'supervisores', desde: body.desde, hasta: body.hasta, filtros: body.filtros, nivel: body.nivel, pre: body.pre, web: body.web, opciones: body.opciones === true,
   } : body.modo === 'plan' ? {
     // Compras > Planificación de compras (accion 'planificacion_compras', puente-sql/planificacion.js)
     accion: 'planificacion_compras',
