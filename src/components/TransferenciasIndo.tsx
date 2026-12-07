@@ -30,7 +30,10 @@ interface Sku {
   color: string
   talle: string
   descripcion: string
+  /** Primera caja del mapeo (agrupa y ordena) */
   caja: number | null
+  /** Todas las cajas donde está mapeado el artículo (de menor a mayor) */
+  cajas: number[]
   renglones: Renglon[]
   total: number
 }
@@ -194,7 +197,7 @@ export default function TransferenciasIndo({
 
   const codigos = useMemo(() => renglones.map((r) => String(r.articulo ?? '')), [renglones])
   const cajas = useCajasMapeo(codigos)
-  const cajaDe = useCallback((art: string | null) => cajas.get(norm(art))?.[0] ?? null, [cajas])
+  const cajasDe = useCallback((art: string | null) => cajas.get(norm(art)) ?? [], [cajas])
 
   const armarSkus = useCallback(
     (rs: Renglon[]): Sku[] => {
@@ -209,7 +212,8 @@ export default function TransferenciasIndo({
             color: String(r.color ?? '').trim(),
             talle: String(r.talle ?? '').trim(),
             descripcion: String(r.descripcion ?? '').replace(/^\(\)\s*/, ''),
-            caja: cajaDe(r.articulo),
+            caja: cajasDe(r.articulo)[0] ?? null,
+            cajas: cajasDe(r.articulo),
             renglones: [],
             total: 0,
           }
@@ -226,7 +230,7 @@ export default function TransferenciasIndo({
           compararTalles(a.talle, b.talle),
       )
     },
-    [cajaDe],
+    [cajasDe],
   )
 
   const skus = useMemo(() => armarSkus(renglones), [armarSkus, renglones])
@@ -235,7 +239,7 @@ export default function TransferenciasIndo({
     (s: Sku, q: string) => {
       if (!q) return true
       const num = /^\d+$/.test(q) ? Number(q) : null
-      return (num != null && s.caja === num) || `${s.articulo} ${s.color} ${s.talle} ${s.descripcion}`.toUpperCase().includes(q)
+      return (num != null && s.cajas.includes(num)) || `${s.articulo} ${s.color} ${s.talle} ${s.descripcion}`.toUpperCase().includes(q)
     },
     [],
   )
@@ -391,6 +395,14 @@ export default function TransferenciasIndo({
             <span className={`text-[15px] font-semibold text-ink ${est === 'hecho' ? 'line-through' : ''}`}>{s.articulo}</span>
             {s.color && <Chip tono="color">{s.color}</Chip>}
             {s.talle && <Chip tono="talle">{fmtTalle(s.talle)}</Chip>}
+            {s.cajas.length > 1 && (
+              <span
+                className="inline-flex items-center gap-1 rounded-md bg-orange-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-orange-400"
+                title={`Mapeado en ${s.cajas.length} cajas`}
+              >
+                <Package size={11} aria-hidden /> También caja {s.cajas.filter((c) => c !== s.caja).join(' · ')}
+              </span>
+            )}
             {extra}
           </span>
           {s.descripcion && <span className="block truncate text-xs text-sub">{s.descripcion}</span>}

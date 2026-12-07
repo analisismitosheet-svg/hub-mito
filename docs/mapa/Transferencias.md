@@ -77,6 +77,7 @@
 - **Repos Depósito** (`TransferenciaDepositoLote.tsx`): la grilla artículos × locales se cambió por **«Por local»**: una tarjeta por destino con su avance y, al tocarla, `src/components/LocalTransferDeposito.tsx` (lo que falta **agrupado por caja** del Mapeo de cajas, de menor a mayor; «Sin caja» al final). Se escanea con lector, se escribe el código o se usa la cámara (`transferencia_escanear_deposito`, 1 lectura = 1 unidad, deshacer) o se tilda ✓/✕/Todo, como Mi repo del mayorista.
 - El mismo panel lo usa **Mi repo del Depósito** (`TransferenciasDeposito.tsx`). Es solo del área Depósito.
 - `deposito_transferencias()` ahora devuelve `escaneadas` (`sql/deposito_transferencias.sql`, aplicado).
+- **Mi repo de Depósito Indo** (`src/components/TransferenciasIndo.tsx`, 07/12/2026): un artículo mapeado en varias cajas se agrupa por la primera y la fila muestra el chip naranja «También caja X · Y» con las demás (antes solo se veía la primera). Buscar un número de caja encuentra el SKU en cualquiera de sus cajas.
 
 ## Depósito Indo arranca de cero (30/11/2026)
 - Lo pendiente de Indo antes del viernes 27/11 eran pruebas: `private.deposito_desde('INDO')` = 28/11 00:00 (`sql/deposito_indo_desde.sql`, aplicado). Mi repo (`transferencias_deposito_items`), Repos Depósito (`deposito_transferencias`) y la campana (`transferencias_de_mi_ubicacion`) ignoran los lotes cargados antes. No se borró ni marcó nada: los locales siguen viendo esos lotes. La primera repo real es la del lunes 30/11 (CASCADA 27-11, 28-11 y 29-11, corte de `TransferenciasIndo.tsx`).
