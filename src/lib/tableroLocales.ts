@@ -30,6 +30,8 @@ export interface Billete { billete: string; cantidad: number; total: number }
 export interface Cobro {
   local: string; codigo: string; fecha: string; hora: string; factura: string; valor: string; valorDesc: string | null
   recibi: number; recargo: number; totalFactura: number; vendedor: string
+  /** el comprobante está en la base pero sin cobros (VAL): la réplica copió uno sin el otro */
+  sinCobros?: boolean
 }
 export interface RespErrores { filas: Cobro[]; recortado: boolean; fallidos: Array<{ local: string; error: string }> }
 export interface ArticuloComp { articulo: string; descripcion: string | null; color: string; talle: string; unidades: number; precio: number; monto: number; dtoPromo: number }

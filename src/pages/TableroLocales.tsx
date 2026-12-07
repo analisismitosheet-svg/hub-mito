@@ -703,6 +703,9 @@ function DetalleLocal({ fila, nombre, objetivos, concepto, setConcepto, concepto
 
 /* =========================== ERRORES DE CAJA =========================== */
 
+/** filtro de la hoja: comprobantes que llegaron a la réplica sin sus cobros */
+const SIN_COBROS = '__sin_cobros'
+
 function HojaErrores({ desde, hasta, locales, nombre }: { desde: string; hasta: string; locales: string[]; nombre: (c: string) => string }) {
   const { datos, cargando, error, cargar } = useCarga<RespErrores>(() => cargarErrores(desde, hasta, locales), [desde, hasta, locales.join(',')])
   const [valor, setValor] = useState('')
@@ -714,11 +717,14 @@ function HojaErrores({ desde, hasta, locales, nombre }: { desde: string; hasta: 
   const todas = useMemo(() => datos?.filas ?? [], [datos])
   const valores = useMemo(() => {
     const m = new Map<string, string>()
-    for (const f of todas) m.set(f.valor, f.valorDesc ?? '')
+    for (const f of todas) if (!f.sinCobros) m.set(f.valor, f.valorDesc ?? '')
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es', { numeric: true }))
   }, [todas])
+  const sinCobros = useMemo(() => todas.filter((f) => f.sinCobros), [todas])
   const q = buscar.trim().toUpperCase()
-  const filas = todas.filter((f) => (!valor || f.valor === valor) && (!q || f.factura.toUpperCase().includes(q)))
+  const filas = todas.filter(
+    (f) => (!valor || (valor === SIN_COBROS ? f.sinCobros : !f.sinCobros && f.valor === valor)) && (!q || f.factura.toUpperCase().includes(q)),
+  )
   const varios = new Set(todas.map((f) => f.local)).size > 1 || locales.length !== 1
 
   useEffect(() => {
@@ -738,7 +744,21 @@ function HojaErrores({ desde, hasta, locales, nombre }: { desde: string; hasta: 
     { t: 'Fecha', v: (f) => f.fecha, r: (f) => fechaAr(f.fecha) },
     { t: 'Hora', v: (f) => f.hora, r: (f) => hhmm(f.hora) },
     { t: 'Comprobante', v: (f) => f.factura },
-    { t: 'Valor', v: (f) => `${f.valor} - ${f.valorDesc ?? ''}` },
+    {
+      t: 'Valor',
+      v: (f) => (f.sinCobros ? 'SIN COBROS EN LA RÉPLICA' : `${f.valor} - ${f.valorDesc ?? ''}`),
+      r: (f) =>
+        f.sinCobros ? (
+          <span
+            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400"
+            title="El comprobante está en la base, pero sus cobros no llegaron a la réplica. En Dragon están."
+          >
+            Sin cobros en la réplica
+          </span>
+        ) : (
+          `${f.valor} - ${f.valorDesc ?? ''}`
+        ),
+    },
     { t: 'Recibido', n: true, v: (f) => f.recibi, r: (f) => pesos(f.recibi), suma: sumaPesos((f) => f.recibi) },
     { t: 'Recargo', n: true, v: (f) => f.recargo, r: (f) => pesos(f.recargo), suma: sumaPesos((f) => f.recargo) },
     { t: 'Total factura', n: true, v: (f) => f.totalFactura, r: (f) => pesos(f.totalFactura) },
@@ -763,6 +783,7 @@ function HojaErrores({ desde, hasta, locales, nombre }: { desde: string; hasta: 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <select value={valor} onChange={(e) => setValor(e.target.value)} className="h-9 rounded-lg border border-line bg-surface px-2 text-sm text-ink" aria-label="Valor">
           <option value="">Todos los valores</option>
+          {sinCobros.length > 0 && <option value={SIN_COBROS}>⚠ Sin cobros en la réplica ({sinCobros.length})</option>}
           {valores.map(([v, d]) => (
             <option key={v} value={v}>{v} - {d}</option>
           ))}
@@ -772,6 +793,12 @@ function HojaErrores({ desde, hasta, locales, nombre }: { desde: string; hasta: 
       {datos && datos.fallidos.length > 0 && (
         <p className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
           No se pudo leer: {datos.fallidos.map((f) => `${nombre(f.local)} (${f.error})`).join(' · ')}
+        </p>
+      )}
+      {sinCobros.length > 0 && (
+        <p className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+          {sinCobros.length === 1 ? 'Hay 1 comprobante' : `Hay ${sinCobros.length} comprobantes`} sin cobros en la réplica ({pesos(sinCobros.reduce((a, f) => a + f.totalFactura, 0))}): el comprobante llegó pero sus cobros no. En Dragon están; se ven acá cuando la réplica los copie.{' '}
+          <button type="button" onClick={() => setValor(SIN_COBROS)} className="font-semibold underline">Ver cuáles</button>
         </p>
       )}
       {datos && (

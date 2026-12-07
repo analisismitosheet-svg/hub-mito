@@ -19,7 +19,8 @@
  *   venta   = renglones de comprobantes no anulados, sin remitos ni vendedores web (999, 992);
  *             las notas de crédito restan.
  *   caja    = cobros (VAL) de comprobantes no anulados, sin remitos (salvo DEVOLUCION) ni vendedor 999.
- *   errores = cobros por comprobante, no anulados y sin remitos.
+ *   errores = cobros por comprobante, no anulados y sin remitos; los comprobantes con total y sin ningún
+ *             cobro en la base salen igual, con sinCobros (la réplica a veces copia uno sin el otro).
  * Cache 60 s por pedido. Cada base tiene su tope de tiempo: si una falla, el resto responde igual.
  */
 
@@ -182,17 +183,20 @@ SELECT CONVERT(char(10), cc.FECHA, 23) AS fecha, MIN(RTRIM(cc.HALTAFW)) AS hora 
       l,
       `DECLARE @d date = CONVERT(date, @desde, 23), @h date = DATEADD(day, 1, CONVERT(date, @hasta, 23));
        SELECT TOP 2000 RTRIM(c.CODIGO) AS codigo, CONVERT(char(10), c.FFCH, 23) AS fecha, RTRIM(c.HALTAFW) AS hora, RTRIM(c.DESCFW) AS factura,
-              RTRIM(val.JJCO) AS valor, RTRIM(x.CLNOM) AS valorDesc,
-              val.JJRECIB * ${SIGNO} AS recibi, val.RECMONTO * ${SIGNO} AS recargo, val.JJTOTFAC * ${SIGNO} AS totalFactura,
-              RTRIM(c.FVEN) AS vendedor
-         FROM ${Z}.VAL val
-         JOIN ${Z}.COMPROBANTEV c ON c.CODIGO = val.JJNUM
+              ISNULL(RTRIM(val.JJCO), '') AS valor, RTRIM(x.CLNOM) AS valorDesc,
+              ISNULL(val.JJRECIB, 0) * ${SIGNO} AS recibi, ISNULL(val.RECMONTO, 0) * ${SIGNO} AS recargo,
+              ISNULL(val.JJTOTFAC, c.FTOTAL) * ${SIGNO} AS totalFactura,
+              RTRIM(c.FVEN) AS vendedor, CASE WHEN val.JJNUM IS NULL THEN 1 ELSE 0 END AS sinCobros
+         FROM ${Z}.COMPROBANTEV c
+         LEFT JOIN ${Z}.VAL val ON val.JJNUM = c.CODIGO
          LEFT JOIN ${Z}.XVAL x ON x.CLCOD = val.JJCO
         WHERE c.FFCH >= @d AND c.FFCH < @h AND c.ANULADO = 0 AND c.DESCFW NOT LIKE '%REMITO%'
+          AND (val.JJNUM IS NOT NULL OR c.FTOTAL <> 0)
         ORDER BY c.FFCH DESC, c.HALTAFW DESC;`,
       { desde, hasta },
     )
-    return filas.map((f) => ({ ...f, local: l.cod, recibi: num(f.recibi), recargo: num(f.recargo), totalFactura: num(f.totalFactura) }))
+    // sinCobros: el comprobante está pero sus cobros (VAL) no; pasa cuando la réplica copió uno sin el otro
+    return filas.map((f) => ({ ...f, local: l.cod, recibi: num(f.recibi), recargo: num(f.recargo), totalFactura: num(f.totalFactura), sinCobros: f.sinCobros === 1 }))
   }
 
   async function errores(body) {
