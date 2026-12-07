@@ -125,7 +125,7 @@ export default function RepartoTransferencias() {
   const [resultado, setResultado] = useState<string | null>(null)
   // lo que da MITO -> pedidos de venta en Dragon
   const [motivos, setMotivos] = useState<MotivoDragon[] | null>(null)
-  const [motivo, setMotivo] = useState('VTD')
+  const [motivo, setMotivo] = useState('RPC') // RPC = REPOSICION CLIENTES en Dragon
   const [obsDragon, setObsDragon] = useState('')
   const [estDragon, setEstDragon] = useState<CargaDragon | null>(null)
   const [errDragon, setErrDragon] = useState<string | null>(null)
@@ -136,7 +136,7 @@ export default function RepartoTransferencias() {
   const [resCli, setResCli] = useState<ClienteDragon[]>([])
   const [buscandoCli, setBuscandoCli] = useState(false)
   const [listaCliAbierta, setListaCliAbierta] = useState(false)
-  const [motivoCli, setMotivoCli] = useState('')
+  const [motivoCli, setMotivoCli] = useState('RPC')
   const [obsCli, setObsCli] = useState('')
   const obsCliEditada = useRef(false)
   const obsLoteEditada = useRef(false)
@@ -894,7 +894,7 @@ export default function RepartoTransferencias() {
                     <div className="mt-3 flex flex-wrap items-end gap-3">
                       <label className="text-[11px] font-medium uppercase tracking-wider text-sub/80">
                         Motivo
-                        <SelectBuscable valor={motivo} onChange={setMotivo} opciones={(motivos ?? [{ cod: 'VTD', pedidos: 0 }]).map((m) => m.cod)} />
+                        <SelectBuscable valor={motivo} onChange={setMotivo} opciones={(motivos ?? [{ cod: 'RPC', pedidos: 0 }]).map((m) => m.cod)} />
                       </label>
                       <label className="min-w-[260px] flex-1 text-[11px] font-medium uppercase tracking-wider text-sub/80">
                         Observación del pedido <span className="normal-case tracking-normal">(la ve Dragon · no se carga dos veces la misma)</span>
