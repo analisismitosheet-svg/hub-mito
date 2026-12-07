@@ -8,7 +8,7 @@ import { FILTROS } from '@/lib/reparto'
 import { Seg, millones, num, pct1, fechaCorta } from '@/components/analisisVentas/comun'
 import {
   NO_MINORISTAS, ayerISO, ordenTalle, pedirStockVenta, sumarDias,
-  type ArtSV, type DimFiltro, type DimSV, type FilaSV, type PedidoAnalisis, type StockVenta as Datos,
+  type ArtSV, type DimFiltro, type DimSelSV, type DimSV, type FilaSV, type PedidoAnalisis, type StockVenta as Datos,
 } from '@/lib/analisisVentas'
 
 /**
@@ -166,17 +166,17 @@ export default function StockVenta() {
   const [top, setTop] = useState(100)
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set())
   // lo tildado en las tarjetas (filtro cruzado como el PBI: cada tarjeta respeta lo tildado en las otras)
-  const [tild, setTild] = useState<Partial<Record<DimSV, Set<string>>>>({})
-  const tildar = (d: DimSV, cod: string) => setTild((p) => {
+  const [tild, setTild] = useState<Partial<Record<DimSelSV, Set<string>>>>({})
+  const tildar = (d: DimSelSV, cod: string) => setTild((p) => {
     const n = new Set(p[d] ?? [])
     if (n.has(cod)) n.delete(cod)
     else n.add(cod)
     return { ...p, [d]: n }
   })
-  const destildar = (d?: DimSV) => setTild((p) => (d ? { ...p, [d]: new Set<string>() } : {}))
+  const destildar = (d?: DimSelSV) => setTild((p) => (d ? { ...p, [d]: new Set<string>() } : {}))
   const selPedido = useMemo(() => {
-    const o: Partial<Record<DimSV, string[]>> = {}
-    for (const [d, v] of Object.entries(tild) as [DimSV, Set<string>][]) if (v?.size) o[d] = [...v].sort()
+    const o: Partial<Record<DimSelSV, string[]>> = {}
+    for (const [d, v] of Object.entries(tild) as [DimSelSV, Set<string>][]) if (v?.size) o[d] = [...v].sort()
     return o
   }, [tild])
   const nTild = Object.values(selPedido).reduce((a, v) => a + (v?.length ?? 0), 0)
@@ -396,6 +396,7 @@ export default function StockVenta() {
                     <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
                       <PackageSearch size={15} style={{ color: cTabla }} aria-hidden /> Artículo › color › talle
                     </h2>
+                    {!!tild.art?.size && <Destildar n={tild.art.size} onClick={() => destildar('art')} />}
                     <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-sub">
                       <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar artículo o descripción"
                         className="h-8 w-56 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" />
@@ -422,10 +423,16 @@ export default function StockVenta() {
                         {listo.arts.map((a: ArtSV) => {
                           const p = vendido(a.unid, a.stock + a.tra)
                           const ab = abiertos.has(a.cod)
+                          const si = !!tild.art?.has(a.cod)
                           return [
-                            <tr key={a.cod} className="cursor-pointer border-b border-line hover:bg-white/[.04]" onClick={() => alternar(a.cod)}>
-                              <td className="max-w-[420px] truncate px-2 py-1.5 text-ink" title={`${a.cod} · ${a.nom}`}>
-                                <span className="text-sub">{ab ? '▾' : '▸'}</span> <b>{a.cod}</b> <span className="text-sub">{a.nom}</span>
+                            <tr key={a.cod} className={`cursor-pointer border-b border-line transition-opacity hover:bg-white/[.04] ${tono(si, !!tild.art?.size)}`}
+                              onClick={() => tildar('art', a.cod)} aria-selected={si}
+                              title={`${si ? 'Tocá para destildar' : 'Tocá para filtrar la pantalla por este artículo'} · ${a.cod} · ${a.nom}`}>
+                              <td className="max-w-[420px] truncate px-2 py-1.5 text-ink">
+                                <button type="button" className="mr-1 rounded px-1 text-sub hover:bg-white/10 hover:text-ink"
+                                  onClick={(e) => { e.stopPropagation(); alternar(a.cod) }} title={ab ? 'Cerrar colores y talles' : 'Abrir por color y talle'}
+                                  aria-expanded={ab}>{ab ? '▾' : '▸'}</button>
+                                <b className={si ? 'text-sky-200' : ''}>{si && '✓ '}{a.cod}</b> <span className="text-sub">{a.nom}</span>
                               </td>
                               <td className="px-2 py-1.5 text-right text-ink">{num(a.stock)}</td>
                               <td className="px-2 py-1.5 text-right text-amber-300">{a.tra ? num(a.tra) : ''}</td>
@@ -454,7 +461,7 @@ export default function StockVenta() {
                     </table>
                   </div>
                   <p className="mt-2 text-[11px] text-sub">
-                    {num(listo.arts.length)} de {num(listo.encontrados)} artículos, de los que más se vendieron. Tocá un artículo para abrirlo por color y talle.
+                    {num(listo.arts.length)} de {num(listo.encontrados)} artículos, de los que más se vendieron. Tocá un artículo para filtrar el resto de la pantalla (otra vez para destildarlo); ▸ lo abre por color y talle.
                     Stock = stock de hoy de cada base (COMB); tránsito = lo que viaja hacia esa base; vendido = unidades vendidas menos devueltas en el período.
                     Stock de las {new Date(listo.stock_al).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada media hora).
                   </p>

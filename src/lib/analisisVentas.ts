@@ -104,6 +104,8 @@ export const pedirComparativo = (p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'fi
 
 /* ---------------- Stock y venta ---------------- */
 export type DimSV = 'local' | 'prov' | 'mat' | 'col' | 'grupo' | 'tal' | 'gen' | 'flia' | 'linea' | 'temp'
+/** lo que se puede tildar en Stock y venta: las tarjetas y los artículos de la tabla */
+export type DimSelSV = DimSV | 'art'
 export interface FilaSV { cod: string; nom: string; stock: number; tra: number; unid: number; monto: number }
 export interface SkuSV { col: string; coln: string; tal: string; stock: number; tra: number; unid: number }
 export interface ArtSV { cod: string; nom: string; prov: string; stock: number; tra: number; unid: number; monto: number; skus: SkuSV[] }
@@ -130,7 +132,7 @@ export const pedirStockVenta = (
     top: number
     opciones?: boolean
     /** lo tildado en las tarjetas: cada tarjeta respeta lo de las otras (filtro cruzado) */
-    sel?: Partial<Record<DimSV, string[]>>
+    sel?: Partial<Record<DimSelSV, string[]>>
   },
   signal?: AbortSignal,
 ) => postAnalisis<StockVenta>({ modo: 'stock_venta', ...p }, signal)

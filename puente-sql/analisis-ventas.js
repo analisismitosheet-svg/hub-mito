@@ -1048,6 +1048,7 @@ function crear(deps) {
    * body: { desde, hasta, filtros, camino, buscar, top, sel }
    *   sel: { dim: [cods] } lo tildado en las tarjetas (como el filtro cruzado del PBI): los KPIs y la tabla de artículos
    *   respetan todo lo tildado; cada tarjeta respeta lo tildado en las OTRAS, así la tocada sigue mostrando todos sus valores.
+   *   sel.art: artículos tildados en la tabla (filtran KPIs y tarjetas; la tabla sigue mostrando todos, con los tildados siempre).
    * -> { estado: 'calculando' } | { estado: 'listo', kpis, por: { dim: [{cod, nom, stock, tra, unid, monto}] }, arts: [...], ... }
    */
   async function accionStockVenta(body) {
@@ -1064,7 +1065,7 @@ function crear(deps) {
     const buscar = txt(body?.buscar).toUpperCase().slice(0, 60)
     const top = Math.min(1000, Math.max(20, Number(body?.top) || 100))
     // selección de las tarjetas: [dim, Set(cods)] (valores de hasta 60 caracteres; '' = «sin dato»)
-    const sel = DIMS_SV
+    const sel = [...DIMS_SV, 'art']
       .map((d) => [d, Array.isArray(body?.sel?.[d]) ? new Set(body.sel[d].map((v) => txt(v)).filter((v) => v.length <= 60).slice(0, 200)) : null])
       .filter(([, v]) => v && v.size)
     /** -1 = pasa toda la selección; índice en sel de la única dimensión que no pasa; -2 = no pasa dos o más */
@@ -1099,10 +1100,15 @@ function crear(deps) {
       if (!st && !tr) continue
       const inf = info(f.a[i])
       const col = cols[f.o[i]], tal = tals[f.t[i]]
-      const clave = (d) => (d === 'local' ? locales[f.l[i]] : d === 'col' ? col : d === 'tal' ? tal : inf[POS[d]])
+      const clave = (d) => (d === 'local' ? locales[f.l[i]] : d === 'col' ? col : d === 'tal' ? tal : d === 'art' ? arts[f.a[i]] : inf[POS[d]])
       const mal = sel.length ? fallaSel(clave) : -1
       if (mal === -2) continue
-      if (mal >= 0) { const d = sel[mal][0]; const y = fila(d, clave(d)); y.stock += st; y.tra += tr; continue }
+      if (mal >= 0) {
+        const d = sel[mal][0]
+        if (d === 'art') { const [a, s] = sku(f.a[i], col, tal); a.stock += st; a.tra += tr; s.stock += st; s.tra += tr }
+        else { const y = fila(d, clave(d)); y.stock += st; y.tra += tr }
+        continue
+      }
       for (const d of DIMS_SV) {
         const y = fila(d, clave(d)); y.stock += st; y.tra += tr
       }
@@ -1112,9 +1118,15 @@ function crear(deps) {
     }
     // venta del período
     const faltan = recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => {
-      const mal = sel.length ? fallaSel((d) => claveVenta(d, r, i)) : -1
+      const cv = (d) => (d === 'art' ? arts[r.a[i]] : claveVenta(d, r, i))
+      const mal = sel.length ? fallaSel(cv) : -1
       if (mal === -2) return
-      if (mal >= 0) { const d = sel[mal][0]; const y = fila(d, claveVenta(d, r, i)); y.unid += r.c[i]; y.monto += r.m[i]; return }
+      if (mal >= 0) {
+        const d = sel[mal][0]
+        if (d === 'art') { const [a, s] = sku(r.a[i], cols[r.o[i]], tals[r.t[i]]); a.unid += r.c[i]; a.monto += r.m[i]; s.unid += r.c[i]; s.monto += r.m[i] }
+        else { const y = fila(d, cv(d)); y.unid += r.c[i]; y.monto += r.m[i] }
+        return
+      }
       for (const d of DIMS_SV) { const y = fila(d, claveVenta(d, r, i)); y.unid += r.c[i]; y.monto += r.m[i] }
       const [a, s] = sku(r.a[i], cols[r.o[i]], tals[r.t[i]])
       a.unid += r.c[i]; a.monto += r.m[i]; s.unid += r.c[i]; s.monto += r.m[i]
@@ -1131,7 +1143,10 @@ function crear(deps) {
     let lista = [...porArt.values()].filter((a) => a.stock || a.tra || a.unid)
     if (buscar) lista = lista.filter((a) => arts[a.ai].toUpperCase().includes(buscar) || info(a.ai)[0].toUpperCase().includes(buscar))
     const encontrados = lista.length
-    lista = lista.sort((a, b) => b.unid - a.unid || (b.stock + b.tra) - (a.stock + a.tra)).slice(0, top)
+    lista = lista.sort((a, b) => b.unid - a.unid || (b.stock + b.tra) - (a.stock + a.tra))
+    // los artículos tildados siempre van, aunque queden fuera del top
+    const artSel = sel.find(([d]) => d === 'art')?.[1]
+    lista = [...lista.slice(0, top), ...(artSel ? lista.slice(top).filter((a) => artSel.has(arts[a.ai])) : [])]
     return {
       estado: 'listo', desde: q.desde, hasta: q.hasta, stock_al: new Date(f.en).toISOString(), con_transito: f.tra.some((v) => v > 0),
       kpis: { stock: tot.stock, tra: tot.tra, unid: tot.unid, monto: Math.round(tot.monto) },
