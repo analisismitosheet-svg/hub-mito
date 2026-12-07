@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Download, Loader2, Shirt } from 'lucide-react'
+import { ChevronDown, Download, Loader2, Shirt } from 'lucide-react'
 import type { ArticulosVendidos as Datos, ArtVendido, OpcionesArts, SkuVendido } from '@/lib/analisisVentas'
 
 /**
@@ -54,6 +54,9 @@ export default function ArticulosVendidos({
   periodo: string
   onElegir: (cod: string, label: string) => void
 }) {
+  // plegado por defecto (ocupa mucha pantalla); se recuerda lo último que eligió
+  const [abierto, setAbierto] = useState(() => localStorage.getItem('av_arts_abierto') === '1')
+  const alternar = () => setAbierto((a) => { localStorage.setItem('av_arts_abierto', a ? '0' : '1'); return !a })
   const [vista, setVista] = useState<Vista>('lista')
   const [nivel, setNivel] = useState<Nivel>('tal')
   const [buscar, setBuscar] = useState(op.buscar)
@@ -88,16 +91,23 @@ export default function ArticulosVendidos({
 
   return (
     <section className="mb-4 rounded-2xl border border-line bg-surface p-3">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
-          <Shirt size={15} style={{ color }} aria-hidden /> Artículos vendidos
+      <div className={`flex flex-wrap items-center gap-2 ${abierto ? 'mb-2' : ''}`}>
+        <h2>
+          <button type="button" onClick={alternar} aria-expanded={abierto}
+            className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub hover:text-ink">
+            <ChevronDown size={15} className={`transition-transform ${abierto ? '' : '-rotate-90'}`} aria-hidden />
+            <Shirt size={15} style={{ color }} aria-hidden /> Artículos vendidos
+          </button>
         </h2>
-        {cargando && <Loader2 size={14} className="animate-spin text-sub" />}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        {abierto && cargando && <Loader2 size={14} className="animate-spin text-sub" />}
+        {!abierto && <span className="text-[11px] text-sub">Tocá para ver artículo › color › talle</span>}
+        {abierto && <div className="ml-auto flex flex-wrap items-center gap-2">
           <Seg valor={vista} onChange={setVista} opciones={[['lista', 'Lista'], ['curva', 'Curva de talles']]} />
           {vista === 'lista' && <Seg valor={nivel} onChange={setNivel} opciones={[['art', 'Artículo'], ['col', '+ Color'], ['tal', '+ Talle']]} />}
-        </div>
+        </div>}
       </div>
+
+      {abierto && <>
 
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-sub">
         <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar artículo, descripción o color…"
@@ -263,6 +273,7 @@ export default function ArticulosVendidos({
           </p>
         </>
       )}
+      </>}
     </section>
   )
 }
