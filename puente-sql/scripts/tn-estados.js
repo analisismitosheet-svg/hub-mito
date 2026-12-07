@@ -10,6 +10,13 @@
  * Retiro en 9 de Julio (no viaja; pedido del usuario 04/12): la factura en Dragon ya lo deja
  * «Listo para retirar»; retirado en Transporte -> Entregado.
  *
+ * Envíos por MiPack (pedido del usuario 07/12/2026; antes se marcaban a mano en Tiendanube):
+ *   factura en Dragon (PV 39)                               -> «En preparación» (IN_PREPARATION)
+ *   9 de Julio escanea el membrete al entregárselo a MiPack -> «Enviado»        (DISPATCHED)
+ * El membrete MiPack sale del hub con QR 9DEJU2-WEB<pedido>-9DEJU2-SI (no viaja por Transporte).
+ * «Entregado» no se sabe (MiPack no avisa): si alguien lo marca a mano en Tiendanube, se respeta.
+ * En el hub van con base MIPACK; niveles 0 sin factura · 1 en preparación · 3 enviado · 4 entregado.
+ *
  *   node scripts/tn-estados.js             mueve los estados (tarea «MITO - Estados Tiendanube», cada 1 min)
  *   node scripts/tn-estados.js --simular   solo muestra lo que haría, no toca Tiendanube
  *   node scripts/tn-estados.js --pedido=N  solo ese pedido, sin mirar la memoria (botón «Actualizar estado
@@ -45,7 +52,10 @@ const PEDIDO = (() => {
   return n && Number.isInteger(n) && n > 0 ? n : null
 })()
 const NOMBRE_NIVEL = { 0: 'Por empaquetar', 1: 'En preparación', 2: 'En traslado', 3: 'Listo para retirar', 4: 'Entregado' }
+const NOMBRE_NIVEL_ENVIO = { 0: 'Por empaquetar', 1: 'En preparación', 3: 'Enviado', 4: 'Entregado' }
 const ORIGEN = '9DEJU2'
+const MIPACK = 'MIPACK' // «base» con la que van al hub los envíos por MiPack (no es una base de Transporte)
+const esMiPack = (opcion) => /mi ?pack/i.test(opcion ?? '')
 
 function leerEnv(archivo) {
   const out = {}
@@ -101,8 +111,16 @@ const baseDe = (opcion) => LOCALES.find(([re]) => re.test(opcion ?? ''))?.[1] ??
 const NIVEL = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 1, READY_FOR_PICKUP: 3, DELIVERED: 4 }
 if (TRASLADO) NIVEL[TRASLADO] = 2
 const ESTADO_DE = { 1: 'IN_PREPARATION', 2: TRASLADO, 3: 'READY_FOR_PICKUP', 4: 'DELIVERED' }
-const nivelDe = (status) => {
+// Envíos (MiPack): no hay traslado ni retiro; «enviado» ocupa el nivel 3 (barra llena en el hub)
+const NIVEL_ENVIO = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 1, DISPATCHED: 3, DELIVERED: 4 }
+const ESTADO_ENVIO = { 1: 'IN_PREPARATION', 3: 'DISPATCHED', 4: 'DELIVERED' }
+const nivelDe = (status, envio = false) => {
   const s = String(status ?? '').toUpperCase()
+  if (envio) {
+    if (s in NIVEL_ENVIO) return NIVEL_ENVIO[s]
+    anotar(`  estado desconocido de Tiendanube en un envío: ${s}`)
+    return 3
+  }
   if (s in NIVEL) return NIVEL[s]
   // Estado que no conocemos (seguramente el de «en traslado»): no se lo pisa hacia atrás
   anotar(`  estado desconocido de Tiendanube: ${s} (si es «en traslado», ponerlo en TN_ESTADO_TRASLADO)`)
@@ -142,19 +160,20 @@ async function tn(metodo, ruta, { params, cuerpo } = {}) {
   throw new Error(`Tiendanube ${ruta}: demasiados 429`)
 }
 
-/** Pedidos pagados de los últimos DIAS días que retiran en un local (9 de Julio incluido) */
-async function pedidosRetiro() {
+/** Pedidos pagados de los últimos DIAS días que retiran en un local (9 de Julio incluido) o van por MiPack */
+async function pedidosCircuito() {
   const desde = new Date(Date.now() - DIAS * 86400000).toISOString()
   const out = []
   for (let page = 1; page < 30; page++) {
     const filas = await tn('GET', '/orders', { params: { payment_status: 'paid', created_at_min: desde, per_page: 200, page } })
     if (!Array.isArray(filas) || filas.length === 0) break
     for (const o of filas) {
-      if (o.status === 'cancelled' || o.shipping_pickup_type !== 'pickup') continue
+      if (o.status === 'cancelled') continue
       const opcion = typeof o.shipping_option === 'string' ? o.shipping_option : o.shipping_option?.name
-      const base = baseDe(opcion)
+      const envio = o.shipping_pickup_type !== 'pickup'
+      const base = envio ? (esMiPack(opcion) ? MIPACK : null) : baseDe(opcion)
       if (!base) continue
-      out.push({ id: o.id, numero: Number(o.number), base, pago: String(o.gateway_id ?? '').trim() || null, pagadoAt: o.paid_at ? new Date(o.paid_at).toISOString() : null })
+      out.push({ id: o.id, numero: Number(o.number), base, envio, pago: String(o.gateway_id ?? '').trim() || null, pagadoAt: o.paid_at ? new Date(o.paid_at).toISOString() : null })
     }
     if (filas.length < 200) break
   }
@@ -213,7 +232,7 @@ async function facturados(pedidos) {
 }
 
 /* ---------------- Transporte: escaneos de los bultos WEB ---------------- */
-async function escaneos() {
+async function escaneos(mipack = new Set()) {
   const url = cfg('TRANSPORTE_URL')
   const key = cfg('TRANSPORTE_SERVICE_KEY')
   if (!url || !key) throw new Error('Falta TRANSPORTE_URL / TRANSPORTE_SERVICE_KEY en puente-sql/.env')
@@ -247,7 +266,10 @@ async function escaneos() {
     pedidoDe.set(b.codigo, n)
     if (b.destino_base_id === ORIGEN) en9.add(b.codigo)
     sumar(n, b.estado === 'RECIBIDO' || en9.has(b.codigo) ? 3 : 0, null)
-    if (b.retirado_en) {
+    // MiPack: si alguien lo marca retirado en Transporte es que se lo llevó MiPack (enviado, no entregado)
+    if (b.retirado_en && mipack.has(n)) {
+      sumar(n, 3, { evento: 'Entregado a MiPack', quien: usuarios.get(b.retirado_por)?.nombre ?? null, at: new Date(b.retirado_en).toISOString() })
+    } else if (b.retirado_en) {
       sumar(n, 4, { evento: 'Retirado por el cliente', quien: usuarios.get(b.retirado_por)?.nombre ?? null, at: new Date(b.retirado_en).toISOString() })
     }
   }
@@ -261,7 +283,8 @@ async function escaneos() {
       // El escaneo en 9 de Julio (usuario de local) no mueve el estado (nivel 0), solo queda como último evento.
       // Si retira en 9 de Julio no viaja: cualquier escaneo lo deja listo para retirar.
       const v = en9.has(x.codigo) || x.estado === 'RECIBIDO' ? 3 : u?.rol === 'TRANSPORTISTA' || u?.rol === 'CENTRAL' ? 2 : 0
-      const evento = en9.has(x.codigo) ? 'Escaneo 9 de Julio (listo para retirar)' : v === 3 ? 'Recibido en el local' : v === 2 ? 'Escaneo transporte' : 'Escaneo 9 de Julio'
+      // MiPack: el escaneo en 9 de Julio es cuando se lo entregan a MiPack -> enviado (nivel 3)
+      const evento = mipack.has(n) ? 'Entregado a MiPack' : en9.has(x.codigo) ? 'Escaneo 9 de Julio (listo para retirar)' : v === 3 ? 'Recibido en el local' : v === 2 ? 'Escaneo transporte' : 'Escaneo 9 de Julio'
       sumar(n, v, { evento, quien: u?.nombre ?? null, at: x.registrado_en ? new Date(x.registrado_en).toISOString() : null })
     }
   }
@@ -271,15 +294,18 @@ async function escaneos() {
 /* ---------------- Circuito ---------------- */
 /** PATCH del estado. Si Tiendanube no deja saltar directo (p. ej. de «por empaquetar» a «en traslado»),
  *  pasa por los estados intermedios (IN_PREPARATION, PACKED) y vuelve a intentar. */
-async function pasarA(orderId, fo, estado) {
+async function pasarA(orderId, fo, estado, envio = false) {
   const ruta = `/orders/${orderId}/fulfillment-orders/${fo.id}`
   try {
     await tn('PATCH', ruta, { cuerpo: { status: estado } })
   } catch (e) {
-    // Cadena de Tiendanube (el «en traslado» va antes de READY_FOR_PICKUP y no se usa de intermedio)
-    const orden = ['UNPACKED', 'IN_PREPARATION', 'PACKED', 'READY_FOR_PICKUP', 'DELIVERED']
+    // Cadena de Tiendanube (el «en traslado» va antes de READY_FOR_PICKUP y no se usa de intermedio).
+    // En los envíos: ... PACKED -> DISPATCHED -> DELIVERED (así lo hace el panel al «marcar como enviado»).
+    const orden = envio
+      ? ['UNPACKED', 'IN_PREPARATION', 'PACKED', 'DISPATCHED', 'DELIVERED']
+      : ['UNPACKED', 'IN_PREPARATION', 'PACKED', 'READY_FOR_PICKUP', 'DELIVERED']
     const desde = orden.indexOf(String(fo.status ?? '').toUpperCase())
-    const hasta = orden.includes(estado) ? orden.indexOf(estado) : orden.indexOf('READY_FOR_PICKUP')
+    const hasta = orden.includes(estado) ? orden.indexOf(estado) : orden.indexOf(envio ? 'DISPATCHED' : 'READY_FOR_PICKUP')
     const intermedios = desde < 0 || estado === 'IN_PREPARATION' ? [] : orden.slice(desde + 1, hasta).filter((x) => x !== estado)
     if (intermedios.length === 0) throw e
     anotar(`  #${orderId}: no deja pasar directo a ${estado} (${e.message.slice(0, 120)}); paso por ${intermedios.join(' → ')}`)
@@ -296,15 +322,16 @@ async function main() {
   const t0 = Date.now()
   const cache = leerCache()
 
-  const todos = await pedidosRetiro()
+  const todos = await pedidosCircuito()
   const pedidos = PEDIDO ? todos.filter((p) => p.numero === PEDIDO) : todos
   if (PEDIDO && pedidos.length === 0) {
-    // No es un retiro en un local (o es en 9 de Julio, no pagado, cancelado o de hace más de DIAS días)
-    anotar(`OK #${PEDIDO}: no es un retiro pagado en un local de los últimos ${DIAS} días; su estado no se mueve automáticamente`)
+    // No es un retiro en un local ni un envío MiPack (o no está pagado, está cancelado o es de hace más de DIAS días)
+    anotar(`OK #${PEDIDO}: no es un retiro en un local ni un envío MiPack pagado de los últimos ${DIAS} días; su estado no se mueve automáticamente`)
     return
   }
   let antesPedido = null // nivel que tenía en Tiendanube el pedido del botón
-  const [conFactura, nivelTransporte] = await Promise.all([facturados(pedidos), escaneos()])
+  const mipack = new Set(pedidos.filter((p) => p.base === MIPACK).map((p) => p.numero))
+  const [conFactura, nivelTransporte] = await Promise.all([facturados(pedidos), escaneos(mipack)])
   const filasHub = []
   const eventosHub = []
 
@@ -313,10 +340,13 @@ async function main() {
   for (const p of pedidos) {
     const tr = nivelTransporte.get(p.numero)
     const facturaAt = conFactura.get(p.numero) ?? null
-    // Factura: En preparación si viaja a otro local; si retira en 9 de Julio, ya queda listo para retirar
+    // Factura: En preparación si viaja a otro local o va por MiPack; si retira en 9 de Julio, ya queda listo para retirar
     const nivelFactura = p.base === ORIGEN ? 3 : 1
-    let meta = Math.max(facturaAt ? nivelFactura : 0, tr?.nivel ?? 0)
+    // MiPack: Transporte llega como mucho a «enviado» (3); «entregado» solo a mano en Tiendanube
+    let meta = Math.max(facturaAt ? nivelFactura : 0, p.envio ? Math.min(tr?.nivel ?? 0, 3) : tr?.nivel ?? 0)
     if (meta === 2 && !TRASLADO) meta = 1 // falta saber cómo se llama «en traslado» en la API
+    const nivelFo = (status) => nivelDe(status, p.envio)
+    const estadoDe = p.envio ? ESTADO_ENVIO : ESTADO_DE
     // Último paso que vio el circuito (escaneo de Transporte o la factura)
     const ultimo = tr?.ultimo ?? (facturaAt ? { evento: 'Factura Dragon', quien: null, at: new Date(facturaAt.at).toISOString() } : null)
     // Movimientos del pedido (Ventas web › Cruce con Dragon, detalle del pedido)
@@ -348,18 +378,18 @@ async function main() {
       let manoHist = null // cuándo Tiendanube llegó a ese nivel (status_history), para los marcados a mano
       for (const fo of Array.isArray(fos) ? fos : []) {
         for (const h of fo.status_history ?? []) {
-          const nh = NIVEL[String(h.to_status ?? '').toUpperCase()]
+          const nh = (p.envio ? NIVEL_ENVIO : NIVEL)[String(h.to_status ?? '').toUpperCase()]
           const at = h.happened_at ? new Date(h.happened_at).toISOString() : null
           if (nh != null && nh > meta && at && (!manoHist || nh > manoHist.n || (nh === manoHist.n && at < manoHist.at))) manoHist = { n: nh, at }
         }
-        if (PEDIDO) antesPedido = Math.max(antesPedido ?? 0, Math.min(nivelDe(fo.status), 4))
-        visto = Math.max(visto, Math.min(nivelDe(fo.status), 4))
-        if (nivelDe(fo.status) >= meta) continue
-        const estado = ESTADO_DE[meta]
+        if (PEDIDO) antesPedido = Math.max(antesPedido ?? 0, Math.min(nivelFo(fo.status), 4))
+        visto = Math.max(visto, Math.min(nivelFo(fo.status), 4))
+        if (nivelFo(fo.status) >= meta) continue
+        const estado = estadoDe[meta]
         if (SIMULAR) {
           anotar(`  #${p.numero} → ${p.base}: ${fo.status} → ${estado}`)
         } else {
-          await pasarA(p.id, fo, estado)
+          await pasarA(p.id, fo, estado, p.envio)
           anotar(`  #${p.numero} → ${p.base}: ${fo.status} → ${estado}`)
         }
         cambios++
@@ -390,15 +420,16 @@ async function main() {
   }
   if (PEDIDO) {
     const f = filasHub[0]
-    const ahora = f ? NOMBRE_NIVEL[f.nivel] ?? `nivel ${f.nivel}` : '—'
+    const nombres = pedidos[0]?.envio ? NOMBRE_NIVEL_ENVIO : NOMBRE_NIVEL
+    const ahora = f ? nombres[f.nivel] ?? `nivel ${f.nivel}` : '—'
     if (errores) { anotar(`ERROR: no se pudo actualizar el pedido #${PEDIDO} en Tiendanube`); process.exitCode = 1; return }
     const texto = cambios
-      ? `pasó de «${NOMBRE_NIVEL[antesPedido] ?? 'otro estado'}» a «${ahora}» en Tiendanube`
+      ? `pasó de «${nombres[antesPedido] ?? 'otro estado'}» a «${ahora}» en Tiendanube`
       : `ya estaba en «${ahora}» en Tiendanube (no hay un paso nuevo para avanzar)`
     anotar(`OK #${PEDIDO}: ${texto}`)
     return
   }
-  const linea = `${pedidos.length} retiros en locales, ${conFactura.size} facturados, ${nivelTransporte.size} escaneados en Transporte; ${cambios} cambios${errores ? `, ${errores} errores` : ''}; ${((Date.now() - t0) / 1000).toFixed(1)} s`
+  const linea = `${pedidos.length - mipack.size} retiros en locales y ${mipack.size} envíos MiPack, ${conFactura.size} facturados, ${nivelTransporte.size} escaneados en Transporte; ${cambios} cambios${errores ? `, ${errores} errores` : ''}; ${((Date.now() - t0) / 1000).toFixed(1)} s`
   if (errores) { anotar(`ERROR: ${linea}`); process.exitCode = 1 } else if (cambios || SIMULAR) anotar(`OK ${linea}`)
   else console.log(`OK ${linea}`)
 }

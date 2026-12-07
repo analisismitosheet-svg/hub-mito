@@ -2,7 +2,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useS
 import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, List, Loader2, Printer, RefreshCw, Repeat, Route, Search, Store, Truck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
-import { localRetiro, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
+import { esMiPack, localRetiro, MIPACK_WEB, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
 import type { MembreteImpreso, PedidoMembrete } from './MembretesWeb'
 
 // Plantilla de membretes con QR para Transporte (misma que Facturación fábrica)
@@ -85,7 +85,9 @@ function entregaDe(p: { envio_tipo: string | null; envio_opcion: string | null }
     const l = localRetiro(op)
     return l ? { tipo: 'retiro', lugar: l.nombre, local: l } : { tipo: 'punto', lugar: op || 'Punto de retiro' }
   }
-  const lugar = /e-?pick/i.test(op) ? 'E-Pick' : /\boca\b/i.test(op) ? 'OCA' : /mipack/i.test(op) ? 'MiPack' : op || 'Envío'
+  // MiPack: lleva membrete y entra al circuito de estados (factura -> En preparación, escaneo en 9 de Julio -> Enviado)
+  if (MIPACK_WEB.re.test(op)) return { tipo: 'envio', lugar: 'MiPack', local: MIPACK_WEB }
+  const lugar = /e-?pick/i.test(op) ? 'E-Pick' : /\boca\b/i.test(op) ? 'OCA' : op || 'Envío'
   return { tipo: 'envio', lugar }
 }
 const ESTADO_ENVIO: Record<string, string> = {
@@ -97,9 +99,12 @@ const estadoEnvio = (p: { estado_envio: string | null; envio_tipo: string | null
 // Circuito: factura Dragon -> En preparación · escaneo transportista -> En traslado ·
 // recibe el local -> Listo para retirar (el escaneo en 9 de Julio no mueve el estado)
 const PASOS_TN = ['Sin factura', 'En preparación', 'En traslado', 'Listo para retirar', 'Entregado']
+// Envíos MiPack: factura -> En preparación · escaneo en 9 de Julio al entregarlo a MiPack -> Enviado (nivel 3)
+const PASOS_ENVIO = ['Sin factura', 'En preparación', 'En preparación', 'Enviado', 'Entregado']
+const paso = (nivel: number, envio = false) => (envio ? PASOS_ENVIO : PASOS_TN)[Math.max(0, Math.min(4, nivel))]
 const COLOR_TN = ['bg-slate-400', 'bg-amber-500', 'bg-violet-500', 'bg-emerald-500', 'bg-emerald-600']
 const TEXTO_TN = ['text-sub', 'text-amber-500', 'text-violet-400', 'text-emerald-500', 'text-emerald-600']
-function EstadoTn({ tn }: { tn: PedidoCruce['tn'] }) {
+function EstadoTn({ tn, envio = false }: { tn: PedidoCruce['tn']; envio?: boolean }) {
   if (!tn) return <span className="text-sub">—</span>
   const n = Math.max(0, Math.min(4, tn.nivel))
   const hora = tn.at ? new Date(tn.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null
@@ -108,7 +113,7 @@ function EstadoTn({ tn }: { tn: PedidoCruce['tn'] }) {
       <div className="flex gap-0.5" aria-hidden>
         {[1, 2, 3].map((i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i <= n ? COLOR_TN[n] : 'bg-line'}`} />)}
       </div>
-      <span className={`mt-0.5 block text-[11px] font-semibold ${TEXTO_TN[n]}`}>{PASOS_TN[n]}</span>
+      <span className={`mt-0.5 block text-[11px] font-semibold ${TEXTO_TN[n]}`}>{paso(n, envio)}</span>
       {tn.evento && <span className="block max-w-[11rem] truncate text-[10px] text-sub">{hora ? `${hora} · ` : ''}{tn.quien ?? tn.evento}</span>}
     </div>
   )
@@ -131,7 +136,7 @@ function EnEsteEstado({ tn }: { tn: PedidoCruce['tn'] }) {
 }
 
 /** Movimientos del pedido en el circuito (detalle de la fila) */
-function Movimientos({ tn }: { tn: NonNullable<PedidoCruce['tn']> }) {
+function Movimientos({ tn, envio = false }: { tn: NonNullable<PedidoCruce['tn']>; envio?: boolean }) {
   return (
     <div className="min-w-0">
       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sub">Movimientos</p>
@@ -144,7 +149,7 @@ function Movimientos({ tn }: { tn: NonNullable<PedidoCruce['tn']> }) {
               <span className="min-w-0 flex-1">
                 <span className={n == null ? 'text-sub' : 'text-ink'}>{e.evento}{e.detalle ? ` · ${e.detalle}` : ''}</span>
                 <span className="block text-[11px] text-sub">
-                  {n != null ? `→ ${PASOS_TN[n]}` : e.evento.startsWith('Escaneo') ? 'no mueve el estado' : ''}{e.quien ? ` · ${e.quien}` : ''}
+                  {n != null ? `→ ${paso(n, envio)}` : e.evento.startsWith('Escaneo') ? 'no mueve el estado' : ''}{e.quien ? ` · ${e.quien}` : ''}
                 </span>
               </span>
               <span className="shrink-0 tabular-nums text-sub">{fechaHora(e.at)}</span>
@@ -152,7 +157,7 @@ function Movimientos({ tn }: { tn: NonNullable<PedidoCruce['tn']> }) {
           )
         })}
       </ul>
-      {tn.desde && <p className="mt-1 text-[11px] text-sub">En {PASOS_TN[Math.max(0, Math.min(4, tn.nivel))].toLowerCase()} desde {fechaHora(tn.desde)}</p>}
+      {tn.desde && <p className="mt-1 text-[11px] text-sub">{paso(tn.nivel, envio)} desde {fechaHora(tn.desde)}</p>}
     </div>
   )
 }
@@ -324,8 +329,9 @@ export default function CruceDragon() {
         const ua = a.validos[a.validos.length - 1], ub = b.validos[b.validos.length - 1]
         return `${ub?.fecha}${ub?.hora}`.localeCompare(`${ua?.fecha}${ua?.hora}`)
       }),
-      // Retiros en otro local todavía sin entregar, facturados o no (demorados arriba, listos al final)
-      seguimiento: vivos.filter((f) => f.tn && f.tn.nivel <= 3).sort((a, b) =>
+      // Retiros en otro local todavía sin entregar, facturados o no (demorados arriba, listos al final),
+      // y envíos MiPack que todavía no se entregaron a MiPack
+      seguimiento: vivos.filter((f) => f.tn && f.tn.nivel <= (esMiPack(f.entrega.local) ? 1 : 3)).sort((a, b) =>
         Number(demorado(b.tn)) - Number(demorado(a.tn)) || Number(a.tn!.nivel === 3) - Number(b.tn!.nivel === 3) ||
         (a.tn!.desde ?? '').localeCompare(b.tn!.desde ?? '')),
     }
@@ -373,7 +379,7 @@ export default function CruceDragon() {
     const ESTADO = ESTADO_TXT
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas.map((f) => ({
       Pedido: f.numero, Pagado: f.pagado_at ? new Date(f.pagado_at).toLocaleString('es-AR') : '', Cliente: f.cliente ?? '',
-      'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío', 'Estado en Tiendanube': f.tn ? PASOS_TN[Math.max(0, Math.min(4, f.tn.nivel))] : '',
+      'Medio de pago': f.medio_pago ?? '', Entrega: f.entrega.tipo === 'retiro' ? 'Retiro en local' : f.entrega.tipo === 'punto' ? 'Punto de retiro' : 'Envío', 'Estado en Tiendanube': f.tn ? paso(f.tn.nivel, esMiPack(f.entrega.local)) : '',
       'En ese estado desde': f.tn?.desde ? new Date(f.tn.desde).toLocaleString('es-AR') : '', Demorado: demorado(f.tn) ? 'Sí' : '',
       'Local / transporte': f.entrega.lugar, 'Estado del envío': estadoEnvio(f), 'Total Tiendanube': Number(f.total ?? 0), Estado: ESTADO[f.est], Motivo: f.motivo,
       Remito: f.remito == null ? '' : rem(f.remito), Comprobantes: f.comprobantes.map((c) => `${comp(c)}${c.anulado ? ' (anulado)' : ''}`).join(', '),
@@ -410,7 +416,7 @@ export default function CruceDragon() {
         </span>
         <span className="block text-[11px] text-sub">{estadoEnvio(f)}</span>
       </td>
-      <td className="px-3 py-2"><EstadoTn tn={f.tn} /></td></>
+      <td className="px-3 py-2"><EstadoTn tn={f.tn} envio={esMiPack(f.entrega.local)} /></td></>
     const pagado = <td className="whitespace-nowrap px-3 py-2 text-sub">{fechaHora(f.pagado_at)}</td>
     const total = <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-ink">{pesos(f.total)}</td>
     const comps = <td className="max-w-[16rem] px-3 py-2 font-mono text-xs text-ink">{f.comprobantes.map((c) => (
@@ -641,18 +647,19 @@ export default function CruceDragon() {
                               <p className="mt-2 text-xs text-sub">
                                 {f.medio_pago ?? '—'} · pagado {fechaHora(f.pagado_at)}
                                 {f.op ? ` · entró a Dragon ${diaCorto(f.op.fecha)} ${f.op.hora ?? ''}` : ' · no entró a Dragon'}
-                                {f.entrega.local && ` · retira en ${f.entrega.local.nombre}: ${f.entrega.local.direccion} (base ${f.entrega.local.base})`}
+                                {f.entrega.local && !esMiPack(f.entrega.local) && ` · retira en ${f.entrega.local.nombre}: ${f.entrega.local.direccion} (base ${f.entrega.local.base})`}
+                                {esMiPack(f.entrega.local) && ' · envío por MiPack: lo retira MiPack en 9 de Julio'}
                                 {f.retira && <span className="font-semibold text-ink"> · retira {f.retira}{f.retira_dni ? ` (DNI ${f.retira_dni})` : ''}</span>}
                               </p>
                               {f.entrega.local && (() => { const m = aMembrete(f); return m && (
                                 <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
                                   className="btn-press mt-2 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface2">
-                                  <Printer size={13} aria-hidden /> Membrete para Transporte{m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja, se marca retirado en Transporte)' : ''}
+                                  <Printer size={13} aria-hidden /> Membrete para Transporte{esMiPack(m.local) ? ' (MiPack: escanearlo en 9 de Julio al entregárselo a MiPack → Enviado)' : m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja, se marca retirado en Transporte)' : ''}
                                   {m.impreso && <span className="font-semibold text-amber-500">· ya impreso {fechaHora(m.impreso.ultima_at)}{m.impreso.ultima_por ? ` por ${m.impreso.ultima_por}` : ''}</span>}
                                 </button>
                               ) })()}
                               </div>
-                              {!!f.tn?.eventos?.length && <Movimientos tn={f.tn} />}
+                              {!!f.tn?.eventos?.length && <Movimientos tn={f.tn} envio={esMiPack(f.entrega.local)} />}
                               </div>
                             </td>
                           </tr>

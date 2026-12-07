@@ -35,6 +35,17 @@ export const localRetiro = (opcionEnvio: string | null | undefined) =>
   LOCALES_RETIRO.find((l) => l.re.test(opcionEnvio ?? '')) ?? null
 
 /**
+ * Envíos por MiPack (07/12/2026): también llevan membrete con QR, pero no viajan por Transporte
+ * (destino = 9 de Julio, como los que retiran ahí). 9 de Julio lo escanea al entregárselo a MiPack
+ * y el circuito de estados (puente-sql/scripts/tn-estados.js) lo pasa a «Enviado» en Tiendanube.
+ */
+export const MIPACK_WEB: LocalRetiro = {
+  re: /mi ?pack/i, nombre: 'Envío MiPack', base: ORIGEN_WEB,
+  direccion: 'Lo retira MiPack en 9 de Julio 130 · escanear al entregarlo',
+}
+export const esMiPack = (l: LocalRetiro | null | undefined) => l === MIPACK_WEB
+
+/**
  * Código del QR para la app de Transporte: ORIGEN-NRO-DESTINO-SI (SI = pedido web).
  * NRO = WEB + número del pedido. Siempre un bulto por pedido (pedido del usuario, 02/12/2026).
  * Ej.: 9DEJU2-WEB45221-NCEND2-SI
