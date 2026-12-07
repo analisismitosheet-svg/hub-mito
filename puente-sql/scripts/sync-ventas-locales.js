@@ -4,10 +4,11 @@
  *   node scripts/sync-ventas-locales.js          (últimos 10 días; si nunca corrió, todo desde 2024-12-20)
  *   node scripts/sync-ventas-locales.js --todo   (todo desde 2024-12-20)
  *
- * Venta = tickets + facturas electrónicas, netos: comprobantes TICKET%, FACTURAELECTRONICA% y
- * NOTADECREDITOELECTRONICA% no anulados (sin remitos), TOTAL = suma de FTOTAL × SIGNOMOV (las notas
- * de crédito vienen en positivo con SIGNOMOV -1, así restan) y TICKETS = cantidad de TICKETFACTURA +
- * FACTURAELECTRONICA. Es la misma venta que usaba el Excel de objetivos. La WEB (punto 39 de 9 de
+ * Venta = tickets + facturas, netos: comprobantes TICKET%, FACTURA% y NOTADECREDITO% no anulados
+ * (sin remitos), TOTAL = suma de FTOTAL × SIGNOMOV (las notas de crédito vienen en positivo con
+ * SIGNOMOV -1, así restan) y TICKETS = cantidad de TICKETFACTURA + FACTURA%. Desde el 07/12/2026
+ * FACTURA% / NOTADECREDITO% incluyen las manuales (no electrónicas, cuando no anda el fiscal), que
+ * Flexxus sí asienta como venta; antes solo entraban las *ELECTRONICA. La WEB (punto 39 de 9 de
  * Julio) es un local aparte, así que 9 de Julio no cuenta ese punto. Lee el COMPROBANTEV de cada base, solo lectura:
  * las replicadas en el SQL de esta PC (SQL2_*, usuario de Windows; ver BASES_LOCAL) y el resto en el principal (SQL_SERVER).
  *
@@ -48,8 +49,8 @@ const SUPABASE_ANON_KEY = cfg('SUPABASE_ANON_KEY') ?? envHub.VITE_SUPABASE_ANON_
  * Por defecto cuenta tickets y facturas electrónicas del local. Un local puede traer su propio
  * filtro: la WEB es el punto de venta 39 de la base de 9 de Julio (solo factura electrónica).
  */
-const VENTA = "(C.DESCFW LIKE 'TICKET%' OR C.DESCFW LIKE 'FACTURAELECTRONICA%' OR C.DESCFW LIKE 'NOTADECREDITOELECTRONICA%')"
-const WEB = "C.FPTOVEN = 39 AND (C.DESCFW LIKE 'FACTURAELECTRONICA%' OR C.DESCFW LIKE 'NOTADECREDITOELECTRONICA%')"
+const VENTA = "(C.DESCFW LIKE 'TICKET%' OR C.DESCFW LIKE 'FACTURA%' OR C.DESCFW LIKE 'NOTADECREDITO%')"
+const WEB = "C.FPTOVEN = 39 AND (C.DESCFW LIKE 'FACTURA%' OR C.DESCFW LIKE 'NOTADECREDITO%')"
 const LOCALES = {
   '9DEJULIO': { bases: ['DRAGONFISH_9DEJULIO', 'DRAGONFISH_9DEJUL2'], filtro: `${VENTA} AND C.FPTOVEN <> 39` },
   WEB: { bases: ['DRAGONFISH_9DEJULIO', 'DRAGONFISH_9DEJUL2'], filtro: WEB },
@@ -151,7 +152,7 @@ async function main() {
       .join(' UNION ALL ')
     const r = await p.request().input('desde', tipoFecha, desde).query(`
       SELECT CONVERT(varchar(10), T.F, 23) AS fecha, SUM(T.NETO) AS total,
-             COUNT(CASE WHEN T.DESCFW LIKE 'TICKETFACTURA%' OR T.DESCFW LIKE 'FACTURAELECTRONICA%' THEN 1 END) AS tickets
+             COUNT(CASE WHEN T.DESCFW LIKE 'TICKETFACTURA%' OR T.DESCFW LIKE 'FACTURA%' THEN 1 END) AS tickets
         FROM (${union}) AS T GROUP BY T.F`)
     for (const f of r.recordset) filas.push({ local, fecha: f.fecha, total: Number(f.total) || 0, tickets: Number(f.tickets) || 0 })
   }

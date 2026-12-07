@@ -23,3 +23,8 @@ Flujo: `src/lib/flexxus.ts` → `GET /api/sql/flexxus?consulta=…` (`src/lib/fl
 
 ## Desarrollo
 `mock-flexxus` en `.claude/launch.json` (`scripts/mock-flexxus.mjs`, :4179, apunta a la copia del puente en :3199); vite proxyea `/api/sql/flexxus`. Al tocar `flexxus.js` o `server.js` hay que reiniciar el puente.
+
+## Cruce con Dragon (07/12/2026)
+- Las ventas de los locales entran por asiento diario en `5101010xxx VENTAS <local>`; la web en `5101040001 VENTAS MINORISTA WEB`. Montos **sin IVA** (Dragon: `FTOTAL − FIMPUESTO`).
+- **Web**: Flexxus = **caja 9** de DRAGONFISH_9DEJUL2 (al centavo), no el punto de venta 39. Las facturas del pto 39 hechas en la caja 1 (facturas A a empresas, $ 763.058 en 2026) Flexxus las asienta en `5101010017 VENTAS 9 DE JULIO`; el hub (Objetivos, Tiendanube) las cuenta como web.
+- **9 de Julio**: Flexxus = todo lo que no es caja 9, incluidas las facturas **manuales** `FACTURA B 0065-…`. Por eso desde el 07/12/2026 el criterio de venta del hub suma `FACTURA%` / `NOTADECREDITO%` (ver [[Puente SQL y syncs]]).
