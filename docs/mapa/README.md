@@ -22,7 +22,9 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Franquicias]]: reposición diaria, propuesta, materiales; configuración en Sistemas
 - [[Mapeo depósito]]
 - [[Mapeo Polo 52]]: bultos que llegan a Polo 52 por posición (palet), con los artículos del remito
-- [[Análisis ventas]]: Compras (solo admin), venta por día/semana/mes/año, tickets y tipificaciones desde el puente
+- [[Análisis ventas]]: Compras (solo admin), venta por día/semana/mes/año, tickets y tipificaciones desde el puente; participación, canal, año contra año y rango horario
+- [[Stock y venta]]: Compras (solo admin), stock de hoy + tránsito contra la venta del período
+- [[Histórico de precios]]: Compras (solo admin), cambios de precio de Dragon (MODPRE/MODIPRECDET de INDOD)
 - [[Transferencias]]: reposiciones y estadísticas
 - [[Facturación, guías y notas de crédito]]
 - [[Informes por WhatsApp]]: Envío informes y reportes (Sistemas)
@@ -51,6 +53,8 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/deposito/reposicion-escaneo` | ReposicionEscaneo.tsx | [[Reposición por escaneo]] |
 | `/compras/ordenes?n=` | OrdenesCompra.tsx | [[Órdenes de compras]] |
 | `/compras/analisis-ventas` | AnalisisVentas.tsx | [[Análisis ventas]] |
+| `/compras/stock-venta` | StockVenta.tsx | [[Stock y venta]] |
+| `/compras/historico-precios` | HistoricoPrecios.tsx | [[Histórico de precios]] |
 | `/compras/planificacion` | PlanificacionCompras.tsx | [[Planificación de compras]] |
 | `/compras/ingresos-vuelan` | IngresosVuelan.tsx | [[Ingresos de mercadería]] |
 | `/compras/pedidos` | PedidosHub.tsx | [[Pedidos compra, venta y cancelaciones]] |

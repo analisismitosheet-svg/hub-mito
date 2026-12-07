@@ -5,6 +5,9 @@
  *   POST /api/sql/analisis-ventas  body: { modo: 'stock', fecha, dim, camino, filtros, buscar?, top? }  (Stock a una fecha)
  *   POST /api/sql/analisis-ventas  body: { modo: 'vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, vend_min?, forzar? }
  *     (Compras > Ingresos que vuelan: ingresos aceptados por los locales que se venden rápido)
+ *   POST /api/sql/analisis-ventas  body: { modo: 'horario' | 'comparativo' | 'stock_venta' | 'precios', ... }
+ *     (lo replicado del Power BI INDONESIA: rango horario, comparativo año contra año, Stock y venta, Histórico de precios;
+ *      'comparativo' también con objetivos.ver_todo)
  *   POST /api/sql/analisis-ventas  body: { modo: 'plan', forzar? }
  *     (Compras > Planificación de compras: stock, tránsito, costo y venta de 12 semanas por artículo)
  *     -> lo que arma el Puente SQL (accion 'analisis_ventas', puente-sql/analisis-ventas.js): KPIs, serie,
@@ -56,7 +59,14 @@ export default async function handler(req: Req, res: Res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
 
   const token = tokenDe(req.headers.authorization as string | undefined)
-  if (!token || !(await autorizado(token, [PERMISO]))) return res.status(401).json({ error: 'No autorizado' })
+  let modo = ''
+  try {
+    const b0 = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body ?? {}) as Record<string, unknown>
+    modo = typeof b0.modo === 'string' ? b0.modo : ''
+  } catch { /* se rechaza abajo */ }
+  // El comparativo año contra año también lo ve quien ve todos los objetivos (Locales > Objetivos)
+  const permisos = modo === 'comparativo' ? [PERMISO, 'objetivos.ver_todo'] : [PERMISO]
+  if (!token || !(await autorizado(token, permisos))) return res.status(401).json({ error: 'No autorizado' })
 
   const destino = await urlDestino()
   if (!destino) return res.status(500).json({ error: 'Falta configurar la URL del Puente SQL' })
@@ -70,7 +80,21 @@ export default async function handler(req: Req, res: Res) {
     return res.status(400).json({ error: 'Cuerpo inválido' })
   }
   // Solo los campos conocidos viajan al puente (el puente los vuelve a validar)
-  const pedido = body.modo === 'plan' ? {
+  const base = { desde: body.desde, hasta: body.hasta, filtros: body.filtros, camino: body.camino }
+  const pedido = body.modo === 'horario' ? {
+    // Rango horario: venta por hora y día de la semana (accion 'analisis_horario')
+    accion: 'analisis_horario', ...base,
+  } : body.modo === 'comparativo' ? {
+    // Comparativo año contra año por local / mes / semana / material / proveedor (accion 'analisis_comparativo')
+    accion: 'analisis_comparativo', ...base, f1: body.f1, f2: body.f2,
+  } : body.modo === 'stock_venta' ? {
+    // Compras > Stock y venta (accion 'stock_venta')
+    accion: 'stock_venta', ...base, buscar: body.buscar, top: body.top, opciones: body.opciones === true,
+  } : body.modo === 'precios' ? {
+    // Compras > Histórico de precios (accion 'historico_precios')
+    accion: 'historico_precios', desde: body.desde, hasta: body.hasta, filtros: body.filtros, listas: body.listas, usuarios: body.usuarios,
+    buscar: body.buscar, gran: body.gran, top: body.top, forzar: body.forzar === true, opciones: body.opciones === true,
+  } : body.modo === 'plan' ? {
     // Compras > Planificación de compras (accion 'planificacion_compras', puente-sql/planificacion.js)
     accion: 'planificacion_compras',
     forzar: body.forzar === true,

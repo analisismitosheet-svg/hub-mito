@@ -54,7 +54,117 @@ export interface Analisis {
   locales: { cod: string; nom: string }[]
   opciones?: Record<DimFiltro, OpcionFiltro[]> | null
   articulos?: ArticulosVendidos // falta si el puente no está actualizado
+  // Lo replicado del Power BI INDONESIA (faltan si el puente no está actualizado)
+  part?: Record<DimPart, FilaPart[]>
+  canal?: MesCanal[]
+  locmat?: { mats: string[]; locales: { cod: string; nom: string }[]; celdas: [string, string, number, number][] }
 }
+
+/* ---------------- Participación, canal y local × material ---------------- */
+export type DimPart = 'local' | 'mat' | 'gen' | 'temp' | 'prov' | 'col'
+export interface FilaPart { cod: string; nom: string; monto: number; unid: number; otros?: boolean }
+export type Canal = 'LOC' | 'MAY' | 'POLO'
+export interface MesCanal extends Record<Canal, { monto: number; unid: number }> { lab: string; desde: string; hasta: string; faltan: number }
+
+/* ---------------- Rango horario ---------------- */
+export type Horario =
+  | { estado: 'calculando'; desde: string; hasta: string }
+  | {
+      estado: 'listo'
+      desde: string
+      hasta: string
+      calculado: string
+      recortado: boolean
+      grid: [number, number, number, number][] // hora, día (0 = domingo), unidades, $
+      locales: [string, number, number, number][] // local, hora, unidades, $
+      dias: number[] // cuántos de cada día de la semana tiene el período
+      nombres: Record<string, string>
+      fallidas: { base: string; error: string | null }[]
+    }
+export const pedirHorario = (p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'filtros' | 'camino'>, signal?: AbortSignal) =>
+  postAnalisis<Horario>({ modo: 'horario', ...p }, signal)
+
+/* ---------------- Comparativo año contra año ---------------- */
+export type DimComp = 'local' | 'mes' | 'sem' | 'mat' | 'prov' | 'linea' | 'grupo' | 'nada'
+export interface FilaComp { k1: string; n1: string; k2: string; n2: string; unid: number; unidAnt: number; monto: number; montoAnt: number }
+export interface Comparativo {
+  estado: 'listo'
+  desde: string
+  hasta: string
+  comp: { desde: string; hasta: string }
+  f1: DimComp
+  f2: DimComp
+  filas: FilaComp[]
+  cantidad: number
+  total: { unid: number; unidAnt: number; monto: number; montoAnt: number }
+  faltan: { periodo: number; comparado: number }
+}
+export const pedirComparativo = (p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'filtros' | 'camino'> & { f1: DimComp; f2: DimComp }, signal?: AbortSignal) =>
+  postAnalisis<Comparativo>({ modo: 'comparativo', ...p }, signal)
+
+/* ---------------- Stock y venta ---------------- */
+export type DimSV = 'local' | 'prov' | 'mat' | 'col' | 'grupo' | 'tal' | 'gen' | 'flia' | 'linea' | 'temp'
+export interface FilaSV { cod: string; nom: string; stock: number; tra: number; unid: number; monto: number }
+export interface SkuSV { col: string; coln: string; tal: string; stock: number; tra: number; unid: number }
+export interface ArtSV { cod: string; nom: string; prov: string; stock: number; tra: number; unid: number; monto: number; skus: SkuSV[] }
+export type StockVenta =
+  | { estado: 'calculando'; desde: string }
+  | {
+      estado: 'listo'
+      desde: string
+      hasta: string
+      stock_al: string
+      con_transito: boolean
+      kpis: { stock: number; tra: number; unid: number; monto: number }
+      por: Record<DimSV, FilaSV[]>
+      arts: ArtSV[]
+      encontrados: number
+      faltan: number
+      fallidas: { base: string; error: string | null }[]
+      locales: { cod: string; nom: string }[]
+      opciones?: Record<DimFiltro, OpcionFiltro[]> | null
+    }
+export const pedirStockVenta = (
+  p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'filtros' | 'camino'> & { buscar: string; top: number; opciones?: boolean },
+  signal?: AbortSignal,
+) => postAnalisis<StockVenta>({ modo: 'stock_venta', ...p }, signal)
+
+/* ---------------- Histórico de precios ---------------- */
+export interface FilaPrecio {
+  num: number; fecha: string; vig: string; hora: string; usr: string; art: string; nom: string; col: string; tal: string
+  lista: string; lnom: string; ant: number; nue: number
+}
+export type Precios =
+  | { estado: 'calculando' }
+  | {
+      estado: 'listo'
+      desde: string
+      hasta: string
+      desde_min: string
+      leido: string
+      kpis: { cambios: number; arts: number; mods: number; altas: number; quitados: number; suben: number; bajan: number; pct_med: number | null }
+      ultima: { fecha: string; hora: string; usr: string; num: number } | null
+      serie: { desde: string; n: number; altas: number; quitados: number; suben: number; bajan: number; ant: number | null; nue: number | null; pct: number | null }[]
+      listas: { lista: string; nom: string; n: number; arts: number; pct: number | null }[]
+      filas: FilaPrecio[]
+      encontrados: number
+      opciones_usuarios: { cod: string; n: number }[]
+      opciones_listas: { cod: string; nom: string; n: number }[]
+      opciones?: Record<DimFiltro, OpcionFiltro[]> | null
+    }
+export interface PedidoPrecios {
+  desde: string
+  hasta: string
+  filtros: PedidoAnalisis['filtros']
+  listas: string[]
+  usuarios: string[]
+  buscar: string
+  gran: 'sem' | 'mes'
+  top: number
+  forzar?: boolean
+  opciones?: boolean
+}
+export const pedirPrecios = (p: PedidoPrecios, signal?: AbortSignal) => postAnalisis<Precios>({ modo: 'precios', ...p }, signal)
 
 export interface PedidoAnalisis {
   desde: string

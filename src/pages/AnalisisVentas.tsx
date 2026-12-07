@@ -7,6 +7,9 @@ import { coloresUnicos } from '@/lib/coloresUnicos'
 import { FILTROS } from '@/lib/reparto'
 import ArticulosVendidos from '@/components/analisisVentas/ArticulosVendidos'
 import StockFecha from '@/components/analisisVentas/StockFecha'
+import Participacion from '@/components/analisisVentas/Participacion'
+import RangoHorario from '@/components/analisisVentas/RangoHorario'
+import Comparativo from '@/components/analisisVentas/Comparativo'
 import {
   DIMS_TABLA, NO_MINORISTAS, RAPIDOS, SIGUIENTE, TITULO_DIM, pedirAnalisis, rangoRapido,
   type Analisis, type Comparar, type Dim, type DimFiltro, type FilaTabla, type Gran, type OpcionesArts, type Origen, type PedidoAnalisis, type Rapido, type Totales,
@@ -19,6 +22,8 @@ import {
  * local y artículo, contra el mismo período del año pasado o el anterior.
  * Todo lo calcula el Puente SQL (puente-sql/analisis-ventas.js) con la venta por ticket guardada por día.
  * Abajo: «Artículos vendidos» (artículo › color › talle) y «Stock a una fecha» (stock al cierre de un día pasado).
+ * Del Power BI INDONESIA se sumaron: participación (tortas), Locales / Mayorista / Polo 52 por mes, local × material,
+ * comparativo año contra año y rango horario.
  * Maquetas: mockups/analisis-ventas.html y mockups/analisis-ventas-articulos.html
  */
 
@@ -34,8 +39,9 @@ const fechaCorta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${is
 const DIAS_SEM = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
-const [cVenta, cTickets, cUnid, cTkProm, cTkAnio, cUpt, cPrecio, cMarcas, cEvo, cDow, cTabla, cArts, cStock] = coloresUnicos([
+const [cVenta, cTickets, cUnid, cTkProm, cTkAnio, cUpt, cPrecio, cMarcas, cEvo, cDow, cTabla, cArts, cStock, cPart, cCanal, cLocMat, cComp, cHora] = coloresUnicos([
   '#84cc16', '#38bdf8', '#a78bfa', '#f59e0b', '#fb923c', '#f472b6', '#2dd4bf', '#eab308', '#22c55e', '#0ea5e9', '#c084fc', '#ef4444', '#6366f1',
+  '#d946ef', '#14b8a6', '#f43f5e', '#3b82f6', '#10b981',
 ])
 
 function Variacion({ v, sufijo = '%' }: { v: number | null; sufijo?: string }) {
@@ -201,6 +207,12 @@ export default function AnalisisVentas() {
     }
     return { desde, hasta, comparar, gran, dim, camino: camino.map(({ dim: d, cod }) => ({ dim: d, cod })), corte, filtros, arts: artsOp }
   }, [desde, hasta, comparar, gran, dim, camino, corte, sel, locSel, soloMinoristas, origen, artDebounced, artsOp])
+
+  // Lo que necesitan los cuadros que piden aparte (comparativo y rango horario): solo período, filtros y apertura
+  const pedidoCuadros = useMemo(
+    () => ({ desde: pedido.desde, hasta: pedido.hasta, filtros: pedido.filtros, camino: pedido.camino }),
+    [pedido.desde, pedido.hasta, pedido.filtros, pedido.camino],
+  )
 
   useEffect(() => {
     const id = ++pedidoActual.current
@@ -582,6 +594,9 @@ export default function AnalisisVentas() {
             </section>
           </div>
 
+          {/* ---------- Participación, canal por mes y local × material (Power BI INDONESIA) ---------- */}
+          <Participacion datos={datos} etiqueta={etiqueta} colorPart={cPart} colorCanal={cCanal} colorMat={cLocMat} />
+
           {/* ---------- Abrir por ---------- */}
           <section className="mb-4 rounded-2xl border border-line bg-surface p-3">
             <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -700,6 +715,10 @@ export default function AnalisisVentas() {
               {datos.tabla.stock && ' Semanas de stock: en rojo menos de 2, en ámbar más de 12.'}
             </p>
           </section>
+
+          {/* ---------- Comparativo año contra año y rango horario (Power BI INDONESIA) ---------- */}
+          <Comparativo pedido={pedidoCuadros} etiqueta={etiqueta} color={cComp} />
+          <RangoHorario pedido={pedidoCuadros} etiqueta={etiqueta} color={cHora} />
 
           {/* ---------- Artículos vendidos (color y talle) ---------- */}
           <ArticulosVendidos

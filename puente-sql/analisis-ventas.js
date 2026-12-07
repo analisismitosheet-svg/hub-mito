@@ -574,10 +574,12 @@ function crear(deps) {
     if (!bases.some((b) => b.ok)) throw new Error(`no se leyó ninguna base: ${bases.slice(0, 3).map((b) => `${b.base}: ${b.error}`).join('; ')}`)
     const n = filas.length
     const d = { fecha, en: Date.now(), n, l: new Int16Array(n), a: new Int32Array(n), o: new Int32Array(n), t: new Int32Array(n),
-      hoy: new Int32Array(n), ent: new Int32Array(n), sal: new Int32Array(n), ven: new Int32Array(n), bases: bases.sort((x, y) => x.base.localeCompare(y.base)) }
+      hoy: new Int32Array(n), ent: new Int32Array(n), sal: new Int32Array(n), ven: new Int32Array(n), tra: new Int32Array(n),
+      bases: bases.sort((x, y) => x.base.localeCompare(y.base)) }
     filas.forEach((f, i) => {
       d.l[i] = idxLocal(localDe(f.Tienda)); d.a[i] = idxArt(txt(f.art)); d.o[i] = idxCol(txt(f.col)); d.t[i] = idxTal(txt(f.tal))
       d.hoy[i] = Number(f.hoy) || 0; d.ent[i] = Number(f.ent) || 0; d.sal[i] = Number(f.sal) || 0; d.ven[i] = Number(f.ven) || 0
+      d.tra[i] = Number(f.tra) || 0 // tránsito de hoy hacia la base (0 si el .sql es anterior al 07/12/2026)
     })
     return d
   }
@@ -684,6 +686,465 @@ function crear(deps) {
         .map((b) => ({ base: localDe(b.base), error: b.error })),
       sin_historial: ok.filter((b) => b.desde).map((b) => ({ base: localDe(b.base), desde: b.desde })),
       costos: maestro.costos.size > 0,
+    }
+  }
+
+  /* ------------------------------ participación, canal y local × material (Power BI INDONESIA) ------------------------------ */
+
+  const DIMS_PART = ['local', 'mat', 'gen', 'temp', 'prov', 'col']
+  const TOP_PART = 10
+  /** Clave de un renglón de venta para las dimensiones de participación y stock (incluye color y talle). */
+  function claveVenta(dim, r, i) {
+    if (dim === 'col') return cols[r.o[i]]
+    if (dim === 'tal') return tals[r.t[i]]
+    return claveDim(dim, r, i)
+  }
+  const nombreDe = (dim, cod) => (dim === 'col' ? nombreColor(cod) : dim === 'local' ? NOMBRE_LOCAL[cod] ?? '' : '')
+
+  /** Venta del período repartida por local, material, género, temporada, proveedor y color (las tortas del PBI). */
+  function participacion(q, artOk, locOk) {
+    const acc = Object.fromEntries(DIMS_PART.map((d) => [d, new Map()]))
+    recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => {
+      for (const d of DIMS_PART) {
+        const k = claveVenta(d, r, i)
+        let x = acc[d].get(k)
+        if (!x) { x = { monto: 0, unid: 0 }; acc[d].set(k, x) }
+        x.monto += r.m[i]; x.unid += r.c[i]
+      }
+    })
+    const out = {}
+    for (const d of DIMS_PART) {
+      const lista = [...acc[d].entries()].map(([cod, x]) => ({ cod, nom: nombreDe(d, cod), monto: Math.round(x.monto), unid: x.unid }))
+        .sort((a, b) => b.monto - a.monto)
+      const top = lista.slice(0, TOP_PART)
+      const resto = lista.slice(TOP_PART)
+      if (resto.length) top.push({ cod: '', nom: `Otros (${resto.length})`, monto: resto.reduce((a, x) => a + x.monto, 0), unid: resto.reduce((a, x) => a + x.unid, 0), otros: true })
+      out[d] = top
+    }
+    return out
+  }
+
+  // Canal de cada local (como la columna Min/May del PBI). Depósitos y bases internas no entran.
+  const DEPOSITOS = new Set(['INDO', 'INDOD', 'FABRICA', 'CENTRALD', 'NOMED', 'OUTLETD'])
+  const canalDe = (l) => (l === 'MITO' ? 'MAY' : l === 'POLO52' || l === 'TX-POLO' ? 'POLO' : DEPOSITOS.has(l) ? null : 'LOC')
+
+  /**
+   * Venta por mes de Locales / Mayorista / Polo 52 (página PARTICIPACION del PBI). Respeta tipificaciones y artículo,
+   * no los locales elegidos ni «Solo locales» (es justamente el reparto entre canales).
+   * Meses del período; con menos de 2 meses, los últimos 12.
+   */
+  function canalPorMes(q, artOk) {
+    const canal = locales.map(canalDe)
+    const todos = locales.map(() => true)
+    return cubetas({ ...q, gran: 'mes' }).map((c) => {
+      const x = { lab: c.lab, desde: c.desde, hasta: c.hasta, LOC: { monto: 0, unid: 0 }, MAY: { monto: 0, unid: 0 }, POLO: { monto: 0, unid: 0 } }
+      const falt = recorrer(c.desde, c.hasta, artOk, todos, (r, i) => {
+        const k = canal[r.l[i]] ?? canalDe(locales[r.l[i]])
+        if (!k) return
+        x[k].monto += r.m[i]; x[k].unid += r.c[i]
+      })
+      for (const k of ['LOC', 'MAY', 'POLO']) x[k].monto = Math.round(x[k].monto)
+      x.faltan = falt
+      return x
+    })
+  }
+
+  /** Unidades y $ por local × material (cuadro «Cantidad por local y material» del PBI). */
+  function localPorMaterial(q, artOk, locOk) {
+    const celdas = new Map(), mats = new Map(), locs = new Map()
+    recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => {
+      const l = locales[r.l[i]], m = info(r.a[i])[POS.mat]
+      const k = `${l}|${m}`
+      let x = celdas.get(k)
+      if (!x) { x = { unid: 0, monto: 0 }; celdas.set(k, x) }
+      x.unid += r.c[i]; x.monto += r.m[i]
+      mats.set(m, (mats.get(m) ?? 0) + r.c[i])
+      locs.set(l, (locs.get(l) ?? 0) + r.c[i])
+    })
+    const ms = [...mats.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m)
+    const ls = [...locs.entries()].sort((a, b) => b[1] - a[1]).map(([l]) => l)
+    return {
+      mats: ms,
+      locales: ls.map((l) => ({ cod: l, nom: NOMBRE_LOCAL[l] ?? '' })),
+      celdas: ls.flatMap((l) => ms.map((m) => {
+        const x = celdas.get(`${l}|${m}`)
+        return x ? [l, m, x.unid, Math.round(x.monto)] : null
+      }).filter(Boolean)),
+    }
+  }
+
+  /* ------------------------------ lectura base por base con conexión larga ------------------------------ */
+
+  /** Corre un .sql en cada base (de a STOCK_PARALELO por servidor, conexión propia de 3 min). -> { filas, bases } */
+  async function leerPorBase(sqlTxt, params, fuera = new Set()) {
+    const filas = []
+    const bases = []
+    await Promise.all(deps.servidores().map(async ({ srv, bases: todas }) => {
+      const cola = todas.filter((b) => !fuera.has(b.toUpperCase()))
+      if (!cola.length) return
+      await deps.asegurarConexion(srv)
+      const trabajar = async () => {
+        const larga = await new srv.sql.ConnectionPool({ ...srv.pool.config, requestTimeout: 180_000, pool: { max: 1, min: 0, idleTimeoutMillis: 1000 } }).connect()
+        try {
+          for (let b = cola.shift(); b; b = cola.shift()) {
+            try {
+              const rq = larga.request()
+              for (const [k, v] of Object.entries(params)) rq.input(k, srv.sql.VarChar(20), v)
+              const r = await rq.input('bases', srv.sql.NVarChar(4000), b).query(sqlTxt)
+              const [rs = [], est = []] = r.recordsets ?? []
+              for (const f of rs) filas.push(f)
+              if (est.length) for (const e of est) bases.push({ base: txt(e.base), ok: !!e.ok, error: e.error ? txt(e.error) : null })
+              else bases.push({ base: b, ok: false, error: 'No está en este servidor' })
+            } catch (e) {
+              bases.push({ base: b, ok: false, error: e.message })
+            }
+          }
+        } finally {
+          await larga.close().catch(() => {})
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(STOCK_PARALELO, cola.length) }, trabajar))
+    }))
+    if (!bases.some((b) => b.ok)) throw new Error(`no se leyó ninguna base: ${bases.slice(0, 3).map((b) => `${b.base}: ${b.error}`).join('; ')}`)
+    return { filas, bases }
+  }
+
+  /** Cache «una sola lectura a la vez» con el patrón calculando/listo de la foto de stock. */
+  function cacheLectura(mapa, clave, leer, vida) {
+    let x = mapa.get(clave)
+    if (x?.datos && Date.now() - x.datos.en < vida) return x
+    if (x?.prom) return x
+    if (x?.error && Date.now() - x.en < 60_000) return x
+    x = { en: Date.now(), prom: null, datos: x?.datos ?? null, error: null }
+    x.prom = leer()
+      .then((d) => { x.datos = d; x.error = null })
+      .catch((e) => { x.error = e.message; console.error('[puente] análisis ventas:', e.message) })
+      .finally(() => { x.prom = null; x.en = Date.now() })
+    mapa.set(clave, x)
+    for (const [k, y] of mapa) if (k !== clave && !y.prom && Date.now() - (y.datos?.en ?? y.en) > vida) mapa.delete(k)
+    return x
+  }
+  async function esperar(x) {
+    if (x.prom) await Promise.race([x.prom, new Promise((ok) => setTimeout(ok, STOCK_ESPERA_MS))])
+    if (!x.datos && x.error) throw new Error(x.error)
+    return x.datos
+  }
+
+  /* ------------------------------ rango horario ------------------------------ */
+
+  const SQL_HORARIO = path.join(__dirname, 'sql', 'analisis-horario.sql')
+  const HORARIO_MAX_DIAS = 120
+  const horarios = new Map()
+
+  async function leerHorario(desde, hasta) {
+    const { filas, bases } = await leerPorBase(fs.readFileSync(SQL_HORARIO, 'utf8'), { desde, hasta })
+    const n = filas.length
+    const d = { en: Date.now(), n, l: new Int16Array(n), dw: new Int8Array(n), hh: new Int8Array(n), a: new Int32Array(n), c: new Int32Array(n), m: new Float64Array(n), bases }
+    filas.forEach((f, i) => {
+      d.l[i] = idxLocal(localDe(f.Tienda)); d.dw[i] = Number(f.dw) || 0; d.hh[i] = Number(f.hh); d.a[i] = idxArt(txt(f.art))
+      d.c[i] = Number(f.cant) || 0; d.m[i] = Number(f.monto) || 0
+    })
+    return d
+  }
+
+  /**
+   * accion 'analisis_horario': venta por hora (filas) y día de la semana (columnas), y por local y hora.
+   * body: { desde, hasta, filtros, camino } (como el análisis). Período de hasta 120 días (se recorta desde).
+   * -> { estado: 'calculando' } | { estado: 'listo', desde, hasta, grid: [[hh, dw, unid, monto]], locales: [[local, hh, unid, monto]], dias: [7], fallidas }
+   */
+  async function accionHorario(body) {
+    await asegurarMaestro()
+    const q = normalizar(body)
+    if (diasEntre(q.desde, q.hasta) >= HORARIO_MAX_DIAS) q.desde = sumarDia(q.hasta, -(HORARIO_MAX_DIAS - 1))
+    const x = cacheLectura(horarios, `${q.desde}|${q.hasta}`, () => leerHorario(q.desde, q.hasta), STOCK_MS)
+    const d = await esperar(x)
+    if (!d) return { estado: 'calculando', desde: q.desde, hasta: q.hasta }
+    const artOk = pruebaArt(q)
+    const locOk = pruebaLocal(q)
+    const grid = new Map(), porLocal = new Map()
+    for (let i = 0; i < d.n; i++) {
+      if (!locOk[d.l[i]] || !artOk(d.a[i])) continue
+      const kg = d.hh[i] * 10 + d.dw[i]
+      let g = grid.get(kg)
+      if (!g) { g = [d.hh[i], d.dw[i], 0, 0]; grid.set(kg, g) }
+      g[2] += d.c[i]; g[3] += d.m[i]
+      const kl = `${locales[d.l[i]]}|${d.hh[i]}`
+      let p = porLocal.get(kl)
+      if (!p) { p = [locales[d.l[i]], d.hh[i], 0, 0]; porLocal.set(kl, p) }
+      p[2] += d.c[i]; p[3] += d.m[i]
+    }
+    const dias = [0, 0, 0, 0, 0, 0, 0]
+    for (const dd of rango(q.desde, q.hasta)) dias[fecha(dd).getDay()]++
+    const red = (v) => [v[0], v[1], v[2], Math.round(v[3])]
+    return {
+      estado: 'listo', desde: q.desde, hasta: q.hasta, calculado: new Date(d.en).toISOString(), recortado: q.desde !== normalizar(body).desde,
+      grid: [...grid.values()].map(red), locales: [...porLocal.values()].map(red), dias,
+      nombres: Object.fromEntries([...new Set([...porLocal.values()].map((p) => p[0]))].map((l) => [l, NOMBRE_LOCAL[l] ?? ''])),
+      fallidas: d.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
+    }
+  }
+
+  /* ------------------------------ comparativo año contra año ------------------------------ */
+
+  const DIMS_COMP = ['local', 'mes', 'sem', 'mat', 'prov', 'linea', 'grupo', 'nada']
+  /**
+   * accion 'analisis_comparativo': cantidades y $ del período contra el mismo período del año anterior,
+   * agrupado por una o dos claves (local, mes, semana, material, proveedor, línea, grupo).
+   * Las de tiempo (mes, semana) se cuentan con la fecha llevada al año actual, así la fila de un mes junta los dos años.
+   * body: { desde, hasta, filtros, camino, f1, f2 }
+   * -> { desde, hasta, comp: {desde, hasta}, f1, f2, filas: [{ k1, n1, k2, n2, unid, unidAnt, monto, montoAnt }], total, faltan }
+   */
+  async function accionComparativo(body) {
+    await cargarDisco()
+    await asegurarMaestro()
+    const q = normalizar(body)
+    const f1 = DIMS_COMP.includes(body?.f1) ? body.f1 : 'local'
+    const f2 = DIMS_COMP.includes(body?.f2) && body.f2 !== f1 ? body.f2 : 'nada'
+    const cmp = [sumarAnios(q.desde, -1), sumarAnios(q.hasta, -1)]
+    for (const [a, b] of [[q.desde, q.hasta], cmp]) for (const dd of rango(a < DESDE_MIN ? DESDE_MIN : a, b)) if (falta(dd)) prioridad.add(dd)
+    if (prioridad.size) completar().catch(() => {})
+    const artOk = pruebaArt(q)
+    const locOk = pruebaLocal(q)
+    const clave = (f, r, i, dia) => {
+      if (f === 'nada') return ''
+      if (f === 'mes') return dia.slice(0, 7)
+      if (f === 'sem') return sumarDia(q.desde, Math.floor(diasEntre(q.desde, dia) / 7) * 7)
+      return claveDim(f, r, i)
+    }
+    const nombre = (f, k) => {
+      if (f === 'mes') return `${MESES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`
+      if (f === 'sem') return `Sem. del ${k.slice(8)}/${k.slice(5, 7)}`
+      if (f === 'local') return NOMBRE_LOCAL[k] ?? ''
+      return ''
+    }
+    const filas = new Map()
+    const sumar = (r, i, dia, ant) => {
+      const k1 = clave(f1, r, i, dia), k2 = clave(f2, r, i, dia)
+      const k = `${k1}\u0001${k2}`
+      let x = filas.get(k)
+      if (!x) { x = { k1, n1: nombre(f1, k1), k2, n2: nombre(f2, k2), unid: 0, unidAnt: 0, monto: 0, montoAnt: 0 }; filas.set(k, x) }
+      if (ant) { x.unidAnt += r.c[i]; x.montoAnt += r.m[i] } else { x.unid += r.c[i]; x.monto += r.m[i] }
+    }
+    const f1a = recorrer(q.desde, q.hasta, artOk, locOk, (r, i, dia) => sumar(r, i, dia, false))
+    // el año anterior se cuenta con la fecha del año actual (mes y semana coinciden)
+    const f2a = recorrer(cmp[0], cmp[1], artOk, locOk, (r, i, dia) => sumar(r, i, sumarAnios(dia, 1), true))
+    const lista = [...filas.values()].map((x) => ({ ...x, monto: Math.round(x.monto), montoAnt: Math.round(x.montoAnt) }))
+    const tiempo = (f) => f === 'mes' || f === 'sem'
+    lista.sort((a, b) =>
+      (tiempo(f1) ? a.k1.localeCompare(b.k1) : 0) || (!tiempo(f1) ? (b.monto + b.montoAnt) - (a.monto + a.montoAnt) : 0) ||
+      (tiempo(f2) ? a.k2.localeCompare(b.k2) : (b.monto + b.montoAnt) - (a.monto + a.montoAnt)))
+    const total = lista.reduce((t, x) => ({ unid: t.unid + x.unid, unidAnt: t.unidAnt + x.unidAnt, monto: t.monto + x.monto, montoAnt: t.montoAnt + x.montoAnt }),
+      { unid: 0, unidAnt: 0, monto: 0, montoAnt: 0 })
+    return {
+      estado: 'listo', desde: q.desde, hasta: q.hasta, comp: { desde: cmp[0], hasta: cmp[1] }, f1, f2,
+      filas: lista.slice(0, 3000), cantidad: lista.length, total, faltan: { periodo: f1a, comparado: f2a },
+    }
+  }
+
+  /* ------------------------------ stock y venta ------------------------------ */
+
+  const DIMS_SV = ['local', 'prov', 'mat', 'col', 'grupo', 'tal', 'gen', 'flia', 'linea', 'temp']
+  /**
+   * accion 'stock_venta' (Compras > Stock y venta, páginas VENTAS/STOCK, STOCK y VENTA DETALLADO del PBI):
+   * stock de hoy + tránsito (foto de stock, todas las bases salvo las congeladas) contra la venta en unidades del período,
+   * por local, proveedor, material, color, grupo, talle, género, familia, línea y temporada, y por artículo › color › talle.
+   * body: { desde, hasta, filtros, camino, buscar, top }
+   * -> { estado: 'calculando' } | { estado: 'listo', kpis, por: { dim: [{cod, nom, stock, tra, unid, monto}] }, arts: [...], ... }
+   */
+  async function accionStockVenta(body) {
+    await cargarDisco()
+    await asegurarMaestro()
+    const q = normalizar(body)
+    for (const dd of rango(q.desde, q.hasta)) if (falta(dd)) prioridad.add(dd)
+    if (prioridad.size) completar().catch(() => {})
+    const x = foto(hoyDia())
+    const f = await esperar(x)
+    if (!f) return { estado: 'calculando', desde: new Date(x.en).toISOString() }
+    const artOk = pruebaArt(q)
+    const locOk = pruebaLocal(q)
+    const buscar = txt(body?.buscar).toUpperCase().slice(0, 60)
+    const top = Math.min(1000, Math.max(20, Number(body?.top) || 100))
+
+    const por = Object.fromEntries(DIMS_SV.map((d) => [d, new Map()]))
+    const fila = (d, k) => {
+      let y = por[d].get(k)
+      if (!y) { y = { stock: 0, tra: 0, unid: 0, monto: 0 }; por[d].set(k, y) }
+      return y
+    }
+    const porArt = new Map() // ai -> { stock, tra, unid, monto, skus: Map(col|tal -> {...}) }
+    const sku = (ai, col, tal) => {
+      let a = porArt.get(ai)
+      if (!a) { a = { ai, stock: 0, tra: 0, unid: 0, monto: 0, skus: new Map() }; porArt.set(ai, a) }
+      const k = `${col}|${tal}`
+      let s = a.skus.get(k)
+      if (!s) { s = { col, tal, stock: 0, tra: 0, unid: 0, monto: 0 }; a.skus.set(k, s) }
+      return [a, s]
+    }
+    const tot = { stock: 0, tra: 0, unid: 0, monto: 0 }
+    // stock de hoy y tránsito
+    for (let i = 0; i < f.n; i++) {
+      if (!locOk[f.l[i]] || !artOk(f.a[i])) continue
+      const st = f.hoy[i], tr = f.tra[i]
+      if (!st && !tr) continue
+      const inf = info(f.a[i])
+      const col = cols[f.o[i]], tal = tals[f.t[i]]
+      for (const d of DIMS_SV) {
+        const k = d === 'local' ? locales[f.l[i]] : d === 'col' ? col : d === 'tal' ? tal : inf[POS[d]]
+        const y = fila(d, k); y.stock += st; y.tra += tr
+      }
+      const [a, s] = sku(f.a[i], col, tal)
+      a.stock += st; a.tra += tr; s.stock += st; s.tra += tr
+      tot.stock += st; tot.tra += tr
+    }
+    // venta del período
+    const faltan = recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => {
+      for (const d of DIMS_SV) { const y = fila(d, claveVenta(d, r, i)); y.unid += r.c[i]; y.monto += r.m[i] }
+      const [a, s] = sku(r.a[i], cols[r.o[i]], tals[r.t[i]])
+      a.unid += r.c[i]; a.monto += r.m[i]; s.unid += r.c[i]; s.monto += r.m[i]
+      tot.unid += r.c[i]; tot.monto += r.m[i]
+    })
+    const salida = {}
+    for (const d of DIMS_SV) {
+      salida[d] = [...por[d].entries()]
+        .map(([cod, y]) => ({ cod, nom: nombreDe(d, cod), stock: y.stock, tra: y.tra, unid: y.unid, monto: Math.round(y.monto) }))
+        .filter((y) => y.stock || y.tra || y.unid)
+        .sort((a, b) => (d === 'tal' ? ordenTalle(a.cod, b.cod) : (b.stock + b.tra + b.unid) - (a.stock + a.tra + a.unid)))
+        .slice(0, d === 'tal' ? 60 : 40)
+    }
+    let lista = [...porArt.values()].filter((a) => a.stock || a.tra || a.unid)
+    if (buscar) lista = lista.filter((a) => arts[a.ai].toUpperCase().includes(buscar) || info(a.ai)[0].toUpperCase().includes(buscar))
+    const encontrados = lista.length
+    lista = lista.sort((a, b) => b.unid - a.unid || (b.stock + b.tra) - (a.stock + a.tra)).slice(0, top)
+    return {
+      estado: 'listo', desde: q.desde, hasta: q.hasta, stock_al: new Date(f.en).toISOString(), con_transito: f.tra.some((v) => v > 0),
+      kpis: { stock: tot.stock, tra: tot.tra, unid: tot.unid, monto: Math.round(tot.monto) },
+      por: salida,
+      arts: lista.map((a) => ({
+        cod: arts[a.ai], nom: info(a.ai)[0], prov: info(a.ai)[POS.prov], stock: a.stock, tra: a.tra, unid: a.unid, monto: Math.round(a.monto),
+        skus: [...a.skus.values()].filter((s) => s.stock || s.tra || s.unid)
+          .map((s) => ({ col: s.col, coln: nombreColor(s.col), tal: s.tal, stock: s.stock, tra: s.tra, unid: s.unid }))
+          .sort((x1, x2) => x1.col.localeCompare(x2.col) || ordenTalle(x1.tal, x2.tal)),
+      })),
+      encontrados,
+      faltan,
+      fallidas: f.bases.filter((b) => { const l = localDe(b.base); return !b.ok && (!q.locales || q.locales.has(l)) && !q.excluir.has(l) })
+        .map((b) => ({ base: localDe(b.base), error: b.error })),
+      locales: [...locales].sort().map((l) => ({ cod: l, nom: NOMBRE_LOCAL[l] ?? '' })),
+      ...(body?.opciones ? { opciones: await deps.opciones().catch(() => null) } : {}),
+    }
+  }
+
+  /* ------------------------------ histórico de precios ------------------------------ */
+
+  const SQL_PRECIOS = path.join(__dirname, 'sql', 'historico-precios.sql')
+  const PRECIOS_DESDE = /^\d{4}-\d{2}-\d{2}$/.test(process.env.PUENTE_PRECIOS_DESDE ?? '') ? process.env.PUENTE_PRECIOS_DESDE : '2024-01-01'
+  const PRECIOS_MS = 10 * 60_000
+  const precios = new Map()
+
+  async function leerPrecios() {
+    const pool = await deps.conexionLarga()
+    try {
+      const r = await pool.request().input('desde', PRECIOS_DESDE).query(fs.readFileSync(SQL_PRECIOS, 'utf8'))
+      const [filas = [], ls = []] = r.recordsets ?? []
+      return {
+        en: Date.now(),
+        filas: filas.map((f) => ({ num: Number(f.num) || 0, fecha: txt(f.fecha), vig: txt(f.vig), hora: txt(f.hora), usr: txt(f.usr).toUpperCase(),
+          art: txt(f.art).toUpperCase(), col: txt(f.col), tal: txt(f.tal), lista: txt(f.lista), ant: Number(f.ant) || 0, nue: Number(f.nue) || 0 })),
+        listas: new Map(ls.map((l) => [txt(l.lista), txt(l.nombre)])),
+      }
+    } finally {
+      await pool.close().catch(() => {})
+    }
+  }
+
+  /**
+   * accion 'historico_precios' (Compras > Histórico de precios, página HISTORICO DE PRECIOS del PBI).
+   * body: { desde, hasta, listas[], usuarios[], filtros (tipificaciones y artículo), buscar, gran: 'sem'|'mes', top, forzar }
+   */
+  async function accionPrecios(body) {
+    await asegurarMaestro()
+    const x = cacheLectura(precios, 'todo', leerPrecios, body?.forzar === true ? 0 : PRECIOS_MS)
+    const d = await esperar(x)
+    if (!d) return { estado: 'calculando' }
+    const q = normalizar({ ...body, hasta: hoyDia() })
+    let desde = esDia(body?.desde) ? body.desde : sumarDia(hoyDia(), -89)
+    let hasta = esDia(body?.hasta) ? body.hasta : hoyDia()
+    if (desde < PRECIOS_DESDE) desde = PRECIOS_DESDE
+    if (hasta < desde) hasta = desde
+    const lista = (v) => (Array.isArray(v) ? new Set(v.map((s) => txt(s).toUpperCase()).filter(Boolean)) : new Set())
+    const listas = lista(body?.listas), usuarios = lista(body?.usuarios)
+    const buscar = txt(body?.buscar).toUpperCase().slice(0, 60)
+    const gran = body?.gran === 'mes' ? 'mes' : 'sem'
+    const top = Math.min(5000, Math.max(50, Number(body?.top) || 300))
+    const artPasa = new Map()
+    const pasaArt = (art) => {
+      let ok = artPasa.get(art)
+      if (ok != null) return ok
+      const m = maestro.mapa?.get(art) ?? VACIO
+      ok = true
+      for (const k in q.filtros) if (!q.filtros[k].has(m[POS[k]])) { ok = false; break }
+      if (ok && q.origen) ok = (q.origen === 'MITO') === esMito(m[POS.prov])
+      if (ok && q.art.length) ok = q.art.some((p) => art.startsWith(p))
+      if (ok && buscar) ok = art.includes(buscar) || m[POS.nombre].toUpperCase().includes(buscar)
+      artPasa.set(art, ok)
+      return ok
+    }
+    const sel = d.filas
+    const elegidas = sel.filter((f) => f.fecha >= desde && f.fecha <= hasta && (!listas.size || listas.has(f.lista.toUpperCase())) &&
+      (!usuarios.size || usuarios.has(f.usr)) && pasaArt(f.art))
+    // opciones de usuarios y listas: del período, sin esos dos filtros
+    const delPeriodo = sel.filter((f) => f.fecha >= desde && f.fecha <= hasta)
+    const cuenta = (arr, k) => { const m = new Map(); for (const f of arr) m.set(f[k], (m.get(f[k]) ?? 0) + 1); return m }
+    const optUsr = [...cuenta(delPeriodo, 'usr')].sort((a, b) => b[1] - a[1]).map(([cod, n]) => ({ cod, n }))
+    const optLis = [...cuenta(delPeriodo, 'lista')].sort((a, b) => a[0].localeCompare(b[0])).map(([cod, n]) => ({ cod, nom: d.listas.get(cod) ?? '', n }))
+    // KPIs
+    // con precio antes y después (las altas no tenían precio; los «quitados» quedan en 0, típico de sacar una oferta)
+    const conAnt = elegidas.filter((f) => f.ant > 0 && f.nue > 0)
+    const pct = (f) => (f.nue - f.ant) / f.ant
+    // mediana: un precio anterior casi en cero (ej. $1) daría aumentos de miles de % y arruinaría un promedio
+    const mediana = (vals) => {
+      if (!vals.length) return null
+      const v = [...vals].sort((a, b) => a - b), m = v.length >> 1
+      return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
+    }
+    const ultima = sel.reduce((u, f) => (!u || f.fecha > u.fecha || (f.fecha === u.fecha && f.hora > u.hora) ? f : u), null)
+    // serie por semana (lunes) o mes
+    const clave = (dia) => (gran === 'mes' ? `${dia.slice(0, 7)}-01` : sumarDia(dia, -((fecha(dia).getDay() + 6) % 7)))
+    const serie = new Map()
+    for (const f of elegidas) {
+      const k = clave(f.fecha)
+      let s = serie.get(k)
+      if (!s) { s = { desde: k, n: 0, sumAnt: 0, sumNue: 0, pcts: [], altas: 0, quitados: 0, suben: 0, bajan: 0 }; serie.set(k, s) }
+      s.n++
+      if (f.ant > 0 && f.nue > 0) { s.sumAnt += f.ant; s.sumNue += f.nue; s.pcts.push(pct(f)); if (f.nue > f.ant) s.suben++; else s.bajan++ } else if (f.ant > 0) s.quitados++; else s.altas++
+    }
+    // por lista
+    const porLista = new Map()
+    for (const f of elegidas) {
+      let y = porLista.get(f.lista)
+      if (!y) { y = { lista: f.lista, nom: d.listas.get(f.lista) ?? '', n: 0, pcts: [], arts: new Set() }; porLista.set(f.lista, y) }
+      y.n++; y.arts.add(f.art)
+      if (f.ant > 0 && f.nue > 0) y.pcts.push(pct(f))
+    }
+    const orden = [...elegidas].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora.localeCompare(a.hora) || b.num - a.num || a.art.localeCompare(b.art))
+    return {
+      estado: 'listo', desde, hasta, desde_min: PRECIOS_DESDE, leido: new Date(d.en).toISOString(),
+      kpis: {
+        cambios: elegidas.length, arts: new Set(elegidas.map((f) => f.art)).size, mods: new Set(elegidas.map((f) => f.num)).size,
+        altas: elegidas.filter((f) => f.ant <= 0).length, quitados: elegidas.filter((f) => f.ant > 0 && f.nue <= 0).length, suben: conAnt.filter((f) => f.nue > f.ant).length, bajan: conAnt.filter((f) => f.nue < f.ant).length,
+        pct_med: mediana(conAnt.map(pct)),
+      },
+      ultima: ultima ? { fecha: ultima.fecha, hora: ultima.hora, usr: ultima.usr, num: ultima.num } : null,
+      serie: [...serie.values()].sort((a, b) => a.desde.localeCompare(b.desde)).map((s) => ({
+        desde: s.desde, n: s.n, altas: s.altas, quitados: s.quitados, suben: s.suben, bajan: s.bajan,
+        ant: s.pcts.length ? Math.round(s.sumAnt / s.pcts.length) : null, nue: s.pcts.length ? Math.round(s.sumNue / s.pcts.length) : null, pct: mediana(s.pcts),
+      })),
+      listas: [...porLista.values()].sort((a, b) => b.n - a.n).map((y) => ({ lista: y.lista, nom: y.nom, n: y.n, arts: y.arts.size, pct: mediana(y.pcts) })),
+      filas: orden.slice(0, top).map((f) => ({ ...f, nom: maestro.mapa?.get(f.art)?.[0] ?? '', lnom: d.listas.get(f.lista) ?? '' })),
+      encontrados: orden.length,
+      opciones_usuarios: optUsr,
+      opciones_listas: optLis,
+      ...(body?.opciones ? { opciones: await deps.opciones().catch(() => null) } : {}),
     }
   }
 
@@ -816,7 +1277,11 @@ function crear(deps) {
     }
 
     const redondo = (t) => (t ? { monto: Math.round(t.monto), unid: t.unid, tickets: t.tickets } : null)
+    const part = participacion(q, artOk, locOk)
     const out = {
+      part,
+      canal: canalPorMes(q, artSinCamino),
+      locmat: localPorMaterial(q, artOk, locOk),
       estado: 'listo',
       desde: q.desde, hasta: q.hasta, ayer: ayer(), desde_min: DESDE_MIN,
       comparado: cmp ? { desde: cmp[0], hasta: cmp[1] } : null,
@@ -904,7 +1369,7 @@ function crear(deps) {
   const nombreArticulo = (art) => maestro.mapa?.get(art) ?? null
   const nombreProveedor = async () => { await asegurarMaestro(); return maestro }
 
-  return { accion, accionStock, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
+  return { accion, accionStock, accionHorario, accionComparativo, accionStockVenta, accionPrecios, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
 }
 
 module.exports = { crear, localDe }

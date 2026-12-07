@@ -26,6 +26,10 @@ function tokenPuente() {
   return ''
 }
 const token = tokenPuente()
+const ACCIONES = {
+  stock: 'analisis_stock', vuelan: 'ingresos_vuelan', plan: 'planificacion_compras',
+  horario: 'analisis_horario', comparativo: 'analisis_comparativo', stock_venta: 'stock_venta', precios: 'historico_precios',
+}
 
 http
   .createServer(async (req, res) => {
@@ -42,7 +46,8 @@ http
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Puente-Token': token },
         // modo 'stock' = «Stock a una fecha», modo 'vuelan' = «Ingresos que vuelan» (igual que src/lib/analisisVentasApi.ts)
-        body: JSON.stringify({ ...body, accion: body.modo === 'stock' ? 'analisis_stock' : body.modo === 'vuelan' ? 'ingresos_vuelan' : body.modo === 'plan' ? 'planificacion_compras' : 'analisis_ventas' }),
+        // horario / comparativo / stock_venta / precios = lo replicado del Power BI INDONESIA
+        body: JSON.stringify({ ...body, accion: ACCIONES[body.modo] ?? 'analisis_ventas' }),
       })
       res.statusCode = r.ok ? 200 : 502
       res.end(await r.text())

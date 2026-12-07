@@ -48,6 +48,8 @@
  *                   -> { estado: 'listo', kpis, serie, dow, tabla, anio, marcas, faltan, carga, articulos? }
  *                   (Compras > Análisis ventas: venta por ticket guardada por día en D:\memoria ia\analisis; analisis-ventas.js)
  *   POST /          body: { accion: 'analisis_stock', fecha, dim, filtros, camino, buscar?, top? }
+ *   POST /          body: { accion: 'analisis_horario' | 'analisis_comparativo' | 'stock_venta' | 'historico_precios', ... }
+ *                   (lo replicado del Power BI INDONESIA; ver analisis-ventas.js)
  *                   -> { estado: 'listo' | 'calculando', kpis, filas, ... }
  *                   (Análisis ventas > Stock a una fecha: stock de hoy menos la auditoría ADT_COMB; sql/stock-fecha.sql)
  *   POST /          body: { accion: 'repo_diaria_dragon', modo: 'revisar'|'cargar'|'estado', fechas, foto, locales?, confirmo? }
@@ -2255,6 +2257,20 @@ const server = http.createServer(async (req, res) => {
     if (body?.accion === 'analisis_stock') {
       try {
         return enviar(res, 200, await analisisVentas.accionStock(body))
+      } catch (e) {
+        return enviar(res, 500, { error: e.message })
+      }
+    }
+    // Lo replicado del Power BI INDONESIA: rango horario, comparativo año contra año, stock y venta, histórico de precios. Solo lectura.
+    const accionesIndo = {
+      analisis_horario: (b) => analisisVentas.accionHorario(b),
+      analisis_comparativo: (b) => analisisVentas.accionComparativo(b),
+      stock_venta: (b) => analisisVentas.accionStockVenta(b),
+      historico_precios: (b) => analisisVentas.accionPrecios(b),
+    }
+    if (Object.hasOwn(accionesIndo, body?.accion)) {
+      try {
+        return enviar(res, 200, await accionesIndo[body.accion](body))
       } catch (e) {
         return enviar(res, 500, { error: e.message })
       }

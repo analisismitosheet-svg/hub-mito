@@ -109,6 +109,8 @@ import AutorizarOc from '@/pages/AutorizarOc'
 // (el service worker no precachea archivos de más de 2 MB y la build falla).
 const ComparativaPrecios = lazy(() => import('@/pages/ComparativaPrecios'))
 const AnalisisVentas = lazy(() => import('@/pages/AnalisisVentas'))
+const StockVenta = lazy(() => import('@/pages/StockVenta'))
+const HistoricoPrecios = lazy(() => import('@/pages/HistoricoPrecios'))
 const IngresosVuelan = lazy(() => import('@/pages/IngresosVuelan'))
 const PlanificacionCompras = lazy(() => import('@/pages/PlanificacionCompras'))
 const TrackingTransporte = lazy(() => import('@/pages/TrackingTransporte'))
@@ -284,6 +286,26 @@ export default function App() {
               <PermissionRoute permiso="analisis_ventas.view">
                 <Suspense fallback={null}>
                   <AnalisisVentas />
+                </Suspense>
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/compras/stock-venta"
+            element={
+              <PermissionRoute permiso="analisis_ventas.view">
+                <Suspense fallback={null}>
+                  <StockVenta />
+                </Suspense>
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/compras/historico-precios"
+            element={
+              <PermissionRoute permiso="analisis_ventas.view">
+                <Suspense fallback={null}>
+                  <HistoricoPrecios />
                 </Suspense>
               </PermissionRoute>
             }

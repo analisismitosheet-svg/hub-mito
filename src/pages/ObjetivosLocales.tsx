@@ -4,6 +4,8 @@ import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
+import ComparativoAnual from '@/components/analisisVentas/Comparativo'
+import { NO_MINORISTAS } from '@/lib/analisisVentas'
 
 /* ------------------------------------------------------------------ */
 /*  Locales → Objetivos.                                                */
@@ -82,7 +84,7 @@ export default function ObjetivosLocales({ soloLocal }: { soloLocal?: string } =
   const [grupoSel, setGrupoSel] = useState<Grupo>('')
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [vista, setVista] = useState<'dias' | 'comparativo' | 'ipc'>('dias')
+  const [vista, setVista] = useState<'dias' | 'comparativo' | 'anual' | 'ipc'>('dias')
 
   // Detalle (admin): rango libre, por defecto el período hasta ayer
   const ayer = sumarDias(hoyIso(), -1)
@@ -170,8 +172,16 @@ export default function ObjetivosLocales({ soloLocal }: { soloLocal?: string } =
   })
 
   const pestañas = isAdmin
-    ? ([['dias', 'Objetivos por día'], ['comparativo', 'Comparativo por local'], ['ipc', 'IPC mensual']] as const)
-    : verTodo ? ([['dias', 'Objetivos por día'], ['comparativo', 'Comparativo por local']] as const) : null
+    ? ([['dias', 'Objetivos por día'], ['comparativo', 'Comparativo por local'], ['anual', 'Año contra año'], ['ipc', 'IPC mensual']] as const)
+    : verTodo ? ([['dias', 'Objetivos por día'], ['comparativo', 'Comparativo por local'], ['anual', 'Año contra año']] as const) : null
+  // «Año contra año» (cuadros COMPARATIVA del Power BI INDONESIA): venta de los locales del rango Desde/Hasta contra el año anterior
+  // respeta el local elegido o el grupo (Captain Fin / Indonesia)
+  const locAnual = localSel ? [localSel] : grupoSel ? localesGrupo : undefined
+  const pedidoAnual = useMemo(
+    () => ({ desde, hasta: hasta > ayer ? ayer : hasta, filtros: { excluir: NO_MINORISTAS, ...(locAnual ? { locales: locAnual } : {}) }, camino: [] }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [desde, hasta, ayer, locAnual?.join(',')],
+  )
 
   return (
     <Layout>
@@ -198,7 +208,7 @@ export default function ObjetivosLocales({ soloLocal }: { soloLocal?: string } =
 
       {error && <p role="alert" className="mb-4 rounded-xl border border-brand-600/30 bg-brand-600/10 p-3 text-sm text-brand-400">{error}</p>}
 
-      {(vista === 'dias' || vista === 'comparativo') && (
+      {(vista === 'dias' || vista === 'comparativo' || vista === 'anual') && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <button onClick={() => mover(-1)} aria-label="Mes anterior" className="btn-press grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface2 text-ink hover:bg-line"><ChevronLeft size={16} aria-hidden /></button>
           <span className="text-base font-semibold text-ink">{nombreMes} <span className="text-xs font-normal text-sub">{ddmm(rango.desde)} al {ddmm(rango.hasta)}</span></span>
@@ -220,7 +230,7 @@ export default function ObjetivosLocales({ soloLocal }: { soloLocal?: string } =
           ) : verLocal ? (
             <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-surface2 px-2.5 text-xs text-ink"><MapPin size={13} aria-hidden /> {nom(verLocal)}</span>
           ) : null)}
-          {vista === 'dias' && verTodo && (
+          {(vista === 'dias' || vista === 'anual') && verTodo && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-sub">
               <label className="flex items-center gap-1">Desde <input id="obj-desde" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" /></label>
               <label className="flex items-center gap-1">Hasta <input id="obj-hasta" type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" /></label>
@@ -246,6 +256,12 @@ export default function ObjetivosLocales({ soloLocal }: { soloLocal?: string } =
       {vista === 'dias' && verTodo && <DetalleObjetivos filas={detalle.filter((f) => enGrupo(f.local))} desde={desde} hasta={hasta} nom={nom} />}
 
       {vista === 'comparativo' && verTodo && <Comparativo filas={filas.filter((f) => enGrupo(f.local))} locales={localesGrupo} nom={nom} />}
+      {vista === 'anual' && verTodo && (
+        <div className="mt-5">
+          <ComparativoAnual pedido={pedidoAnual} color="#3b82f6" inicial={['mes', 'local']} />
+          <p className="-mt-2 text-[11px] text-sub">Venta de Dragon de los locales a la calle (sin mayorista, Polo 52 ni depósitos), con IVA, del rango Desde / Hasta (hasta ayer). Cambiá «Filas» para verlo por semana, material o proveedor.</p>
+        </div>
+      )}
       {vista === 'ipc' && isAdmin && <IpcMensual onCambio={() => void cargar()} />}
     </Layout>
   )
