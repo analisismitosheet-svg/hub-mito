@@ -261,6 +261,51 @@ export function estadoLinea(l: LineaControl): 'sin' | 'ok' | 'falta' | 'sobra' {
   return l.contado < l.picking ? 'falta' : 'sobra'
 }
 
+/**
+ * Diferencias por ARTÍCULO (07/12/2026): el picking se carga por cantidad total, sin
+ * color ni talle, y el reparto entre los renglones de la OC es automático. Por eso
+ * lo contado se compara contra el total del artículo en la factura (todos sus
+ * renglones, OC y extras), no casilla por casilla. Un artículo entra en la cuenta
+ * recién cuando tiene todos sus renglones contados (igual que private.cf_dif_articulos).
+ */
+export interface DifArticulo {
+  articulo: string
+  picking: number
+  contado: number
+  completo: boolean
+  faltan: number
+  sobran: number
+  /** precio promedio del artículo (ponderado por el picking) */
+  precio: number | null
+}
+export function difPorArticulo(lineas: LineaControl[]) {
+  const m = new Map<string, LineaControl[]>()
+  for (const l of lineas) m.set(l.articulo, [...(m.get(l.articulo) ?? []), l])
+  const porArticulo = new Map<string, DifArticulo>()
+  let faltan = 0, sobran = 0, faltanImp = 0, sobranImp = 0
+  for (const [articulo, ls] of m) {
+    const picking = ls.reduce((s, l) => s + l.picking, 0)
+    const contado = ls.reduce((s, l) => s + (l.contado ?? 0), 0)
+    const completo = ls.every((l) => l.contado != null)
+    const conPrecio = ls.filter((l) => l.precio != null)
+    const peso = conPrecio.reduce((s, l) => s + l.picking, 0)
+    const precio = !conPrecio.length ? null
+      : peso > 0 ? conPrecio.reduce((s, l) => s + l.precio! * l.picking, 0) / peso
+        : conPrecio.reduce((s, l) => s + l.precio!, 0) / conPrecio.length
+    const d: DifArticulo = {
+      articulo, picking, contado, completo, precio,
+      faltan: completo ? Math.max(0, picking - contado) : 0,
+      sobran: completo ? Math.max(0, contado - picking) : 0,
+    }
+    porArticulo.set(articulo, d)
+    faltan += d.faltan
+    sobran += d.sobran
+    faltanImp += d.faltan * (precio ?? 0)
+    sobranImp += d.sobran * (precio ?? 0)
+  }
+  return { porArticulo, faltan, sobran, faltanImp, sobranImp }
+}
+
 /* --------------------------- rango de talles --------------------------- */
 
 /** Talles de letra de menor a mayor (2XL = XXL, 3XL = XXXL…). */

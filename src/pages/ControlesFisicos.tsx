@@ -7,7 +7,7 @@ import DesgloseChips from '@/components/control/DesgloseChips'
 import { useAuth } from '@/context/AuthContext'
 import {
   claveLinea,
-  estadoLinea,
+  difPorArticulo,
   fechaHora,
   lineasControl,
   listarControles,
@@ -260,12 +260,20 @@ function Detalle({
   const l = lineas ?? []
   const contado = l.reduce((s, x) => s + (x.contado ?? 0), 0)
   const picking = l.reduce((s, x) => s + x.picking, 0)
-  const faltan = l.reduce((s, x) => s + (x.contado != null && x.contado < x.picking ? x.picking - x.contado : 0), 0)
-  const sobran = l.reduce((s, x) => s + (x.contado != null && x.contado > x.picking ? x.contado - x.picking : 0), 0)
-  const faltanImp = l.reduce((s, x) => s + (x.contado != null && x.contado < x.picking ? (x.picking - x.contado) * (x.precio ?? 0) : 0), 0)
-  const sobranImp = l.reduce((s, x) => s + (x.contado != null && x.contado > x.picking ? (x.contado - x.picking) * (x.precio ?? 0) : 0), 0)
+  // Diferencias por artículo: el picking va por total, sin color ni talle (07/12/2026)
+  const difs = useMemo(() => difPorArticulo(l), [l])
+  const { faltan, sobran, faltanImp, sobranImp } = difs
   const desglosados = l.filter((x) => x.requiere_desglose).length
-  const conDif = l.filter((x) => x.contado != null && x.contado !== x.picking)
+  const conDif = [...difs.porArticulo.values()].filter((d) => d.faltan > 0 || d.sobran > 0)
+  const motivosDe = (art: string) => [...new Set(l.filter((x) => x.articulo === art).map((x) => x.motivo).filter(Boolean))].join(' · ')
+  // la diferencia del artículo se muestra en su primer renglón
+  const primeros = new Set<string>()
+  const esPrimero = new Map<string, boolean>()
+  for (const x of l) { esPrimero.set(claveLinea(x), !primeros.has(x.articulo)); primeros.add(x.articulo) }
+  const difDe = (x: LineaControl) => {
+    const d = difs.porArticulo.get(x.articulo)
+    return d && d.completo ? d.contado - d.picking : null
+  }
 
   async function exportar() {
     const XLSX = await import('xlsx')
@@ -275,11 +283,13 @@ function Detalle({
       filas.push({
         ...base, Color: x.color, Talle: x.talle, Picking: x.picking, Contado: x.contado ?? '',
         'Precio compra': x.precio ?? '', 'Importe contado': x.contado != null && x.precio != null ? x.contado * x.precio : '',
-        'Dif. u.': x.contado != null ? x.contado - x.picking : '', 'Dif. $': x.contado != null && x.precio != null ? (x.contado - x.picking) * x.precio : '',
+        // diferencia del artículo (total), en su primer renglón
+        'Dif. u. artículo': esPrimero.get(claveLinea(x)) && difDe(x) != null ? difDe(x)! : '',
+        'Dif. $ artículo': esPrimero.get(claveLinea(x)) && difDe(x) != null ? difDe(x)! * (difs.porArticulo.get(x.articulo)?.precio ?? 0) : '',
         Motivo: x.motivo ?? '', Desglose: '',
       })
       for (const d of x.desglose ?? []) {
-        filas.push({ ...base, Color: d.color, Talle: d.talle, Picking: '', Contado: d.cantidad, 'Precio compra': x.precio ?? '', 'Importe contado': x.precio != null ? d.cantidad * x.precio : '', 'Dif. u.': '', 'Dif. $': '', Motivo: '', Desglose: `de ${x.color}/${x.talle}${d.color_desc ? ` · ${d.color_desc}` : ''}` })
+        filas.push({ ...base, Color: d.color, Talle: d.talle, Picking: '', Contado: d.cantidad, 'Precio compra': x.precio ?? '', 'Importe contado': x.precio != null ? d.cantidad * x.precio : '', 'Dif. u. artículo': '', 'Dif. $ artículo': '', Motivo: '', Desglose: `de ${x.color}/${x.talle}${d.color_desc ? ` · ${d.color_desc}` : ''}` })
       }
     }
     const wb = XLSX.utils.book_new()
@@ -353,7 +363,7 @@ function Detalle({
           {faltan > 0 && sobran > 0 && ' · '}
           {sobran > 0 && <b className="text-lime-300">sobran {n0.format(sobran)} u. ({pesos.format(sobranImp)})</b>}
           {' — '}
-          {conDif.map((x) => `${x.articulo}${x.requiere_desglose ? '' : ` ${x.color} ${x.talle}`} (${x.contado! - x.picking > 0 ? '+' : ''}${x.contado! - x.picking}${x.motivo ? ` ${x.motivo}` : ''})`).join(' · ')}
+          {conDif.map((d) => `${d.articulo} (${d.contado - d.picking > 0 ? '+' : ''}${d.contado - d.picking}${motivosDe(d.articulo) ? ` ${motivosDe(d.articulo)}` : ''})`).join(' · ')}
         </div>
       )}
       {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-500">{error}</div>}
@@ -369,8 +379,8 @@ function Detalle({
               <th className="px-3 py-2 text-right">Contado</th>
               <th className="px-3 py-2 text-right">P. compra</th>
               <th className="px-3 py-2 text-right">Importe contado</th>
-              <th className="px-3 py-2 text-right">$ Dif.</th>
-              <th className="px-3 py-2">Estado</th>
+              <th className="px-3 py-2 text-right" title="Diferencia del total del artículo">$ Dif. art.</th>
+              <th className="px-3 py-2" title="El picking va por total: se compara el total del artículo">Estado del artículo</th>
             </tr>
           </thead>
           <tbody>
@@ -379,10 +389,13 @@ function Detalle({
             )}
             {l.map((x) => {
               const k = claveLinea(x)
-              const est = estadoLinea(x)
               const abierto = abiertos.has(k)
+              const primero = !!esPrimero.get(k)
+              const da = difDe(x)
+              const est = x.contado == null ? 'sin' : da == null ? 'medias' : da === 0 ? 'ok' : da < 0 ? 'falta' : 'sobra'
               const fondo = est === 'ok' ? 'bg-emerald-500/[0.06]' : est === 'falta' ? 'bg-red-500/[0.07]' : est === 'sobra' ? 'bg-lime-400/[0.07]' : x.requiere_desglose ? 'bg-violet-500/[0.06]' : ''
-              const dif = x.contado != null && x.precio != null ? (x.contado - x.picking) * x.precio : null
+              const pa = difs.porArticulo.get(x.articulo)?.precio
+              const dif = primero && da != null && pa != null ? da * pa : null
               return (
                 <Fragment key={k}>
                   <tr className={`border-b border-line/50 ${fondo}`}>
@@ -404,10 +417,12 @@ function Detalle({
                     <td className="px-3 py-2 text-right tabular-nums">{x.contado == null || x.precio == null ? '—' : pesos.format(x.contado * x.precio)}</td>
                     <td className={`px-3 py-2 text-right tabular-nums ${dif && dif < 0 ? 'text-red-400' : dif && dif > 0 ? 'text-lime-300' : 'text-sub'}`}>{dif ? pesos.format(dif) : '—'}</td>
                     <td className="px-3 py-2">
-                      {est === 'ok' && <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-xs font-bold text-emerald-400">✓</span>}
-                      {est === 'falta' && <span className="rounded-md bg-red-500/15 px-1.5 py-0.5 text-xs font-bold text-red-400">✕ Faltan {x.picking - x.contado!}{x.motivo ? ` · ${x.motivo}` : ''}</span>}
-                      {est === 'sobra' && <span className="rounded-md bg-lime-400/15 px-1.5 py-0.5 text-xs font-bold text-lime-300">+{x.contado! - x.picking}</span>}
                       {est === 'sin' && <span className="text-xs text-sub">{x.requiere_desglose ? 'Falta desglosar' : 'Sin contar'}</span>}
+                      {est !== 'sin' && !primero && <span className="text-xs text-sub">contado</span>}
+                      {primero && est === 'ok' && <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-xs font-bold text-emerald-400">✓</span>}
+                      {primero && est === 'falta' && <span className="rounded-md bg-red-500/15 px-1.5 py-0.5 text-xs font-bold text-red-400">✕ Faltan {-da!}{motivosDe(x.articulo) ? ` · ${motivosDe(x.articulo)}` : ''}</span>}
+                      {primero && est === 'sobra' && <span className="rounded-md bg-lime-400/15 px-1.5 py-0.5 text-xs font-bold text-lime-300">+{da}</span>}
+                      {primero && est === 'medias' && <span className="text-xs text-amber-400">a medias</span>}
                     </td>
                   </tr>
                   {abierto && x.desglose && (
@@ -426,6 +441,7 @@ function Detalle({
       </div>
       <p className="text-xs text-sub">
         P. compra = precio unitario sin IVA de la línea de la OC en Dragon. En un renglón desglosado vale el mismo precio para todos sus colores y talles.
+        Las diferencias se calculan por total del artículo (el picking se carga sin color ni talle), con su precio promedio.
       </p>
     </div>
   )

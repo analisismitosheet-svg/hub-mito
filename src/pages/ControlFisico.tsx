@@ -28,6 +28,7 @@ import {
   type Desglose,
   type ExtraConteo,
   type LineaControl,
+  difPorArticulo,
 } from '@/lib/controlFisico'
 
 type Pestana = 'pendientes' | 'en_curso' | 'hechos'
@@ -232,6 +233,9 @@ function DetalleFactura({
     return out
   }, [lineas])
 
+  // faltan/sobran por artículo (todos sus renglones de la factura)
+  const difs = useMemo(() => difPorArticulo(lineas ?? []), [lineas])
+
   async function guardarVarias(items: ConteoItem[], extras?: { codigo: string; articulo: string; items: ExtraConteo[] }) {
     // de a varios renglones por vez para no hacer esperar con artículos de muchos talles
     for (let i = 0; i < items.length; i += 6)
@@ -247,9 +251,10 @@ function DetalleFactura({
     if (f === 'faltan') return tj.lineas.some((l) => l.contado == null)
     if (f === 'listos') return tj.lineas.every((l) => l.contado != null)
     if (f === 'desglosar') return tj.desglose
-    if (f === 'dif') return tj.lineas.some((l) => l.contado != null && l.contado !== l.picking)
+    // diferencia por artículo (el picking va por total, sin color ni talle)
+    if (f === 'dif') return tj.lineas.some((l) => { const d = difs.porArticulo.get(l.articulo); return !!d && (d.faltan > 0 || d.sobran > 0) })
     return true
-  }, [])
+  }, [difs])
   const visibles = useMemo(() => {
     const t = q.trim().toUpperCase()
     return tarjetas.filter((tj) => {
@@ -293,8 +298,7 @@ function DetalleFactura({
   const total = delPicking.length
   const hechos = delPicking.filter((l) => l.contado != null).length
   const paraDesglosar = tarjetas.filter((tj) => tj.desglose && tj.lineas.some((l) => l.contado == null)).length
-  const faltan = (lineas ?? []).reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
-  const sobran = (lineas ?? []).reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
+  const { faltan, sobran } = difs
   const completo = total > 0 && hechos === total
 
   async function terminar() {
@@ -430,10 +434,11 @@ function TarjetaArticulo({
   const hechas = lineas.filter((l) => l.contado != null)
   const contado = hechas.reduce((s, l) => s + (l.contado ?? 0), 0)
   const completo = hechas.length === lineas.length
-  const todoOk = completo && lineas.every((l) => l.contado === l.picking)
-  const pickingOk = lineas.every((l) => esExtra(l) || l.contado === l.picking)
-  const faltan = lineas.reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
-  const sobran = lineas.reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
+  // Se compara el total del artículo: el picking no trae color ni talle de verdad
+  const todoOk = completo && contado === picking
+  const pickingOk = todoOk
+  const faltan = completo ? Math.max(0, picking - contado) : 0
+  const sobran = completo ? Math.max(0, contado - picking) : 0
   const motivos = [...new Set(lineas.map((l) => l.motivo).filter(Boolean))].join(' · ')
   const borde = !hechas.length ? 'border-line' : !completo ? 'border-amber-500/50' : todoOk ? 'border-emerald-500/40' : faltan ? 'border-red-500/50' : 'border-lime-400/50'
 
@@ -473,11 +478,11 @@ function TarjetaArticulo({
                 {colores.map((c) => {
                   const l = porCelda.get(`${c}|${t}`)
                   if (!l) return <td key={c} className="text-center text-sub/40">·</td>
-                  const est = estadoLinea(l)
-                  const cls = est === 'sin' ? 'bg-surface2 text-ink' : est === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : est === 'falta' ? 'bg-red-500/15 text-red-400' : 'bg-lime-400/15 text-lime-300'
+                  // casilla: lo contado (sin juzgarla: la diferencia es del total del artículo)
+                  const sin = l.contado == null
                   return (
-                    <td key={c} className={`rounded-lg px-1 py-1 text-center font-bold tabular-nums ${cls}`} title={est === 'sin' ? `Picking ${l.picking}` : `Contado ${l.contado} de ${l.picking}`}>
-                      {est === 'sin' || est === 'ok' ? l.picking : l.contado}
+                    <td key={c} className={`rounded-lg px-1 py-1 text-center font-bold tabular-nums ${sin ? 'bg-surface2 text-sub' : 'bg-sky-500/15 text-sky-300'}`} title={sin ? 'Sin contar' : `Contado ${l.contado}`}>
+                      {sin ? '·' : l.contado}
                     </td>
                   )
                 })}
@@ -534,8 +539,8 @@ function TarjetaDesgloseGrupo({
   const hechas = lineas.filter((l) => l.contado != null)
   const contado = hechas.reduce((s, l) => s + (l.contado ?? 0), 0)
   const completo = hechas.length === lineas.length
-  const faltan = lineas.reduce((s, l) => s + (l.contado != null && l.contado < l.picking ? l.picking - l.contado : 0), 0)
-  const sobran = lineas.reduce((s, l) => s + (l.contado != null && l.contado > l.picking ? l.contado - l.picking : 0), 0)
+  const faltan = completo ? Math.max(0, picking - contado) : 0
+  const sobran = completo ? Math.max(0, contado - picking) : 0
   const todoOk = completo && !faltan && !sobran
   const motivos = [...new Set(lineas.map((l) => l.motivo).filter(Boolean))].join(' · ')
   const desglose = lineas.flatMap((l) => l.desglose ?? [])
@@ -558,11 +563,11 @@ function TarjetaDesgloseGrupo({
       <div className="mt-2 flex flex-wrap gap-1">
         {orden.map((l) => {
           const est = estadoLinea(l)
-          const cls = est === 'sin' ? 'bg-surface2 text-ink' : est === 'ok' ? 'bg-emerald-500/15 text-emerald-400' : est === 'falta' ? 'bg-red-500/15 text-red-400' : 'bg-lime-400/15 text-lime-300'
+          const cls = est === 'sin' ? 'bg-surface2 text-ink' : 'bg-sky-500/15 text-sky-300'
           return (
             <span key={claveLinea(l)} className={`rounded-lg px-2 py-1 text-xs tabular-nums ${cls}`}>
               <b className={porTalle ? 'text-violet-400' : 'text-sky-400'}>{porTalle ? nombreTalle(l.talle) : l.color}</b>{' '}
-              {l.contado != null && est !== 'ok' ? `${l.contado}/${l.picking}` : l.picking}
+              {l.contado != null ? l.contado : l.picking}
             </span>
           )
         })}

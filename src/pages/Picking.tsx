@@ -966,7 +966,10 @@ Se recalcula lo recibido de esta OC.`)) return
   }
   function celdaControl(vs: ItemPicking[]) {
     if (!ctrl) return <span className="text-sub/50">—</span>
-    const ls = vs.map((v) => ctrl.lineas.get(claveItem(v))).filter((l): l is LineaControl => !!l)
+    // Todo lo contado del artículo en esta OC (también los colores/talles que aparecieron
+    // y no estaban en el picking): se compara el total, el picking no trae color ni talle
+    const arts = new Set(vs.map((v) => v.articulo))
+    const ls = [...ctrl.lineas.values()].filter((l) => arts.has(l.articulo))
     if (!ls.length) return <span className="text-sub/50">—</span>
     const contadas = ls.filter((l) => l.contado != null)
     if (!contadas.length) return <span className="text-[11px] text-sub">sin contar</span>

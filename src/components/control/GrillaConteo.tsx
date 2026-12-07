@@ -39,8 +39,9 @@ export function ejesArticulo(lineas: LineaControl[]) {
 
 /**
  * Conteo de un artículo que ya viene con color y talle en el picking:
- * una grilla color × talle con lo que dice el picking en cada celda.
- * Se cambia solo lo que no coincide; cada celda se guarda en su renglón.
+ * una grilla color × talle donde se carga lo que hay en el piso.
+ * Desde el 07/12/2026 el picking va por total (sin color ni talle de verdad):
+ * las casillas no se comparan una por una, solo el total del artículo.
  * Si en el piso aparece otro color o talle se agrega (de los maestros de Dragon):
  * esas casillas no son del picking y quedan como sobrante.
  */
@@ -101,10 +102,10 @@ export default function GrillaConteo({
   const extras = colores.flatMap((c) => talles.filter((t) => !porCelda.has(celda(c, t)) && num(celda(c, t)) > 0).map((t) => ({ c, t, n: num(celda(c, t)) })))
   const totalExtras = extras.reduce((s, x) => s + x.n, 0)
   const total = delPicking.reduce((s, l) => s + valor(l), 0) + totalExtras
-  const cortas = delPicking.filter((l) => cargado(l) != null && valor(l) < l.picking)
-  const falta = cortas.reduce((s, l) => s + l.picking - valor(l), 0)
-  const sobra = delPicking.reduce((s, l) => s + Math.max(0, valor(l) - l.picking), 0) + totalExtras
-  const pideMotivo = cortas.length > 0
+  // Se compara solo el total del artículo contra el total del picking
+  const falta = Math.max(0, pickingTotal - total)
+  const sobra = Math.max(0, total - pickingTotal)
+  const pideMotivo = falta > 0 && !vacias.length
   /*
    * Agregado que repite lo ya contado (04/12, ADIDAS 015400547273): el operario
    * volvió a cargar las mismas prendas con el talle de la etiqueta (XS/S/M/L → 28/32/36/38)
@@ -125,8 +126,6 @@ export default function GrillaConteo({
   })()
   const [confirmaRepetido, setConfirmaRepetido] = useState(false)
   const tono = (hecho: number, meta: number) => (hecho === meta ? 'text-emerald-400' : hecho < meta ? 'text-red-400' : 'text-lime-300')
-  const metaDe = (c: string | null, t: string | null) =>
-    delPicking.filter((l) => (c == null || l.color === c) && (t == null || l.talle === t)).reduce((s, l) => s + l.picking, 0)
   const sumaDe = (c: string | null, t: string | null) =>
     (c == null ? colores : [c]).reduce((s, cc) => s + (t == null ? talles : [t]).reduce((s2, tt) => s2 + num(celda(cc, tt)), 0), 0)
 
@@ -158,7 +157,7 @@ export default function GrillaConteo({
         // las vacías no se guardan (quedan sin contar); si antes tenían algo, se saca
         delPicking
           .filter((l) => cargado(l) != null || l.contado != null)
-          .map((l) => ({ linea: l, contado: cargado(l), motivo: cargado(l) != null && valor(l) < l.picking ? motivo : null })),
+          .map((l) => ({ linea: l, contado: cargado(l), motivo: pideMotivo ? motivo : null })),
         extras.map((x) => ({ color: x.c, color_desc: descColor(x.c) || null, talle: x.t, cantidad: x.n })),
       )
     } catch (e) {
@@ -180,7 +179,7 @@ export default function GrillaConteo({
         <p className="text-sm text-sub">
           {primera.descripcion || '—'}{primera.numero ? ` · OC ${primera.numero}` : ''} · el picking dice <b className="text-ink">{n0.format(pickingTotal)} u.</b>
         </p>
-        <p className="mt-2 text-sm font-semibold text-ink">Cargá lo que hay de cada talle y color (abajo de cada casilla dice lo del picking). Si hay otro color o talle, agregalo abajo.</p>
+        <p className="mt-2 text-sm font-semibold text-ink">Cargá lo que hay de cada talle y color (las vacías ponelas en 0). Se compara el total con el picking. Si hay otro color o talle, agregalo abajo.</p>
       </div>
 
       {errMaestro && (
@@ -232,9 +231,7 @@ export default function GrillaConteo({
                   const v = num(k)
                   const cls = !lleno
                     ? l ? 'border-line bg-surface2 text-ink' : 'border-dashed border-line bg-transparent text-ink'
-                    : l
-                      ? v === l.picking ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : v < l.picking ? 'border-red-500/60 bg-red-500/10 text-red-300' : 'border-lime-400/60 bg-lime-400/10 text-lime-300'
-                      : v > 0 ? 'border-lime-400/60 bg-lime-400/10 text-lime-300' : 'border-line bg-surface2 text-ink'
+                    : v > 0 ? 'border-sky-500/50 bg-sky-500/10 text-sky-200' : 'border-line bg-surface2 text-ink'
                   return (
                     <td key={c}>
                       <div className="relative">
@@ -248,12 +245,12 @@ export default function GrillaConteo({
                           aria-label={`Cantidad talle ${t} color ${c}`}
                           className={`h-[3.25rem] w-full rounded-2xl border pb-2 text-center text-xl font-bold outline-none placeholder:text-sub/50 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/30 ${cls}`}
                         />
-                        <span className="pointer-events-none absolute inset-x-0 bottom-1 text-center text-[10px] font-semibold text-sub">{l ? `de ${l.picking}` : 'nuevo'}</span>
+                        {!l && <span className="pointer-events-none absolute inset-x-0 bottom-1 text-center text-[10px] font-semibold text-sub">nuevo</span>}
                       </div>
                     </td>
                   )
                 })}
-                <td className={`text-center text-base font-bold tabular-nums ${tono(sumaDe(null, t), metaDe(null, t))}`}>{sumaDe(null, t)}</td>
+                <td className="text-center text-base font-bold tabular-nums text-ink">{sumaDe(null, t)}</td>
               </tr>
             ))}
           </tbody>
@@ -261,7 +258,7 @@ export default function GrillaConteo({
             <tr>
               <th className="pl-1 text-left text-xs text-sub">Tot.</th>
               {colores.map((c) => (
-                <td key={c} className={`text-center text-base font-bold tabular-nums ${tono(sumaDe(c, null), metaDe(c, null))}`}>{sumaDe(c, null)}</td>
+                <td key={c} className="text-center text-base font-bold tabular-nums text-ink">{sumaDe(c, null)}</td>
               ))}
               <td className={`text-center text-base font-bold tabular-nums ${tono(total, pickingTotal)}`}>{total}</td>
             </tr>
@@ -298,7 +295,7 @@ export default function GrillaConteo({
         {pideMotivo && (
           <div className="space-y-1.5 rounded-xl border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
             <p>
-              Faltan <b>{n0.format(falta)}</b> ({cortas.map((l) => `${l.color} ${nombreTalle(l.talle)}: ${l.picking - valor(l)}`).join(' · ')}). Elegí el motivo:
+              Faltan <b>{n0.format(falta)}</b> del total del picking. Elegí el motivo:
             </p>
             <select value={motivo} onChange={(e) => setMotivo(e.target.value)} className="h-9 w-full rounded-lg border border-line bg-surface2 px-2 text-sm text-ink">
               <option value="">Motivo…</option>
@@ -314,11 +311,9 @@ export default function GrillaConteo({
         {!vacias.length && !pideMotivo && !sobra && (
           <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2 text-xs font-semibold text-emerald-400">✓ Coincide con el picking.</p>
         )}
-        {sobra > 0 && (
+        {sobra > 0 && !vacias.length && (
           <p className="rounded-xl border border-lime-400/40 bg-lime-400/10 p-2 text-xs text-lime-300">
-            Sobran <b>{n0.format(sobra)}</b> respecto del picking
-            {extras.length > 0 && <> ({extras.map((x) => `${x.c} ${nombreTalle(x.t)}: ${x.n}`).join(' · ')} no están en el picking)</>}
-            . Se guarda y queda como diferencia.
+            Sobran <b>{n0.format(sobra)}</b> respecto del total del picking. Se guarda y queda como diferencia.
           </p>
         )}
         {repetido && (

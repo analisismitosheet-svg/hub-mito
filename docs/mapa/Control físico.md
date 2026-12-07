@@ -24,3 +24,9 @@ Segundo paso después del [[Picking]]: el depósito cuenta lo que dice el pickin
 - RPC: `control_fisico_lista`, `_detalle`, `_guardar` (con desglose ignora `p_contado`; los dos NULL = sacar lo contado), `_terminar`, `_reabrir` (admin), `_estados(claves)` (Recepción INDO), `_avisos` / `_visto` (campana), `_reclamar_push` (service role, `api/push.ts?tipo=control_fisico`), `picking_precios`.
 - Ver: `cf_ve()` = cuenta + `picking.view` + `deposito.view`. Contar: `cf_cuenta()` = admin o `private.recibe_avisos_indo`.
 - En local (`vite` sin `/api`) la grilla avisa que Dragon no devolvió la lista: se prueba en Vercel.
+
+## Diferencias por artículo (07/12/2026, `sql/control_fisico_por_articulo.sql`)
+- Como el [[Picking]] se carga por total sin color ni talle, faltan/sobran se calculan **por artículo en la factura**: total del picking (todos sus renglones y OC) contra total contado (con los extras). Un artículo cuenta recién con todos sus renglones contados. Importe = diferencia × precio promedio del artículo (ponderado por picking).
+- Base: `private.cf_dif_articulos(factura)`; la usan `control_fisico_lista` y `control_fisico_terminar`. Front: `difPorArticulo()` en `src/lib/controlFisico.ts` (celular, Controles físicos, Excel «Dif. artículo», columna Control físico del Picking).
+- La grilla color × talle ya no marca cada casilla contra el picking (sin «de X» ni rojo/verde): solo el total. El motivo se pide si falta en el total.
+
