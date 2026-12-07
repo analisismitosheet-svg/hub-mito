@@ -14,8 +14,10 @@ import { useAuth } from '@/context/AuthContext'
 /*  Organizador de tareas tipo Trello.                                  */
 /*  Tres columnas: Ideas → En marcha → Hechas. Al mover una tarjeta se  */
 /*  ponen solas las fechas (inicio al arrancar, fin al terminar) y se   */
-/*  pueden corregir tocando la tarjeta. Cada uno ve lo suyo; el admin   */
-/*  ve todo con selector de persona. Tabla tareas_tablero              */
+/*  pueden corregir tocando la tarjeta. El tablero de cada área es     */
+/*  compartido: el que entra al área ve todas sus tarjetas (selector    */
+/*  «De quién»); editar/mover/borrar es del dueño y del admin           */
+/*  (sql/tareas_tablero_area_compartida.sql). Tabla tareas_tablero     */
 /*  (sql/tareas_tablero.sql). Uno por área en /tareas/<area>           */
 /*  (sql/tareas_tablero_por_area.sql): WEB pide tareas.view, el resto   */
 /*  el permiso de entrar al área (area_<id>.view).                      */
@@ -96,7 +98,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
   const [error, setError] = useState<string | null>(null)
   const [filtro, setFiltro] = useState<Filtro>('todo')
   const [duenos, setDuenos] = useState<{ id: string; nombre: string }[]>([])
-  // el admin arranca viendo las de todos; al resto la RLS ya le trae solo las suyas
+  // todos arrancan viendo las tarjetas de todos los del área (la RLS ya filtra por área)
   const [dueno, setDueno] = useState<string>('todos')
   const [arrastrando, setArrastrando] = useState<number | null>(null)
   const [sobre, setSobre] = useState<Estado | null>(null)
@@ -134,8 +136,8 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
   }, [area, user?.id])
   useEffect(() => { void cargar() }, [cargar])
   useEffect(() => {
-    if (isAdmin && supabase) void supabase.rpc('tareas_tablero_duenos', { p_area: area }).then(({ data }) => setDuenos((data as { id: string; nombre: string }[] | null) ?? []))
-  }, [isAdmin, tareas.length, area])
+    if (supabase) void supabase.rpc('tareas_tablero_duenos', { p_area: area }).then(({ data }) => setDuenos((data as { id: string; nombre: string }[] | null) ?? []))
+  }, [tareas.length, area])
 
   const lunes = lunesIso(hoy)
   const visibles = useMemo(() => tareas.filter((t) => {
@@ -148,6 +150,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
 
   const nombreDueno = useCallback((id: string) => duenos.find((d) => d.id === id)?.nombre ?? usuarios.find((u) => u.id === id)?.nombre ?? '', [duenos, usuarios])
   const esMia = (t: Tarea) => t.usuario_id === user?.id || isAdmin
+  const meMenciono = (t: Tarea) => !!user?.id && t.usuario_id !== user.id && t.mencionados.includes(user.id)
 
   /** Avisa a los mencionados de la tarjeta (la base no repite a los que ya estaban) */
   function avisar(t: Pick<Tarea, 'id' | 'titulo' | 'nota' | 'area' | 'mencionados'>) {
@@ -220,7 +223,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
 
   const hechas = visibles.filter((t) => t.estado === 'hecha' && t.fecha_fin)
   const promedio = hechas.length ? Math.round(hechas.reduce((a, t) => a + dias(t.fecha_idea, t.fecha_fin!), 0) / hechas.length) : 0
-  const verDueno = isAdmin && dueno === 'todos'
+  const verDueno = dueno === 'todos'
 
   return (
     <Layout>
@@ -240,7 +243,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
             {n}
           </button>
         ))}
-        {isAdmin && (
+        {duenos.length > 1 && (
           <select value={dueno} onChange={(e) => setDueno(e.target.value)} aria-label="De quién"
             className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
             <option value="todos">Todas las personas</option>
@@ -303,12 +306,12 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
                   <article key={t.id} draggable={mia}
                     onDragStart={() => setArrastrando(t.id)} onDragEnd={() => { setArrastrando(null); setSobre(null) }}
                     onClick={() => setEditando(t)}
-                    className={`rounded-xl border bg-surface2 p-2.5 text-sm text-ink transition hover:border-violet-500/40 ${mia ? 'cursor-grab border-line active:cursor-grabbing' : 'cursor-pointer border-violet-500/40'} ${arrastrando === t.id ? 'opacity-40' : ''}`}>
+                    className={`rounded-xl border bg-surface2 p-2.5 text-sm text-ink transition hover:border-violet-500/40 ${mia ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${meMenciono(t) ? 'border-violet-500/40' : 'border-line'} ${arrastrando === t.id ? 'opacity-40' : ''}`}>
                     <div className="mb-1 flex items-center gap-1.5">
                       <span className={`rounded-md border px-1.5 text-[11px] ${ETIQUETAS[t.etiqueta] ?? ETIQUETAS.General}`}>{nombreEtiqueta(t.etiqueta)}</span>
                       {(verDueno || !mia) && <span className="truncate text-[11px] text-sub">{nombreDueno(t.usuario_id)}</span>}
                       {otraArea && <span className="truncate text-[11px] text-sub">· {getArea(t.area)?.name ?? t.area}</span>}
-                      {!mia && <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded-md bg-violet-500/15 px-1.5 text-[11px] font-semibold text-violet-500"><AtSign size={11} aria-hidden /> te mencionó</span>}
+                      {meMenciono(t) && <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded-md bg-violet-500/15 px-1.5 text-[11px] font-semibold text-violet-500"><AtSign size={11} aria-hidden /> te mencionó</span>}
                     </div>
                     <p className={t.estado === 'hecha' ? 'text-sub' : ''}><ConMenciones texto={t.titulo} usuarios={usuarios} /></p>
                     {t.nota && <p className="mt-0.5 line-clamp-2 text-xs text-sub"><ConMenciones texto={t.nota} usuarios={usuarios} /></p>}
@@ -340,7 +343,7 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
       </div>
 
       {editando && (
-        <Editor tarea={editando} soloLectura={!esMia(editando)} usuarios={usuarios}
+        <Editor tarea={editando} soloLectura={!esMia(editando)} mencion={meMenciono(editando)} usuarios={usuarios}
           nombreDueno={nombreDueno(editando.usuario_id)} onCerrar={() => setEditando(null)} onBorrar={() => void borrar(editando.id)}
           onGuardar={(c) => { void guardar(editando.id, c); setEditando(null) }} />
       )}
@@ -348,9 +351,10 @@ function TareasTablero({ area, nombreArea }: { area: string; nombreArea: string 
   )
 }
 
-function Editor({ tarea, soloLectura, usuarios, nombreDueno, onCerrar, onGuardar, onBorrar }: {
+function Editor({ tarea, soloLectura, mencion, usuarios, nombreDueno, onCerrar, onGuardar, onBorrar }: {
   tarea: Tarea
   soloLectura: boolean
+  mencion: boolean
   usuarios: UsuarioMencionable[]
   nombreDueno: string
   onCerrar: () => void
@@ -384,7 +388,9 @@ function Editor({ tarea, soloLectura, usuarios, nombreDueno, onCerrar, onGuardar
         <div className="w-full max-w-md rounded-2xl border border-line bg-[var(--surface-solid)] p-4" onClick={(e) => e.stopPropagation()}>
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-base font-semibold text-ink">
-              <AtSign size={17} className="text-violet-500" aria-hidden /> Te mencionó {nombreDueno || 'alguien'}
+              {mencion
+                ? <><AtSign size={17} className="text-violet-500" aria-hidden /> Te mencionó {nombreDueno || 'alguien'}</>
+                : <><KanbanSquare size={17} className="text-violet-500" aria-hidden /> Tarjeta de {nombreDueno || 'otra persona'}</>}
             </h2>
             <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-sub hover:text-ink"><X size={20} /></button>
           </div>
