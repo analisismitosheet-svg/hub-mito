@@ -41,24 +41,43 @@ const vendido = (unid: number, stock: number) => (unid > 0 ? (unid / (unid + Mat
 // como el Power BI: amarillo = stock + tránsito, verde = venta
 const [cStock, cTra, cVenta, cMonto, cPct, cTabla, cPor] = coloresUnicos(['#facc15', '#f59e0b', '#22c55e', '#a855f7', '#ec4899', '#14b8a6', '#6366f1'])
 
-/** Tarjeta «Stock y venta x …»: por fila, barra amarilla (stock + tránsito) y verde (vendido) con su número al final. */
-function Barras({ titulo, filas, etiqueta, onElegir, elegible, limite = 12 }: {
+/** fila tildada: resaltada; las demás de una tarjeta con algo tildado, apagadas */
+const tono = (si: boolean, hay: boolean) => (si ? 'bg-sky-500/15 ring-1 ring-sky-500/50' : hay ? 'opacity-45 hover:opacity-80' : '')
+function Destildar({ n, onClick }: { n: number; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} title="Destildar todo en esta tarjeta"
+      className="rounded bg-sky-500/15 px-1.5 text-[10.5px] font-semibold normal-case text-sky-300 hover:bg-sky-500/25">
+      {n} tildado{n > 1 ? 's' : ''} ✕
+    </button>
+  )
+}
+const VACIO = new Set<string>()
+
+/**
+ * Tarjeta «Stock y venta x …»: por fila, barra amarilla (stock + tránsito) y verde (vendido) con su número al final.
+ * Tocar una fila la tilda (filtra el resto de la pantalla, como el PBI); tocarla de nuevo la destilda.
+ */
+function Barras({ titulo, filas, etiqueta, elegidos, onTildar, onLimpiar, limite = 12 }: {
   titulo: string
   filas: FilaSV[]
   etiqueta: (f: FilaSV) => string
-  onElegir: (f: FilaSV) => void
-  elegible: boolean
+  elegidos: Set<string>
+  onTildar: (cod: string) => void
+  onLimpiar: () => void
   limite?: number
 }) {
   const [todas, setTodas] = useState(false)
   const max = Math.max(1, ...filas.map((f) => Math.max(f.stock + f.tra, f.unid)))
-  const vis = todas ? filas : filas.slice(0, limite)
+  // lo tildado siempre se ve, aunque quede fuera de las primeras
+  const vis = todas ? filas : [...filas.slice(0, limite), ...filas.slice(limite).filter((f) => elegidos.has(f.cod))]
+  const hay = elegidos.size > 0
   return (
-    <div className="rounded-xl border border-line bg-surface2/40 p-2.5">
-      <div className="mb-1.5 flex items-center text-[11px] font-bold uppercase tracking-wider text-sub">
+    <div className={`rounded-xl border bg-surface2/40 p-2.5 ${hay ? 'border-sky-500/60' : 'border-line'}`}>
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sub">
         Stock y venta x {titulo}
+        {hay && <Destildar n={elegidos.size} onClick={onLimpiar} />}
         {filas.length > limite && (
-          <button type="button" className="ml-auto text-[11px] font-normal normal-case text-sky-400" onClick={() => setTodas(!todas)}>
+          <button type="button" className="ml-auto shrink-0 text-[11px] font-normal normal-case text-sky-400" onClick={() => setTodas(!todas)}>
             {todas ? 'Ver menos' : `Ver ${filas.length}`}
           </button>
         )}
@@ -67,11 +86,12 @@ function Barras({ titulo, filas, etiqueta, onElegir, elegible, limite = 12 }: {
       {vis.map((f) => {
         const st = f.stock + f.tra
         const p = vendido(f.unid, st)
+        const si = elegidos.has(f.cod)
         return (
-          <button key={f.cod || '(vacío)'} type="button" disabled={!elegible} onClick={() => onElegir(f)}
-            className={`grid w-full grid-cols-[minmax(0,38%)_minmax(0,1fr)] items-center gap-2 rounded px-1 py-[3px] text-left text-[11px] ${elegible ? 'hover:bg-white/[.05]' : 'cursor-default'}`}
-            title={`${etiqueta(f)} · stock ${num(f.stock)} + tránsito ${num(f.tra)} = ${num(st)} · vendido ${num(f.unid)} u. (${millones(f.monto)})${p == null ? '' : ` · ${p.toFixed(0)} % vendido`}`}>
-            <span className="truncate text-right text-ink">{etiqueta(f)}</span>
+          <button key={f.cod || '(vacío)'} type="button" onClick={() => onTildar(f.cod)} aria-pressed={si}
+            className={`grid w-full grid-cols-[minmax(0,38%)_minmax(0,1fr)] items-center gap-2 rounded px-1 py-[3px] text-left text-[11px] transition-opacity hover:bg-white/[.05] ${tono(si, hay)}`}
+            title={`${si ? 'Tocá para destildar · ' : 'Tocá para filtrar la pantalla · '}${etiqueta(f)} · stock ${num(f.stock)} + tránsito ${num(f.tra)} = ${num(st)} · vendido ${num(f.unid)} u. (${millones(f.monto)})${p == null ? '' : ` · ${p.toFixed(0)} % vendido`}`}>
+            <span className={`truncate text-right ${si ? 'font-semibold text-sky-200' : 'text-ink'}`}>{si && '✓ '}{etiqueta(f)}</span>
             <span className="min-w-0 space-y-[2px] tabular-nums">
               <span className="flex items-center gap-1">
                 <i className="block h-[7px] shrink-0 rounded-r" style={{ width: `${(Math.max(0, st) / max) * 82}%`, background: cStock }} />
@@ -90,18 +110,28 @@ function Barras({ titulo, filas, etiqueta, onElegir, elegible, limite = 12 }: {
 }
 
 /** «Stock y venta x talle»: columnas verticales de a pares, en el orden de los talles. */
-function Talles({ filas }: { filas: FilaSV[] }) {
+function Talles({ filas, elegidos, onTildar, onLimpiar }: {
+  filas: FilaSV[]
+  elegidos: Set<string>
+  onTildar: (cod: string) => void
+  onLimpiar: () => void
+}) {
   const max = Math.max(1, ...filas.map((f) => Math.max(f.stock + f.tra, f.unid)))
+  const hay = elegidos.size > 0
   return (
-    <div className="rounded-xl border border-line bg-surface2/40 p-2.5">
-      <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-sub">Stock y venta x talle</div>
+    <div className={`rounded-xl border bg-surface2/40 p-2.5 ${hay ? 'border-sky-500/60' : 'border-line'}`}>
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sub">
+        Stock y venta x talle
+        {hay && <Destildar n={elegidos.size} onClick={onLimpiar} />}
+      </div>
       {!filas.length && <div className="py-4 text-center text-xs text-sub">Sin datos</div>}
       <div className="flex items-end gap-2 overflow-x-auto pb-1">
         {filas.map((f) => {
           const st = Math.max(0, f.stock + f.tra)
           return (
-            <div key={f.cod || '(vacío)'} className="flex min-w-[44px] flex-1 flex-col items-center"
-              title={`Talle ${f.cod || '—'} · stock + tránsito ${num(f.stock + f.tra)} · vendido ${num(f.unid)} u.`}>
+            <button type="button" key={f.cod || '(vacío)'} onClick={() => onTildar(f.cod)} aria-pressed={elegidos.has(f.cod)}
+              className={`flex min-w-[44px] flex-1 flex-col items-center rounded transition-opacity hover:bg-white/[.05] ${tono(elegidos.has(f.cod), hay)}`}
+              title={`${elegidos.has(f.cod) ? 'Tocá para destildar · ' : 'Tocá para filtrar la pantalla · '}Talle ${f.cod || '—'} · stock + tránsito ${num(f.stock + f.tra)} · vendido ${num(f.unid)} u.`}>
               <div className="flex h-40 flex-col items-center justify-end">
                 <span className="text-[9px] leading-tight tabular-nums" style={{ color: cStock }}>{num(st)}</span>
                 <span className="mb-0.5 text-[9px] leading-tight tabular-nums" style={{ color: cVenta }}>{num(Math.max(0, f.unid))}</span>
@@ -112,7 +142,7 @@ function Talles({ filas }: { filas: FilaSV[] }) {
                 </div>
               </div>
               <span className="mt-1 max-w-[48px] truncate text-[10px] text-sub">{f.cod || '—'}</span>
-            </div>
+            </button>
           )
         })}
       </div>
@@ -135,6 +165,21 @@ export default function StockVenta() {
   const [buscarD, setBuscarD] = useState('')
   const [top, setTop] = useState(100)
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set())
+  // lo tildado en las tarjetas (filtro cruzado como el PBI: cada tarjeta respeta lo tildado en las otras)
+  const [tild, setTild] = useState<Partial<Record<DimSV, Set<string>>>>({})
+  const tildar = (d: DimSV, cod: string) => setTild((p) => {
+    const n = new Set(p[d] ?? [])
+    if (n.has(cod)) n.delete(cod)
+    else n.add(cod)
+    return { ...p, [d]: n }
+  })
+  const destildar = (d?: DimSV) => setTild((p) => (d ? { ...p, [d]: new Set<string>() } : {}))
+  const selPedido = useMemo(() => {
+    const o: Partial<Record<DimSV, string[]>> = {}
+    for (const [d, v] of Object.entries(tild) as [DimSV, Set<string>][]) if (v?.size) o[d] = [...v].sort()
+    return o
+  }, [tild])
+  const nTild = Object.values(selPedido).reduce((a, v) => a + (v?.length ?? 0), 0)
   const [datos, setDatos] = useState<Datos | null>(null)
   const [opciones, setOpciones] = useState<NonNullable<Extract<Datos, { estado: 'listo' }>['opciones']> | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -155,13 +200,13 @@ export default function StockVenta() {
     return f
   }, [sel, locSel, bases, artD])
 
-  const clave = JSON.stringify({ desde, hasta, filtros, buscarD, top })
+  const clave = JSON.stringify({ desde, hasta, filtros, buscarD, top, selPedido })
   useEffect(() => {
     const yo = ++id.current
     const ctrl = new AbortController()
     setCargando(true)
     const t = setTimeout(() => {
-      pedirStockVenta({ desde, hasta, filtros, camino: [], buscar: buscarD, top, opciones: !opciones }, ctrl.signal)
+      pedirStockVenta({ desde, hasta, filtros, camino: [], buscar: buscarD, top, sel: selPedido, opciones: !opciones }, ctrl.signal)
         .then((d) => {
           if (yo !== id.current) return
           if (d.estado !== 'listo' && d.estado !== 'calculando') throw new Error('El Puente SQL no tiene Stock y venta todavía: hay que reiniciarlo.')
@@ -197,14 +242,10 @@ export default function StockVenta() {
   const opcionesLocales = (listo?.locales ?? [])
     .filter((l) => bases === 'todo' || (bases === 'sin_nomed' ? l.cod !== 'NOMED' : !NO_MINORISTAS.includes(l.cod)))
     .map((l) => ({ id: l.cod, label: l.nom ? `${l.cod} · ${l.nom}` : l.cod }))
-  const hayFiltros = FILTROS.some((f) => sel[f.k].size) || locSel.size > 0 || !!art || bases !== 'sin_nomed'
+  const hayFiltros = FILTROS.some((f) => sel[f.k].size) || locSel.size > 0 || !!art || bases !== 'sin_nomed' || nTild > 0
   const limpiar = () => {
     setSel(Object.fromEntries(FILTROS.map((f) => [f.k, new Set<string>()])) as Record<DimFiltro, Set<string>>)
-    setLocSel(new Set()); setArt(''); setBases('sin_nomed')
-  }
-  const elegir = (d: DimFiltro | 'local', cod: string) => {
-    if (d === 'local') setLocSel(new Set([cod]))
-    else setSel((p) => ({ ...p, [d]: new Set([cod]) }))
+    setLocSel(new Set()); setArt(''); setBases('sin_nomed'); setTild({})
   }
 
   async function excel() {
@@ -308,110 +349,119 @@ export default function StockVenta() {
             ))}
           </div>
 
-          <section className="mb-4 rounded-2xl border border-line bg-surface p-3">
-            <div className="mb-2 flex flex-wrap items-center gap-3">
-              <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
-                <Boxes size={15} style={{ color: cPor }} aria-hidden /> Stock y venta por…
-              </h2>
-              <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cStock }} />Stock + tránsito</span>
-              <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cVenta }} />Cantidad venta</span>
-              <span className="ml-auto text-[11px] text-sub">Tocá una fila para filtrar toda la pantalla por ese valor (pasá el mouse para ver el % vendido).</span>
-            </div>
-            {(() => {
-              const tarjeta = (d: DimSV, limite?: number) => {
-                const [, t, f] = DIMS.find((x) => x[0] === d)!
-                return <Barras key={d} titulo={t} filas={listo.por[d]} limite={limite}
-                  etiqueta={(x) => etiqueta(d, x)} elegible={!!f} onElegir={(x) => f && x.cod && elegir(f, x.cod)} />
+          {/* Grilla: la columna de la derecha (6 tarjetas) es la más alta, así que ocupa las dos filas
+              y la tabla de artículos sube debajo de las otras dos, sin dejar hueco. */}
+          {(() => {
+            const tarjeta = (d: DimSV, limite?: number) => {
+                const [, t] = DIMS.find((x) => x[0] === d)!
+                return <Barras key={d} titulo={t} filas={listo.por[d]} limite={limite} etiqueta={(x) => etiqueta(d, x)}
+                  elegidos={tild[d] ?? VACIO} onTildar={(cod) => tildar(d, cod)} onLimpiar={() => destildar(d)} />
               }
-              return (
-                <div className="grid gap-3 lg:grid-cols-3">
-                  <div className="space-y-3">{tarjeta('local', 30)}</div>
-                  <div className="space-y-3">
-                    {tarjeta('prov', 10)}
-                    {tarjeta('col', 10)}
-                    <Talles filas={[...listo.por.tal].sort((a, b) => ordenTalle(a.cod, b.cod))} />
+            return (
+              <div className="mb-4 grid items-start gap-3 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
+                <section className="min-w-0 rounded-2xl border border-line bg-surface p-3 lg:col-span-2">
+              <div className="mb-2 flex flex-wrap items-center gap-3">
+                <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
+                  <Boxes size={15} style={{ color: cPor }} aria-hidden /> Stock y venta por…
+                </h2>
+                <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cStock }} />Stock + tránsito</span>
+                <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cVenta }} />Cantidad venta</span>
+                {nTild > 0 && (
+                  <button type="button" onClick={() => destildar()} className="rounded-lg bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25">
+                    Quitar {nTild} tildado{nTild > 1 ? 's' : ''} ✕
+                  </button>
+                )}
+                <span className="ml-auto text-[11px] text-sub">Tocá una barra para filtrar el resto de la pantalla; tocala de nuevo para volver a ver todo (pasá el mouse para ver el % vendido).</span>
+              </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-3">{tarjeta('local', 30)}</div>
+                    <div className="space-y-3">
+                      {tarjeta('prov', 10)}
+                      {tarjeta('col', 10)}
+                      <Talles filas={[...listo.por.tal].sort((a, b) => ordenTalle(a.cod, b.cod))}
+                        elegidos={tild.tal ?? VACIO} onTildar={(cod) => tildar('tal', cod)} onLimpiar={() => destildar('tal')} />
+                    </div>
                   </div>
-                  <div className="space-y-3">
-                    {tarjeta('mat', 6)}
-                    {tarjeta('grupo', 6)}
-                    {tarjeta('gen', 6)}
-                    {tarjeta('flia', 6)}
-                    {tarjeta('linea', 6)}
-                    {tarjeta('temp', 6)}
+                </section>
+                <section className="min-w-0 space-y-3 rounded-2xl border border-line bg-surface p-3 lg:col-start-3 lg:row-span-2 lg:row-start-1">
+                  {tarjeta('mat', 6)}
+                  {tarjeta('grupo', 6)}
+                  {tarjeta('gen', 6)}
+                  {tarjeta('flia', 6)}
+                  {tarjeta('linea', 6)}
+                  {tarjeta('temp', 6)}
+                </section>
+              <section className="min-w-0 self-start rounded-2xl border border-line bg-surface p-3 lg:col-span-2">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
+                    <PackageSearch size={15} style={{ color: cTabla }} aria-hidden /> Artículo › color › talle
+                  </h2>
+                  <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-sub">
+                    <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar artículo o descripción"
+                      className="h-8 w-56 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" />
+                    Mostrar
+                    <select value={top} onChange={(e) => setTop(Number(e.target.value))} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
+                      <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option><option value={1000}>1000</option>
+                    </select>
                   </div>
                 </div>
-              )
-            })()}
-          </section>
-
-          <section className="mb-4 rounded-2xl border border-line bg-surface p-3">
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
-                <PackageSearch size={15} style={{ color: cTabla }} aria-hidden /> Artículo › color › talle
-              </h2>
-              <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-sub">
-                <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar artículo o descripción"
-                  className="h-8 w-56 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" />
-                Mostrar
-                <select value={top} onChange={(e) => setTop(Number(e.target.value))} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
-                  <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option><option value={1000}>1000</option>
-                </select>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[820px] text-[12.5px] tabular-nums [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
+                    <thead className="text-[10px] uppercase tracking-wider text-sub">
+                      <tr className="border-b border-line">
+                        <th className="px-2 py-1.5 text-left">Artículo</th>
+                        <th className="px-2 py-1.5 text-right">Stock</th>
+                        <th className="px-2 py-1.5 text-right">Tránsito</th>
+                        <th className="px-2 py-1.5 text-right">Stock + tráns.</th>
+                        <th className="px-2 py-1.5 text-right">Vendido</th>
+                        <th className="px-2 py-1.5 text-right">Venta $</th>
+                        <th className="px-2 py-1.5 text-right">% vendido</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {listo.arts.map((a: ArtSV) => {
+                        const p = vendido(a.unid, a.stock + a.tra)
+                        const ab = abiertos.has(a.cod)
+                        return [
+                          <tr key={a.cod} className="cursor-pointer border-b border-line hover:bg-white/[.04]" onClick={() => alternar(a.cod)}>
+                            <td className="max-w-[420px] truncate px-2 py-1.5 text-ink" title={`${a.cod} · ${a.nom}`}>
+                              <span className="text-sub">{ab ? '▾' : '▸'}</span> <b>{a.cod}</b> <span className="text-sub">{a.nom}</span>
+                            </td>
+                            <td className="px-2 py-1.5 text-right text-ink">{num(a.stock)}</td>
+                            <td className="px-2 py-1.5 text-right text-amber-300">{a.tra ? num(a.tra) : ''}</td>
+                            <td className="px-2 py-1.5 text-right font-semibold text-ink">{num(a.stock + a.tra)}</td>
+                            <td className="px-2 py-1.5 text-right text-lime-300">{num(a.unid)}</td>
+                            <td className="px-2 py-1.5 text-right text-ink">{millones(a.monto)}</td>
+                            <td className="px-2 py-1.5 text-right text-ink">{p == null ? '—' : pct1(p)}</td>
+                          </tr>,
+                          ...(ab ? a.skus.map((s) => {
+                            const ps = vendido(s.unid, s.stock + s.tra)
+                            return (
+                              <tr key={`${a.cod}|${s.col}|${s.tal}`} className="border-b border-line bg-white/[.02] text-[12px]">
+                                <td className="py-1 pl-8 pr-2 text-sub">{s.col || '—'}{s.coln ? ` ${s.coln}` : ''} · talle <b className="text-ink">{s.tal || '—'}</b></td>
+                                <td className="px-2 py-1 text-right text-ink">{num(s.stock)}</td>
+                                <td className="px-2 py-1 text-right text-amber-300">{s.tra ? num(s.tra) : ''}</td>
+                                <td className="px-2 py-1 text-right text-ink">{num(s.stock + s.tra)}</td>
+                                <td className="px-2 py-1 text-right text-lime-300">{num(s.unid)}</td>
+                                <td />
+                                <td className="px-2 py-1 text-right text-sub">{ps == null ? '—' : pct1(ps)}</td>
+                              </tr>
+                            )
+                          }) : []),
+                        ]
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 text-[11px] text-sub">
+                  {num(listo.arts.length)} de {num(listo.encontrados)} artículos, de los que más se vendieron. Tocá un artículo para abrirlo por color y talle.
+                  Stock = stock de hoy de cada base (COMB); tránsito = lo que viaja hacia esa base; vendido = unidades vendidas menos devueltas en el período.
+                  Stock de las {new Date(listo.stock_al).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada media hora).
+                </p>
+              </section>
               </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-[12.5px] tabular-nums [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
-                <thead className="text-[10px] uppercase tracking-wider text-sub">
-                  <tr className="border-b border-line">
-                    <th className="px-2 py-1.5 text-left">Artículo</th>
-                    <th className="px-2 py-1.5 text-right">Stock</th>
-                    <th className="px-2 py-1.5 text-right">Tránsito</th>
-                    <th className="px-2 py-1.5 text-right">Stock + tráns.</th>
-                    <th className="px-2 py-1.5 text-right">Vendido</th>
-                    <th className="px-2 py-1.5 text-right">Venta $</th>
-                    <th className="px-2 py-1.5 text-right">% vendido</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {listo.arts.map((a: ArtSV) => {
-                    const p = vendido(a.unid, a.stock + a.tra)
-                    const ab = abiertos.has(a.cod)
-                    return [
-                      <tr key={a.cod} className="cursor-pointer border-b border-line hover:bg-white/[.04]" onClick={() => alternar(a.cod)}>
-                        <td className="max-w-[420px] truncate px-2 py-1.5 text-ink" title={`${a.cod} · ${a.nom}`}>
-                          <span className="text-sub">{ab ? '▾' : '▸'}</span> <b>{a.cod}</b> <span className="text-sub">{a.nom}</span>
-                        </td>
-                        <td className="px-2 py-1.5 text-right text-ink">{num(a.stock)}</td>
-                        <td className="px-2 py-1.5 text-right text-amber-300">{a.tra ? num(a.tra) : ''}</td>
-                        <td className="px-2 py-1.5 text-right font-semibold text-ink">{num(a.stock + a.tra)}</td>
-                        <td className="px-2 py-1.5 text-right text-lime-300">{num(a.unid)}</td>
-                        <td className="px-2 py-1.5 text-right text-ink">{millones(a.monto)}</td>
-                        <td className="px-2 py-1.5 text-right text-ink">{p == null ? '—' : pct1(p)}</td>
-                      </tr>,
-                      ...(ab ? a.skus.map((s) => {
-                        const ps = vendido(s.unid, s.stock + s.tra)
-                        return (
-                          <tr key={`${a.cod}|${s.col}|${s.tal}`} className="border-b border-line bg-white/[.02] text-[12px]">
-                            <td className="py-1 pl-8 pr-2 text-sub">{s.col || '—'}{s.coln ? ` ${s.coln}` : ''} · talle <b className="text-ink">{s.tal || '—'}</b></td>
-                            <td className="px-2 py-1 text-right text-ink">{num(s.stock)}</td>
-                            <td className="px-2 py-1 text-right text-amber-300">{s.tra ? num(s.tra) : ''}</td>
-                            <td className="px-2 py-1 text-right text-ink">{num(s.stock + s.tra)}</td>
-                            <td className="px-2 py-1 text-right text-lime-300">{num(s.unid)}</td>
-                            <td />
-                            <td className="px-2 py-1 text-right text-sub">{ps == null ? '—' : pct1(ps)}</td>
-                          </tr>
-                        )
-                      }) : []),
-                    ]
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-2 text-[11px] text-sub">
-              {num(listo.arts.length)} de {num(listo.encontrados)} artículos, de los que más se vendieron. Tocá un artículo para abrirlo por color y talle.
-              Stock = stock de hoy de cada base (COMB); tránsito = lo que viaja hacia esa base; vendido = unidades vendidas menos devueltas en el período.
-              Stock de las {new Date(listo.stock_al).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada media hora).
-            </p>
-          </section>
+            )
+          })()}
         </>
       )}
     </Layout>

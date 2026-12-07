@@ -125,7 +125,13 @@ export type StockVenta =
       opciones?: Record<DimFiltro, OpcionFiltro[]> | null
     }
 export const pedirStockVenta = (
-  p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'filtros' | 'camino'> & { buscar: string; top: number; opciones?: boolean },
+  p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'filtros' | 'camino'> & {
+    buscar: string
+    top: number
+    opciones?: boolean
+    /** lo tildado en las tarjetas: cada tarjeta respeta lo de las otras (filtro cruzado) */
+    sel?: Partial<Record<DimSV, string[]>>
+  },
   signal?: AbortSignal,
 ) => postAnalisis<StockVenta>({ modo: 'stock_venta', ...p }, signal)
 

@@ -1045,7 +1045,9 @@ function crear(deps) {
    * accion 'stock_venta' (Compras > Stock y venta, páginas VENTAS/STOCK, STOCK y VENTA DETALLADO del PBI):
    * stock de hoy + tránsito (foto de stock, todas las bases salvo las congeladas) contra la venta en unidades del período,
    * por local, proveedor, material, color, grupo, talle, género, familia, línea y temporada, y por artículo › color › talle.
-   * body: { desde, hasta, filtros, camino, buscar, top }
+   * body: { desde, hasta, filtros, camino, buscar, top, sel }
+   *   sel: { dim: [cods] } lo tildado en las tarjetas (como el filtro cruzado del PBI): los KPIs y la tabla de artículos
+   *   respetan todo lo tildado; cada tarjeta respeta lo tildado en las OTRAS, así la tocada sigue mostrando todos sus valores.
    * -> { estado: 'calculando' } | { estado: 'listo', kpis, por: { dim: [{cod, nom, stock, tra, unid, monto}] }, arts: [...], ... }
    */
   async function accionStockVenta(body) {
@@ -1061,6 +1063,18 @@ function crear(deps) {
     const locOk = pruebaLocal(q)
     const buscar = txt(body?.buscar).toUpperCase().slice(0, 60)
     const top = Math.min(1000, Math.max(20, Number(body?.top) || 100))
+    // selección de las tarjetas: [dim, Set(cods)] (valores de hasta 60 caracteres; '' = «sin dato»)
+    const sel = DIMS_SV
+      .map((d) => [d, Array.isArray(body?.sel?.[d]) ? new Set(body.sel[d].map((v) => txt(v)).filter((v) => v.length <= 60).slice(0, 200)) : null])
+      .filter(([, v]) => v && v.size)
+    /** -1 = pasa toda la selección; índice en sel de la única dimensión que no pasa; -2 = no pasa dos o más */
+    const fallaSel = (clave) => {
+      let mal = -1
+      for (let j = 0; j < sel.length; j++) {
+        if (!sel[j][1].has(clave(sel[j][0]))) { if (mal >= 0) return -2; mal = j }
+      }
+      return mal
+    }
 
     const por = Object.fromEntries(DIMS_SV.map((d) => [d, new Map()]))
     const fila = (d, k) => {
@@ -1085,9 +1099,12 @@ function crear(deps) {
       if (!st && !tr) continue
       const inf = info(f.a[i])
       const col = cols[f.o[i]], tal = tals[f.t[i]]
+      const clave = (d) => (d === 'local' ? locales[f.l[i]] : d === 'col' ? col : d === 'tal' ? tal : inf[POS[d]])
+      const mal = sel.length ? fallaSel(clave) : -1
+      if (mal === -2) continue
+      if (mal >= 0) { const d = sel[mal][0]; const y = fila(d, clave(d)); y.stock += st; y.tra += tr; continue }
       for (const d of DIMS_SV) {
-        const k = d === 'local' ? locales[f.l[i]] : d === 'col' ? col : d === 'tal' ? tal : inf[POS[d]]
-        const y = fila(d, k); y.stock += st; y.tra += tr
+        const y = fila(d, clave(d)); y.stock += st; y.tra += tr
       }
       const [a, s] = sku(f.a[i], col, tal)
       a.stock += st; a.tra += tr; s.stock += st; s.tra += tr
@@ -1095,6 +1112,9 @@ function crear(deps) {
     }
     // venta del período
     const faltan = recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => {
+      const mal = sel.length ? fallaSel((d) => claveVenta(d, r, i)) : -1
+      if (mal === -2) return
+      if (mal >= 0) { const d = sel[mal][0]; const y = fila(d, claveVenta(d, r, i)); y.unid += r.c[i]; y.monto += r.m[i]; return }
       for (const d of DIMS_SV) { const y = fila(d, claveVenta(d, r, i)); y.unid += r.c[i]; y.monto += r.m[i] }
       const [a, s] = sku(r.a[i], cols[r.o[i]], tals[r.t[i]])
       a.unid += r.c[i]; a.monto += r.m[i]; s.unid += r.c[i]; s.monto += r.m[i]

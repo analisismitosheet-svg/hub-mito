@@ -89,7 +89,7 @@ export default async function handler(req: Req, res: Res) {
     accion: 'analisis_comparativo', ...base, f1: body.f1, f2: body.f2,
   } : body.modo === 'stock_venta' ? {
     // Compras > Stock y venta (accion 'stock_venta')
-    accion: 'stock_venta', ...base, buscar: body.buscar, top: body.top, opciones: body.opciones === true,
+    accion: 'stock_venta', ...base, buscar: body.buscar, top: body.top, sel: body.sel, opciones: body.opciones === true,
   } : body.modo === 'precios' ? {
     // Compras > Histórico de precios (accion 'historico_precios')
     accion: 'historico_precios', desde: body.desde, hasta: body.hasta, filtros: body.filtros, listas: body.listas, usuarios: body.usuarios,
