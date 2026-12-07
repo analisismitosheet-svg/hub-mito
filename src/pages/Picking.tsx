@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Loader2, Search, ChevronRight, CheckCheck, Check, Minus, Plus, ArrowLeft, PackageCheck, RotateCcw, Boxes, ClipboardList, FileSpreadsheet, Pencil, Save, X, Receipt,
+  Loader2, Search, CheckCheck, Check, Minus, Plus, ArrowLeft, PackageCheck, RotateCcw, Boxes, ClipboardList, FileSpreadsheet, Pencil, Save, X, Receipt,
 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import Layout from '@/components/Layout'
@@ -676,15 +676,8 @@ ${avisoNo}` : ''}
   const pct = tot.pedidas > 0 ? Math.round((tot.recibidas / tot.pedidas) * 100) : 0
   const nroSiguiente = entregas.reduce((m, e) => Math.max(m, e.nro), 0) + 1
 
-  // Cada artículo es una fila con su total; el desplegable abre sus colores y talles
-  const [abiertos, setAbiertos] = useState<Set<string>>(new Set())
-  const alternarAbierto = (a: string) =>
-    setAbiertos((prev) => {
-      const n = new Set(prev)
-      if (n.has(a)) n.delete(a)
-      else n.add(a)
-      return n
-    })
+  // Cada artículo es una fila con su total: el picking se carga por total, sin color ni talle
+  // (color y talle los cuenta el depósito en el control físico)
   const gruposPedido = useMemo(() => {
     const m = new Map<string, ItemPicking[]>()
     for (const i of visibles) m.set(i.articulo, [...(m.get(i.articulo) ?? []), i])
@@ -866,24 +859,37 @@ Se recalcula lo recibido de esta OC.`)) return
     }
   }
 
-  // Grupos artículo + color + talle, cada uno con sus pedidos del más viejo al más nuevo
+  // Un grupo por artículo (sin color ni talle: eso lo cuenta el control físico), con sus
+  // pedidos del más viejo al más nuevo; cada pedido suma sus colores y talles
   const grupos = useMemo(() => {
-    const m = new Map<string, { clave: string; articulo: string; color: string; talle: string; filas: FilaArticulo[] }>()
+    const m = new Map<string, { clave: string; articulo: string; filas: (FilaArticulo & { variantes: FilaArticulo[] })[] }>()
     for (const f of filasArt) {
-      const k = claveItem(f)
-      const g = m.get(k) ?? { clave: k, articulo: f.articulo, color: f.color, talle: f.talle, filas: [] }
-      g.filas.push(f)
-      m.set(k, g)
+      const g = m.get(f.articulo) ?? { clave: f.articulo, articulo: f.articulo, filas: [] }
+      const fp = g.filas.find((x) => x.codigo === f.codigo)
+      if (fp) {
+        fp.variantes.push(f)
+        fp.cantidad += f.cantidad
+        fp.recibido += f.recibido
+        fp.pedido = (fp.pedido ?? 0) + (f.pedido ?? f.cantidad)
+        fp.cancelado = (fp.cancelado ?? 0) + (f.cancelado ?? 0)
+      } else g.filas.push({ ...f, pedido: f.pedido ?? f.cantidad, cancelado: f.cancelado ?? 0, variantes: [f] })
+      m.set(f.articulo, g)
     }
-    return [...m.values()].map((g) => ({
-      ...g,
-      pedido: g.filas.reduce((a, f) => a + f.cantidad, 0),
-      recibido: g.filas.reduce((a, f) => a + Math.min(f.recibido, f.cantidad), 0),
-    }))
-      .sort((a, b) => a.articulo.localeCompare(b.articulo) || a.color.localeCompare(b.color, 'es', { numeric: true }) || compararTalle(a.talle, b.talle))
+    return [...m.values()]
+      .map((g) => ({
+        ...g,
+        filas: g.filas.map((f) => ({
+          ...f,
+          variantes: [...f.variantes].sort((a, b) => a.color.localeCompare(b.color, 'es', { numeric: true }) || compararTalle(a.talle, b.talle)),
+        })),
+        pedido: g.filas.reduce((a, f) => a + f.cantidad, 0),
+        recibido: g.filas.reduce((a, f) => a + f.variantes.reduce((x, v) => x + Math.min(v.recibido, v.cantidad), 0), 0),
+      }))
+      .sort((a, b) => a.articulo.localeCompare(b.articulo))
   }, [filasArt])
 
-  /** Reparte lo que llegó (del pedido más viejo al más nuevo) y lo REGISTRA como un picking en cada pedido */
+  /** Reparte el total que llegó (del pedido más viejo al más nuevo, y dentro de cada uno por el saldo
+   *  de sus colores/talles) y lo REGISTRA como un picking en cada pedido */
   async function repartir(g: (typeof grupos)[number]) {
     if (!supabase) return
     let quedan = Number(String(llegaron[g.clave] ?? '').replace(',', '.'))
@@ -898,27 +904,32 @@ Se recalcula lo recibido de esta OC.`)) return
     // OC de la factura, menos las que ya tenían picking antes del picking por factura
     const ocsFactura = new Set(facturaDeArt.ocs.filter((oc) => !facturaDeArt.pickings.some((k) => k.previo && String(k.numero) === oc)))
     const total = quedan
-    const asignaciones: { f: FilaArticulo; suma: number }[] = []
+    const asignaciones: { f: (typeof g.filas)[number]; suma: number; items: { articulo: string; color: string; talle: string; cantidad: number }[] }[] = []
     for (const f of g.filas) {
       if (quedan <= 0) break
       if (!ocsFactura.has(String(f.numero ?? ''))) continue
-      const falta = Math.max(0, f.cantidad - f.recibido)
-      if (!falta) continue
-      const suma = Math.min(falta, quedan)
-      asignaciones.push({ f, suma })
-      quedan -= suma
+      const items: { articulo: string; color: string; talle: string; cantidad: number }[] = []
+      let suma = 0
+      for (const v of f.variantes) {
+        const c = Math.min(Math.max(0, v.cantidad - v.recibido), quedan)
+        if (c <= 0) continue
+        items.push({ articulo: v.articulo, color: v.color, talle: v.talle, cantidad: c })
+        suma += c
+        quedan -= c
+      }
+      if (items.length) asignaciones.push({ f, suma, items })
     }
-    const qué = `${g.articulo} ${g.color} ${g.talle}`.trim()
+    const qué = g.articulo
     if (!asignaciones.length) {
       setAviso({ ok: false, texto: `${qué}: ninguna OC de la factura ${facturaDeArt.n_factura} (${facturaDeArt.n_oc || 'sin OC'}) tiene saldo de esto, no se registró nada.` })
       return
     }
     setRegistrando(true)
     const usados: string[] = []
-    for (const { f, suma } of asignaciones) {
+    for (const { f, suma, items } of asignaciones) {
       const { data, error: er } = await supabase.rpc('registrar_picking', {
         p_codigo: f.codigo,
-        p_items: [{ articulo: f.articulo, color: f.color, talle: f.talle, cantidad: suma }],
+        p_items: items,
         // Una factura, un picking por OC: lo de cada artículo se suma a ese picking
         p_recepcion: facturaDeArt.clave,
         p_sumar: true,
@@ -935,7 +946,7 @@ Se recalcula lo recibido de esta OC.`)) return
     await buscarArticulo()
     void cargarFacturasArt()
     if (quedan > 0)
-      setAviso({ ok: false, texto: `${qué}: ${n0.format(total - quedan)} registradas en ${usados.join(', ')}. Sobran ${n0.format(quedan)}: no hay más pedidos de esta factura con saldo de ese talle.` })
+      setAviso({ ok: false, texto: `${qué}: ${n0.format(total - quedan)} registradas en ${usados.join(', ')}. Sobran ${n0.format(quedan)}: no hay más pedidos de esta factura con saldo de este artículo.` })
     else setAviso({ ok: true, texto: `${qué}: ${n0.format(total)} registradas en ${usados.join(', ')}.` })
     void cargarPedidos()
   }
@@ -1123,11 +1134,11 @@ Se recalcula lo recibido de esta OC.`)) return
               if (!filas.length && !verCompletosArt) return null
               return (
                 <div key={g.clave} className="overflow-hidden rounded-2xl border border-line bg-surface">
-                  {/* Cabecera del talle: total pendiente + "Llegaron" para repartir */}
+                  {/* Cabecera del artículo: total pendiente + "Llegaron" (total, sin color ni talle) para repartir */}
                   <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface2 px-3 py-2.5">
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-ink">
-                        {g.articulo} <span className="text-sub">· {g.color} · talle {g.talle || '—'}</span>
+                        {g.articulo} <span className="text-sub">· total, sin color ni talle</span>
                       </p>
                       <p className="truncate text-xs text-sub">{descDe(g.articulo) || '—'}</p>
                     </div>
@@ -1148,7 +1159,7 @@ Se recalcula lo recibido de esta OC.`)) return
                         value={llegaron[g.clave] ?? ''}
                         onChange={(e) => setLlegaron((prev) => ({ ...prev, [g.clave]: e.target.value }))}
                         placeholder="Llegaron"
-                        aria-label={`Unidades que llegaron de ${g.articulo} ${g.color} ${g.talle}`}
+                        aria-label={`Unidades que llegaron de ${g.articulo} (total)`}
                         className="h-9 w-24 rounded-lg border border-line bg-surface px-2 text-center text-sm font-semibold tabular-nums text-ink outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40"
                       />
                       <button
@@ -1606,7 +1617,7 @@ Se recalcula lo recibido de esta OC.`)) return
                   </div>
                 )}
 
-                {/* Tabla: una fila por artículo; el desplegable abre color y talle */}
+                {/* Tabla: una fila por artículo con su total (color y talle van en el control físico) */}
                 <div className="overflow-hidden rounded-2xl border border-line bg-surface">
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[54rem] text-sm">
@@ -1638,24 +1649,11 @@ Se recalcula lo recibido de esta OC.`)) return
                         ) : (
                           gruposPedido.flatMap((g) => {
                             const varios = g.variantes.length > 1
-                            const abierto = varios && abiertos.has(g.articulo)
                             const unaSola = g.variantes[0]
                             const filaArticulo = (
                               <tr key={g.articulo} className={`${colorFila(g.recibido + g.este, g.cantidad, g.cancelado)} ${varios ? 'font-medium' : ''}`}>
-                                <td className="whitespace-nowrap px-3 py-1.5 font-semibold text-ink">
-                                  {varios ? (
-                                    <button
-                                      onClick={() => alternarAbierto(g.articulo)}
-                                      aria-expanded={abierto}
-                                      title={abierto ? 'Cerrar colores y talles' : 'Marcar por color y talle'}
-                                      className="inline-flex items-center gap-1 rounded-md hover:text-amber-500"
-                                    >
-                                      <ChevronRight size={15} aria-hidden className={`transition-transform ${abierto ? 'rotate-90' : ''}`} />
-                                      {g.articulo}
-                                    </button>
-                                  ) : (
-                                    <span className="pl-5">{g.articulo}</span>
-                                  )}
+                                <td className="whitespace-nowrap px-3 py-1.5 font-semibold text-ink" title={varios ? 'Se carga el total del artículo: color y talle los cuenta el control físico' : undefined}>
+                                  {g.articulo}
                                 </td>
                                 <td className="max-w-[18rem] truncate px-3 py-1.5 text-ink/90" title={descDe(g.articulo)}>{descDe(g.articulo) || '—'}</td>
                                 <td className="px-3 py-1.5 tabular-nums text-sub">
@@ -1698,58 +1696,7 @@ Se recalcula lo recibido de esta OC.`)) return
                                 <td className="px-3 py-1 text-center">{celdaControl(g.variantes)}</td>
                               </tr>
                             )
-                            if (!abierto) return varios ? [filaArticulo] : [filaArticulo, filaDesglose(unaSola)]
-                            return [
-                              filaArticulo,
-                              ...g.variantes.flatMap((i) => {
-                                const saldo = saldoDe(i)
-                                const este = esteDe(i)
-                                return [
-                                  <tr
-                                    key={claveItem(i)}
-                                    className={`${colorFila(i.recibido + este, i.cantidad, i.cancelado)} bg-surface2/40 text-[13px]`}
-                                  >
-                                    <td className="px-3 py-1 pl-10 text-sub">↳</td>
-                                    <td className="px-3 py-1 text-sub/70">—</td>
-                                    <td className="px-3 py-1 tabular-nums text-ink">{i.color}</td>
-                                    <td className="px-3 py-1 text-ink">{i.talle}</td>
-                                    <td className="px-3 py-1 text-right tabular-nums text-ink"><CeldaPedido i={i} /></td>
-                                    <td className="px-3 py-1 text-right tabular-nums text-ink"><CeldaRecibido recibido={i.recibido} cantidad={i.cantidad} cancelado={i.cancelado ?? 0} /></td>
-                                    <td className={`px-3 py-1 text-right font-bold tabular-nums ${saldo - este > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
-                                      {n0.format(Math.max(0, saldo - este))}
-                                    </td>
-                                    <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums text-sub">{textoPrecio([i])}</td>
-                                    <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums text-ink">{importeDe([i])}</td>
-                                    <td className="px-3 py-1">
-                                      {saldo === 0 && este === 0 ? (
-                                        <span className="mx-auto block w-fit rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-500">COMPLETO</span>
-                                      ) : !facturaOk ? (
-                                        <span className="block text-center text-sub/60">—</span>
-                                      ) : (
-                                        <Cantidad
-                                          valor={este}
-                                          cantidad={saldo}
-                                          cancelado={i.cancelado ?? 0}
-                                          etiqueta={`Picking de ${i.articulo} ${i.color} ${i.talle}`}
-                                          onRestar={() => fijarEste([i], este - 1)}
-                                          onSumar={() => fijarEste([i], este + 1)}
-                                          onFijar={(n) => fijarEste([i], n)}
-                                        />
-                                      )}
-                                    </td>
-                                    <td className="px-3 py-1 text-center">
-                                      {i.cantidad === 0 && (i.cancelado ?? 0) > 0 ? (
-                                        <span className="text-[10px] font-bold uppercase text-red-400" title="Cancelado: no debería ingresar">Cancelado</span>
-                                      ) : saldo > 0 && facturaOk ? (
-                                        <Tilde completo={este >= saldo} etiqueta={`${i.articulo} ${i.color} ${i.talle}`} onClick={() => tildarEste([i])} />
-                                      ) : null}
-                                    </td>
-                                    <td className="px-3 py-1 text-center">{celdaControl([i])}</td>
-                                  </tr>,
-                                  filaDesglose(i),
-                                ].filter(Boolean)
-                              }),
-                            ]
+                            return varios ? [filaArticulo] : [filaArticulo, filaDesglose(unaSola)]
                           })
                         )}
                       </tbody>
