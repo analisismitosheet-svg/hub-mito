@@ -38,23 +38,26 @@ const DIMS: [DimSV, string, DimFiltro | 'local' | null][] = [
 ]
 const vendido = (unid: number, stock: number) => (unid > 0 ? (unid / (unid + Math.max(0, stock))) * 100 : null)
 
-const [cStock, cTra, cVenta, cMonto, cPct, cTabla, cPor] = coloresUnicos(['#0ea5e9', '#f59e0b', '#84cc16', '#a855f7', '#ec4899', '#14b8a6', '#6366f1'])
+// como el Power BI: amarillo = stock + tránsito, verde = venta
+const [cStock, cTra, cVenta, cMonto, cPct, cTabla, cPor] = coloresUnicos(['#facc15', '#f59e0b', '#22c55e', '#a855f7', '#ec4899', '#14b8a6', '#6366f1'])
 
-function Barras({ titulo, filas, etiqueta, onElegir, elegible }: {
+/** Tarjeta «Stock y venta x …»: por fila, barra amarilla (stock + tránsito) y verde (vendido) con su número al final. */
+function Barras({ titulo, filas, etiqueta, onElegir, elegible, limite = 12 }: {
   titulo: string
   filas: FilaSV[]
   etiqueta: (f: FilaSV) => string
   onElegir: (f: FilaSV) => void
   elegible: boolean
+  limite?: number
 }) {
   const [todas, setTodas] = useState(false)
   const max = Math.max(1, ...filas.map((f) => Math.max(f.stock + f.tra, f.unid)))
-  const vis = todas ? filas : filas.slice(0, 12)
+  const vis = todas ? filas : filas.slice(0, limite)
   return (
     <div className="rounded-xl border border-line bg-surface2/40 p-2.5">
       <div className="mb-1.5 flex items-center text-[11px] font-bold uppercase tracking-wider text-sub">
-        {titulo}
-        {filas.length > 12 && (
+        Stock y venta x {titulo}
+        {filas.length > limite && (
           <button type="button" className="ml-auto text-[11px] font-normal normal-case text-sky-400" onClick={() => setTodas(!todas)}>
             {todas ? 'Ver menos' : `Ver ${filas.length}`}
           </button>
@@ -62,21 +65,57 @@ function Barras({ titulo, filas, etiqueta, onElegir, elegible }: {
       </div>
       {!filas.length && <div className="py-4 text-center text-xs text-sub">Sin datos</div>}
       {vis.map((f) => {
-        const p = vendido(f.unid, f.stock + f.tra)
+        const st = f.stock + f.tra
+        const p = vendido(f.unid, st)
         return (
           <button key={f.cod || '(vacío)'} type="button" disabled={!elegible} onClick={() => onElegir(f)}
-            className={`grid w-full grid-cols-[minmax(0,1fr)_92px_46px] items-center gap-2 rounded px-1 py-[3px] text-left text-[11.5px] ${elegible ? 'hover:bg-white/[.05]' : 'cursor-default'}`}
-            title={`${etiqueta(f)} · stock ${num(f.stock)} + tránsito ${num(f.tra)} · venta ${num(f.unid)} u. (${millones(f.monto)})`}>
-            <span className="min-w-0">
-              <span className="block truncate text-ink">{etiqueta(f)}</span>
-              <span className="mt-0.5 block h-1 rounded bg-line"><i className="block h-1 rounded" style={{ width: `${((f.stock + f.tra) / max) * 100}%`, background: cStock }} /></span>
-              <span className="mt-0.5 block h-1 rounded bg-line"><i className="block h-1 rounded" style={{ width: `${(f.unid / max) * 100}%`, background: cVenta }} /></span>
+            className={`grid w-full grid-cols-[minmax(0,38%)_minmax(0,1fr)] items-center gap-2 rounded px-1 py-[3px] text-left text-[11px] ${elegible ? 'hover:bg-white/[.05]' : 'cursor-default'}`}
+            title={`${etiqueta(f)} · stock ${num(f.stock)} + tránsito ${num(f.tra)} = ${num(st)} · vendido ${num(f.unid)} u. (${millones(f.monto)})${p == null ? '' : ` · ${p.toFixed(0)} % vendido`}`}>
+            <span className="truncate text-right text-ink">{etiqueta(f)}</span>
+            <span className="min-w-0 space-y-[2px] tabular-nums">
+              <span className="flex items-center gap-1">
+                <i className="block h-[7px] shrink-0 rounded-r" style={{ width: `${(Math.max(0, st) / max) * 82}%`, background: cStock }} />
+                <span className="text-[10px] text-ink">{num(st)}</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="block h-[7px] shrink-0 rounded-r" style={{ width: `${(Math.max(0, f.unid) / max) * 82}%`, background: cVenta }} />
+                <span className="text-[10px] text-ink">{num(f.unid)}</span>
+              </span>
             </span>
-            <span className="text-right tabular-nums leading-tight"><b className="text-ink">{num(f.stock + f.tra)}</b><br /><span className="text-sub">{num(f.unid)} vend.</span></span>
-            <span className="text-right tabular-nums text-sub">{p == null ? '—' : `${p.toFixed(0)}%`}</span>
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/** «Stock y venta x talle»: columnas verticales de a pares, en el orden de los talles. */
+function Talles({ filas }: { filas: FilaSV[] }) {
+  const max = Math.max(1, ...filas.map((f) => Math.max(f.stock + f.tra, f.unid)))
+  return (
+    <div className="rounded-xl border border-line bg-surface2/40 p-2.5">
+      <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-sub">Stock y venta x talle</div>
+      {!filas.length && <div className="py-4 text-center text-xs text-sub">Sin datos</div>}
+      <div className="flex items-end gap-2 overflow-x-auto pb-1">
+        {filas.map((f) => {
+          const st = Math.max(0, f.stock + f.tra)
+          return (
+            <div key={f.cod || '(vacío)'} className="flex min-w-[44px] flex-1 flex-col items-center"
+              title={`Talle ${f.cod || '—'} · stock + tránsito ${num(f.stock + f.tra)} · vendido ${num(f.unid)} u.`}>
+              <div className="flex h-40 flex-col items-center justify-end">
+                <span className="text-[9px] leading-tight tabular-nums" style={{ color: cStock }}>{num(st)}</span>
+                <span className="mb-0.5 text-[9px] leading-tight tabular-nums" style={{ color: cVenta }}>{num(Math.max(0, f.unid))}</span>
+                <div className="flex h-28 items-end gap-[2px]">
+                  {[[st, cStock], [Math.max(0, f.unid), cVenta]].map(([v, c], i) => (
+                    <i key={i} className="block w-3.5 rounded-t" style={{ height: `${((v as number) / max) * 100}%`, background: c as string }} />
+                  ))}
+                </div>
+              </div>
+              <span className="mt-1 max-w-[48px] truncate text-[10px] text-sub">{f.cod || '—'}</span>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -274,16 +313,35 @@ export default function StockVenta() {
               <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
                 <Boxes size={15} style={{ color: cPor }} aria-hidden /> Stock y venta por…
               </h2>
-              <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-1 w-3 rounded align-middle" style={{ background: cStock }} />Stock + tránsito</span>
-              <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-1 w-3 rounded align-middle" style={{ background: cVenta }} />Vendido</span>
-              <span className="ml-auto text-[11px] text-sub">Tocá una fila para filtrar toda la pantalla por ese valor. La última columna es el % vendido.</span>
+              <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cStock }} />Stock + tránsito</span>
+              <span className="text-[11px] text-sub"><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: cVenta }} />Cantidad venta</span>
+              <span className="ml-auto text-[11px] text-sub">Tocá una fila para filtrar toda la pantalla por ese valor (pasá el mouse para ver el % vendido).</span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              {DIMS.map(([d, t, f]) => (
-                <Barras key={d} titulo={t} filas={d === 'tal' ? [...listo.por[d]].sort((a, b) => ordenTalle(a.cod, b.cod)) : listo.por[d]}
-                  etiqueta={(x) => etiqueta(d, x)} elegible={!!f && d !== 'tal'} onElegir={(x) => f && x.cod && elegir(f, x.cod)} />
-              ))}
-            </div>
+            {(() => {
+              const tarjeta = (d: DimSV, limite?: number) => {
+                const [, t, f] = DIMS.find((x) => x[0] === d)!
+                return <Barras key={d} titulo={t} filas={listo.por[d]} limite={limite}
+                  etiqueta={(x) => etiqueta(d, x)} elegible={!!f} onElegir={(x) => f && x.cod && elegir(f, x.cod)} />
+              }
+              return (
+                <div className="grid gap-3 lg:grid-cols-3">
+                  <div className="space-y-3">{tarjeta('local', 30)}</div>
+                  <div className="space-y-3">
+                    {tarjeta('prov', 10)}
+                    {tarjeta('col', 10)}
+                    <Talles filas={[...listo.por.tal].sort((a, b) => ordenTalle(a.cod, b.cod))} />
+                  </div>
+                  <div className="space-y-3">
+                    {tarjeta('mat', 6)}
+                    {tarjeta('grupo', 6)}
+                    {tarjeta('gen', 6)}
+                    {tarjeta('flia', 6)}
+                    {tarjeta('linea', 6)}
+                    {tarjeta('temp', 6)}
+                  </div>
+                </div>
+              )
+            })()}
           </section>
 
           <section className="mb-4 rounded-2xl border border-line bg-surface p-3">
