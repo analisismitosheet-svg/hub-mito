@@ -196,6 +196,7 @@
       <ul class="list-disc space-y-0.5 pl-4">
         <li>Hub → Puente → API REST de Dragon del local (<code>POST /Facturaelectronica/</code>, 9 de Julio en el puerto 8009).</li>
         <li>Precio y stock salen de Dragon (lista del local). Dragon calcula IVA y total, y pide el CAE.</li>
+        <li>Con tarjeta (Visa, Master, Naranja, Cabal, Amex, Sol) pide los <b>últimos 4 números</b> y el <b>N° de cupón</b>, obligatorios; van a Dragon en DatosTarjeta.</li>
         <li>Formas de pago: las de la tabla <b>XVAL</b> del local que están visibles (CLVISUALIZ = 1), con las más usadas arriba. Las cuotas vienen en el código (VA3 = Visa 3 cuotas).</li>
         <li>A o B según el cliente: consumidor final o monotributo → B; responsable inscripto → A.</li>
         <li>No se puede emitir si los pagos no suman el total.</li>
@@ -238,6 +239,10 @@ function opcionesPago(sel) {
   return `<optgroup label="Más usadas en 9 de Julio">${VALORES.slice(0, MAS_USADAS).map(op).join('')}</optgroup>`
     + grupo('Débito y billeteras', (v) => v[2] === 'D') + grupo('Crédito', (v) => v[2] === 'C')
 }
+// Tarjetas (grupo TARJ de XVAL): piden últimos 4 números y cupón (DatosTarjeta.UltimosDigitos / NumeroCupon)
+const OPER_TARJ = new Set(['VISA', 'MASTERCARD', 'NARANJA', 'CABAL', 'AMEX', 'SOL'])
+const esTarjeta = (cod) => { const v = VALORES.find((x) => x[0] === cod); return !!v && OPER_TARJ.has(v[3]) }
+const tarjetaOk = (p) => !esTarjeta(p.f) || (/^\d{4}$/.test(p.u || '') && /^\d{1,10}$/.test(p.c || ''))
 let pagos = [{ f: '0', m: 0 }]
 let tipo = 'cf', nro = 1287, prox = 2
 
@@ -282,25 +287,33 @@ function pintar() {
   document.getElementById('pagos').innerHTML = pagos.map((p, k) => `<div class="flex flex-wrap gap-2 md:flex-nowrap ${k ? 'border-t border-white/5 pt-2 md:border-0 md:pt-0' : ''}">
       <select data-pf="${k}" class="glass w-full min-w-0 rounded-xl bg-transparent px-3 py-2 text-sm md:w-auto md:grow">${opcionesPago(p.f)}</select>
       <input data-pm="${k}" type="number" inputmode="numeric" value="${p.m}" class="num glass min-w-0 grow rounded-xl px-3 py-2 text-right text-sm focus:outline-none md:w-36 md:grow-0">
-      ${pagos.length > 1 ? `<button data-px="${k}" class="px-2 text-slate-500 hover:text-rose-300">✕</button>` : ''}</div>`).join('')
+      ${pagos.length > 1 ? `<button data-px="${k}" class="px-2 text-slate-500 hover:text-rose-300">✕</button>` : ''}
+      ${esTarjeta(p.f) ? `<div class="flex w-full gap-2">
+        <label class="min-w-0 grow text-[11px] text-slate-400">Últimos 4 de la tarjeta
+          <input data-pu="${k}" value="${p.u || ''}" inputmode="numeric" maxlength="4" placeholder="1234" class="num glass mt-0.5 block w-full rounded-xl px-3 py-2 text-sm tracking-widest text-slate-100 placeholder:text-slate-600 focus:outline-none ${p.u && !/^\d{4}$/.test(p.u) ? 'ring-2 ring-rose-400/60' : ''}"></label>
+        <label class="min-w-0 grow text-[11px] text-slate-400">N° de cupón
+          <input data-pc="${k}" value="${p.c || ''}" inputmode="numeric" maxlength="10" placeholder="000123" class="num glass mt-0.5 block w-full rounded-xl px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none"></label>
+      </div>` : ''}</div>`).join('')
   const pagado = pagos.reduce((a, p) => a + (+p.m || 0), 0)
   const dif = Math.round(t.tot) - pagado
   const msg = document.getElementById('pagoMsg')
   msg.className = 'mt-2 text-xs ' + (dif === 0 ? 'text-emerald-300' : 'text-amber-300')
-  msg.textContent = dif === 0 ? '✓ Los pagos cubren el total' : dif > 0 ? `Faltan ${fmt(dif)}` : `Sobran ${fmt(-dif)} (vuelto)`
+  const faltaTarj = pagos.some((p) => !tarjetaOk(p))
+  msg.textContent = dif > 0 ? `Faltan ${fmt(dif)}` : faltaTarj ? 'Falta cargar los últimos 4 números y el cupón de la tarjeta' : dif === 0 ? '✓ Los pagos cubren el total' : `Sobran ${fmt(-dif)} (vuelto)`
+  if (faltaTarj && dif <= 0) msg.className = 'mt-2 text-xs text-amber-300'
   document.getElementById('tUni').textContent = t.uni
   document.getElementById('tSub').textContent = fmt(t.sub)
   document.getElementById('tTot').textContent = fmt(t.tot)
   document.getElementById('tIva').textContent = fmt(t.iva)
   document.getElementById('filaIva').style.display = tipo === 'id' ? 'flex' : 'none'
   document.getElementById('letra').textContent = tipo === 'id' ? 'Factura A' : 'Factura B'
-  document.getElementById('emitir').disabled = !items.length || dif > 0
-  document.getElementById('emitirCel').disabled = !items.length || dif > 0
+  document.getElementById('emitir').disabled = !items.length || dif > 0 || faltaTarj
+  document.getElementById('emitirCel').disabled = !items.length || dif > 0 || faltaTarj
   document.getElementById('tTotCel').textContent = fmt(t.tot)
   document.getElementById('uniCel').textContent = t.uni
   const pc = document.getElementById('pagoCel')
-  pc.textContent = dif === 0 ? 'pagos ✓' : dif > 0 ? `faltan ${fmt(dif)}` : `vuelto ${fmt(-dif)}`
-  pc.className = dif > 0 ? 'text-amber-300' : 'text-emerald-300'
+  pc.textContent = dif > 0 ? `faltan ${fmt(dif)}` : faltaTarj ? 'faltan datos de tarjeta' : dif === 0 ? 'pagos ✓' : `vuelto ${fmt(-dif)}`
+  pc.className = dif > 0 || faltaTarj ? 'text-amber-300' : 'text-emerald-300'
 }
 document.getElementById('itemsCel').onclick = (e) => document.getElementById('items').onclick(e)
 document.getElementById('items').onclick = (e) => {
@@ -309,7 +322,18 @@ document.getElementById('items').onclick = (e) => {
   if (b.dataset.m) { const it = items[+b.dataset.m]; it.c = Math.max(1, it.c + +b.dataset.d) }
   pintar()
 }
+document.getElementById('pagos').addEventListener('input', (e) => {
+  const t = e.target
+  if (t.dataset.pu === undefined && t.dataset.pc === undefined) return
+  t.value = t.value.replace(/\D/g, '')
+  if (t.dataset.pu !== undefined) pagos[+t.dataset.pu].u = t.value
+  if (t.dataset.pc !== undefined) pagos[+t.dataset.pc].c = t.value
+  const k = t.dataset.pu ?? t.dataset.pc, campo = t.dataset.pu !== undefined ? 'pu' : 'pc', pos = t.value.length
+  pintar()
+  const n = document.querySelector(`[data-${campo}="${k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos) }
+})
 document.getElementById('pagos').oninput = (e) => {
+  if (e.target.dataset.pu !== undefined || e.target.dataset.pc !== undefined) return
   if (e.target.dataset.pm) pagos[+e.target.dataset.pm].m = +e.target.value
   if (e.target.dataset.pf) { pagos[+e.target.dataset.pf].f = e.target.value; pintar() }
   if (e.target.dataset.pm) { const keep = e.target.selectionStart; pintarMsgSolo() }
