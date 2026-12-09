@@ -56,6 +56,7 @@
 | `area_stock.view` · `stock.remitos.view` | Área Stock → [[Remitos entre locales]] (y el acceso directo Control de Locales) | stock (04/12/2026, `sql/rol_stock.sql`; asignado a Lucas, stock.indonesiashop@gmail.com) |
 | `pedidos_venta.separar` | Mayorista → Pedidos de venta: tildar líneas separadas | ninguno (individual: Nahuel, puesto3indo@gmail.com, 04/12/2026) |
 | `rrhh.organigrama.view` | RR. HH. → Organigrama empresarial | rr_hh (modificar: solo admin y rol rr_hh por `private.es_rrhh()`) |
+| `locales.facturacion.view` | Locales → [[Facturación electrónica de locales]] (`/locales/facturacion`) | ninguno (individual: 9dejulio.indonesiashop@gmail.com, `sql/facturacion_locales.sql`, 09/12/2026); el admin elige la base |
 
 ### Sin permiso propio (a propósito)
 - **Mi repo y Control físico de Depósito**: los ve quien tiene rol `deposito` o legajo de Depósito Indo (`veMiRepoDeposito`, `soloDeposito` en `areas.ts`). La clave `deposito.mi_repo` de la ruta no existe en la tabla: no se da por permiso.

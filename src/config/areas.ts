@@ -199,6 +199,18 @@ export const APPS: AppDef[] = [
     color: '#eab308',
   },
   {
+    // Factura electrónica desde el celular por la API REST de Dragon del local (hoy solo 9 de Julio)
+    id: 'facturacion-local',
+    areaId: 'locales',
+    title: 'Facturación electrónica',
+    description: 'Facturá desde el celular: escaneás, cobrás y sale con CAE. El PDF se manda por WhatsApp o mail.',
+    icon: ReceiptText,
+    kind: 'internal',
+    target: '/locales/facturacion',
+    color: '#14b8a6',
+    permiso: 'locales.facturacion.view',
+  },
+  {
     id: 'manuales',
     areaId: 'locales',
     title: 'Manuales',

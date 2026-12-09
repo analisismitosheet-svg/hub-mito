@@ -63,6 +63,7 @@
  *   POST /          body: { accion: 'tn_estado_pedido', pedido } -> { ok, mensaje } (Transporte: estado de un pedido web en Tiendanube al instante)
  *   POST /          body: { accion: 'polo_bulto', origen, numeros: [{pv, num}] } (Polo 52 > Mapeo de bultos, ver poloBulto.js)
  *   POST /          body: { accion: 'remitos_locales', desde, hasta, todo?, forzar? }  (Stock > Remitos entre locales)
+ *   POST /          body: { accion: 'factura_local', op: 'datos'|'articulo'|'cliente'|'emitir', local, ... }  (Locales > Facturación)
  *   POST /          body: { accion: 'ingresos_vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, forzar? }
  *                   (Compras > Planificación: ingresos aceptados por los locales que se venden rápido, ver ingresos-vuelan.js)
  *   POST /          body: { accion: 'planificacion_compras', forzar? }
@@ -1656,6 +1657,11 @@ const remitosLocales = require('./remitos-locales').crear({
     return [{ srv: principal, bases: de('principal') }, { srv: local, bases: de('local') }]
   },
 })
+/* ---- Locales > Facturación electrónica (hub). Lee la réplica del local; emite SOLO por la API REST del local ---- */
+const facturacionLocales = require('./facturacion-locales').crear({
+  asegurarConexion: (srv) => asegurarConexion(srv),
+  servidorLocal: () => [...SERVIDORES.values()].find((s) => !s.principal) ?? SERVIDORES.get(ALIAS_PRINCIPAL.toUpperCase()),
+})
 /* ---- Planificación de compras (hub: Compras > Planificación de compras). Ver planificacion.js ---- */
 const planificacion = require('./planificacion').crear({
   diaLocal: (n) => diaLocal(n),
@@ -2244,6 +2250,14 @@ const server = http.createServer(async (req, res) => {
         return enviar(res, 200, await remitosLocales.accion(body))
       } catch (e) {
         return enviar(res, 500, { error: e.message })
+      }
+    }
+    // Locales > Facturación electrónica: datos, artículo, cliente (lectura) y emitir (API REST del local, nunca SQL)
+    if (body?.accion === 'factura_local') {
+      try {
+        return enviar(res, 200, await facturacionLocales.accion(body))
+      } catch (e) {
+        return enviar(res, 400, { error: e.message })
       }
     }
     // Compras > Planificación de compras: stock, tránsito, costo y venta de 12 semanas por artículo. Solo lectura.

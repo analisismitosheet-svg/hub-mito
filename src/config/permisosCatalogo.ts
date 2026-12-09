@@ -318,6 +318,10 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
     etiquetas: { crear: 'Subir' },
   },
   {
+    id: 'facturacion-local', areaId: 'locales', titulo: 'Facturación electrónica', descripcion: 'Factura del local con CAE por la API de Dragon (hoy solo 9 de Julio)',
+    icon: ReceiptText, color: '#14b8a6', acciones: { ver: 'locales.facturacion.view' }, etiquetas: { ver: 'Facturar' },
+  },
+  {
     id: 'opiniones', areaId: 'locales', titulo: 'Opiniones', descripcion: 'Encuestas de los clientes',
     icon: Star, color: '#f59e0b', acciones: { ver: 'opiniones.view', borrar: 'opiniones.borrar' },
   },

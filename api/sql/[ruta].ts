@@ -23,6 +23,7 @@
  *   GET /api/sql/polo-bulto?codigo=          -> Polo 52 > Mapeo de bultos: artículos del remito de un bulto (Dragon POLO52)
  *   POST /api/sql/tablero-locales             -> Administración > Tablero locales: caja y errores de caja por local (en vivo)
  *   POST /api/sql/remitos-locales             -> Stock > Remitos entre locales: solo los remitos con diferencia
+ *   POST /api/sql/factura-local               -> Locales > Facturación electrónica (Dragon del local por API REST)
  *   POST /api/sql/analisis-ventas             -> Compras > Análisis ventas (solo admin): KPIs, serie y aperturas desde el Puente
  *   GET /api/sql/stock-publico?articulo=      -> PÚBLICO (sin sesión): stock de un artículo por local (/precios)
  *   GET /api/sql/<vista>[?where=&value=&limit=] -> filas de una vista habilitada
@@ -58,6 +59,7 @@ import poloBulto from '../../src/lib/poloBultoApi.js'
 import analisisVentas from '../../src/lib/analisisVentasApi.js'
 import tableroLocales from '../../src/lib/tableroLocalesApi.js'
 import remitosLocales from '../../src/lib/remitosLocalesApi.js'
+import facturaLocal from '../../src/lib/facturaLocalApi.js'
 
 type Req = {
   method?: string
@@ -146,6 +148,7 @@ export default async function handler(req: Req, res: Res) {
   if (ruta === 'analisis-ventas') return analisisVentas(req, res)
   if (ruta === 'tablero-locales') return tableroLocales(req, res)
   if (ruta === 'remitos-locales') return remitosLocales(req, res)
+  if (ruta === 'factura-local') return facturaLocal(req, res)
 
   // Cualquier otro nombre es una vista: se la pasa como ?view= a la lógica de siempre,
   // pero con el MISMO req (jamás un spread: se perdería req.headers y crashearía).

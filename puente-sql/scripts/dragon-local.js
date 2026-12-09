@@ -96,4 +96,11 @@ function fechaWcf(iso) {
   return `/Date(${Date.UTC(y, m - 1, d, 3)}-0300)/`
 }
 
-module.exports = { LOCALES, llamar, fechaWcf }
+/** Datos fiscales del local para el PDF (opcionales, en .env: DRAGON_9DJ_RAZON, _CUIT, _DOMICILIO, _IVA, _IIBB, _INICIO). */
+function emisor(local) {
+  const L = String(local || '').toUpperCase()
+  const e = { razon: cfg(`DRAGON_${L}_RAZON`), cuit: cfg(`DRAGON_${L}_CUIT`), domicilio: cfg(`DRAGON_${L}_DOMICILIO`), iva: cfg(`DRAGON_${L}_IVA`), iibb: cfg(`DRAGON_${L}_IIBB`), inicio: cfg(`DRAGON_${L}_INICIO`) }
+  return e.razon || e.cuit ? e : null
+}
+
+module.exports = { LOCALES, llamar, fechaWcf, emisor }

@@ -64,6 +64,7 @@ import Marcaciones from '@/pages/Marcaciones'
 import CambiosHorario from '@/pages/CambiosHorario'
 import ArqueosLocales from '@/pages/ArqueosLocales'
 import MisArqueos from '@/pages/MisArqueos'
+import FacturacionLocal from '@/pages/FacturacionLocal'
 import RequerimientoNuevo from '@/pages/RequerimientoNuevo'
 import RequerimientosBandeja from '@/pages/RequerimientosBandeja'
 import RequerimientosRubros from '@/pages/RequerimientosRubros'
@@ -1185,6 +1186,14 @@ export default function App() {
             element={
               <PermissionRoute permiso="rrhh.empleados.view">
                 <EmpleadosPage />
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/locales/facturacion"
+            element={
+              <PermissionRoute permiso="locales.facturacion.view">
+                <FacturacionLocal />
               </PermissionRoute>
             }
           />

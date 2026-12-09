@@ -37,6 +37,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Flexxus]]: área Administración, ventas, saldos de clientes, asientos, sumas y saldos y centros de costo en vivo desde Flexxus (Firebird)
 - [[Tablero locales]]: área Administración, hojas Caja y Errores de caja del Tablero del local para varios locales, en vivo desde Dragon
 - [[Ventas web (Tiendanube)]]: área WEB (rol `web`), pedidos de la tienda online (sync cada 20 min)
+- [[Facturación electrónica de locales]]: Locales → factura B/A con CAE desde el celular por la API REST de Dragon del local (9 de Julio), promos de PROMOS, PDF por WhatsApp/mail
 - [[Remitos entre locales]]: área Stock (maqueta), remito de salida contra llegada a la base y aceptación del destino
 - [[Requerimientos]]: arreglos que piden los locales; Arquitectura programa, mantenimiento hace, el local confirma
 - [[Otros módulos]]: RRHH, RMA, contador de clientes, encuestas, QR, réplicas
@@ -74,6 +75,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/administradores/tracking` (+ `/km`) | TrackingTransporte.tsx, TrackingKm.tsx | [[Tracking de transporte]] |
 | `/administradores/stock-valorizado` | StockValorizado.tsx | [[Stock valorizado]] |
 | `/stock/remitos` | RemitosLocales.tsx | [[Remitos entre locales]] |
+| `/locales/facturacion` | FacturacionLocal.tsx | [[Facturación electrónica de locales]] |
 | `/web/ventas` | VentasWeb.tsx | [[Ventas web (Tiendanube)]] |
 | `/administracion/flexxus` | Flexxus.tsx | [[Flexxus]] |
 | `/administracion/tablero-locales` | TableroLocales.tsx | [[Tablero locales]] |
