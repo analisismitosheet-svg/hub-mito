@@ -97,6 +97,7 @@ import DatosSql from '@/pages/DatosSql'
 import SqlConexion from '@/pages/SqlConexion'
 import ComingSoon from '@/pages/ComingSoon'
 import Replicas from '@/pages/Replicas'
+import SaludSistema from '@/pages/SaludSistema'
 import MayoristaFranquicias from '@/pages/MayoristaFranquicias'
 import FranquiciasReposicionAuto from '@/pages/FranquiciasReposicionAuto'
 import FranquiciasMenu from '@/pages/FranquiciasMenu'
@@ -1140,6 +1141,14 @@ export default function App() {
               <ProtectedRoute>
                 <Replicas />
               </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/sistemas/salud"
+            element={
+              <PermissionRoute permiso="sistemas.salud.view">
+                <SaludSistema />
+              </PermissionRoute>
             }
           />
           <Route

@@ -1,4 +1,5 @@
 import {
+  HeartPulse,
   Ban,
   UserCheck,
   Repeat,
@@ -1185,6 +1186,17 @@ export const APPS: AppDef[] = [
     target: '/informes',
     color: '#0891b2',
     permiso: 'sistemas.informes.view',
+  },
+  {
+    id: 'salud-sistema',
+    areaId: 'sistemas',
+    title: 'Salud del sistema',
+    description: 'Puente, agentes y procesos de la PC en verde o rojo, con aviso por Telegram; auditoría de cambios.',
+    icon: HeartPulse,
+    kind: 'internal',
+    target: '/sistemas/salud',
+    color: '#16a34a',
+    permiso: 'sistemas.salud.view',
   },
   // ===== Arquitectura: carpeta Gestión de Obras (pantallas todavía sin construir) =====
   {

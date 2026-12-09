@@ -33,6 +33,7 @@ import {
   legajoLimpio,
   problemaClaveEmpleado,
 } from '@/lib/loginEmpleado'
+import { BotonHistorial } from '@/components/HistorialAuditoria'
 
 interface UsuarioRow {
   id: string
@@ -582,6 +583,7 @@ function SolicitudCard({
       <div className="min-w-0">
         <p className="font-medium text-ink">{u.nombre}</p>
         <p className="truncate text-sm text-sub">{u.email} · {fmtFecha(u.created_at)}</p>
+        <BotonHistorial tabla="usuarios" registro={u.id} className="mt-1" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1">

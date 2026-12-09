@@ -9,6 +9,7 @@
  * Si Dragon la rechaza, queda el error en la OC y Compras la reintenta con el botón.
  * Log: data/sync-oc-dragon.log (sólo cuando hay algo).
  */
+require('./latido')('sync-oc-dragon')
 const fs = require('fs')
 const path = require('path')
 const { crearPedidoCompra } = require('./dragon')

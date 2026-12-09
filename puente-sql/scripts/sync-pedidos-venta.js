@@ -20,6 +20,7 @@
  * Log: data/sync-pedidos-venta.log
  */
 
+require('./latido')('sync-pedidos-venta')
 const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')

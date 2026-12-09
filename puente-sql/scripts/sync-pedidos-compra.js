@@ -18,6 +18,7 @@
  * Al terminar copia también las cancelaciones (scripts/sync-cancelaciones.js).
  */
 
+require('./latido')('sync-pedidos-compra')
 const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')

@@ -17,6 +17,7 @@
  * corre de verdad cada 2 minutos (marca en data/sync-arqueos.ultimo).
  * Log: data/sync-arqueos.log (solo errores y corridas completas).
  */
+require('./latido')('sync-arqueos')
 const fs = require('fs')
 const path = require('path')
 const sql = require('mssql')

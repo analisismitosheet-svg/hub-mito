@@ -39,6 +39,8 @@
  * Estado: data/tn-estados.json · Log: data/tn-estados.log
  */
 
+// Las corridas de un solo pedido (botón del hub) no cuentan para Salud del sistema
+if (!process.argv.some((a) => a.startsWith('--pedido'))) require('./latido')('tn-estados')
 const fs = require('fs')
 const path = require('path')
 

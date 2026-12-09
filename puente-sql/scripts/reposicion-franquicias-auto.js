@@ -29,6 +29,7 @@
  * sin esperar al pg_cron de cada 5 minutos.
  * Log: data/reposicion-franquicias-auto.log (sólo cuando hay algo).
  */
+require('./latido')('reposicion-franquicias-auto')
 const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')

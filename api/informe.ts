@@ -18,6 +18,9 @@
  *   POST /api/informe   { ocPedir: numero }           -> Órdenes de compras: «Pedir autorización» por WhatsApp
  *   POST /api/informe   { ocPlantilla: 'estado'|'crear' } -> plantilla oc_autorizar_link en Meta (solo admin)
  *   (?evento=diarios además amplía los avisos de OC que nadie respondió en N horas)
+ *   GET  /api/informe?evento=salud                     -> Salud del sistema: prueba puente y agentes, mira los
+ *        latidos de la PC y avisa por Telegram lo que se cayó o volvió (pg_cron cada 5 min; sin datos)
+ *   POST /api/informe   { salud: 'revisar'|'probar' }  -> revisar ya (sistemas.salud.view) / mensaje de prueba (admin)
  *
  * Antes eran dos funciones (informe-enviar e informe-cron); se unificaron para no
  * pasar el tope de 12 Serverless Functions del plan Hobby de Vercel. El método
@@ -31,6 +34,7 @@ import { formatoDe, type Informe } from '../src/lib/informes.js'
 import { mismoSecreto } from '../src/lib/apiAuth.js'
 import { enviarAlVincular, enviarPendientesFranquicias, reenviarPropuesta } from '../src/lib/franquiciasWhatsapp.js'
 import { ampliarAvisosOc, crearPlantillaOc, estadoPlantillaOc, pedirAutorizacionOc, procesarBotonOc, type BotonPulsado } from '../src/lib/ordenesCompraWhatsapp.js'
+import { probarAvisoSalud, revisarSalud } from '../src/lib/saludServidor.js'
 import { completarNombresTelegram, conectarBotTelegram, estadoTelegram, procesarUpdateTelegram, secretoWebhookTelegram, telegramActivo } from '../src/lib/telegram.js'
 
 const HUB_URL = () => process.env.HUB_URL || 'https://hub-mito.vercel.app'
@@ -142,6 +146,17 @@ async function cron(req: Req, res: Res) {
       return res.status(200).json({ enviados: r.enviados, errores: r.errores })
     } catch (e) {
       return res.status(502).json({ error: (e as Error).message })
+    }
+  }
+  // ?evento=salud: Salud del sistema (pg_cron cada 5 min, sql/salud_y_auditoria.sql). Sin autenticación
+  // como los otros eventos: no recibe nada y devuelve solo cantidades, nunca detalles.
+  if (req.query?.evento === 'salud') {
+    if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(500).json({ error: 'Falta la configuración de Supabase' })
+    try {
+      const r = await revisarSalud()
+      return res.status(200).json({ revisados: r.revisados, caidos: r.caidos, avisos: r.avisosNuevos, recuperados: r.recuperados })
+    } catch (e) {
+      return res.status(502).json({ error: (e as Error).name })
     }
   }
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -273,6 +288,20 @@ async function manual(req: Req, res: Res) {
     } catch (e) {
       return res.status(502).json({ error: (e as Error).message })
     }
+  }
+
+  // --- Salud del sistema: revisar ya (pantalla) o mandar un aviso de prueba (solo admin) ---
+  if (datos.salud === 'revisar') {
+    if (!(await tienePermiso(token, ['sistemas.salud.view']))) return res.status(403).json({ error: 'No tenés permiso para esta acción' })
+    try {
+      return res.status(200).json(await revisarSalud())
+    } catch (e) {
+      return res.status(502).json({ error: (e as Error).message })
+    }
+  }
+  if (datos.salud === 'probar') {
+    if (!(await tienePermiso(token, ['__solo_admin__']))) return res.status(403).json({ error: 'Solo el administrador' })
+    return res.status(200).json(await probarAvisoSalud())
   }
 
   // --- Telegram: estado del bot (pantalla de contactos) y conectar el webhook (solo admin) ---

@@ -17,6 +17,7 @@
  * Log: data/sync-articulos.log
  */
 
+require('./latido')('sync-articulos')
 const fs = require('fs')
 const path = require('path')
 

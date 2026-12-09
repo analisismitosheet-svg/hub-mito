@@ -1,4 +1,5 @@
 import {
+  HeartPulse,
   Repeat,
   Fingerprint,
   CalendarClock,
@@ -384,6 +385,11 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
     id: 'informes', areaId: 'sistemas', titulo: 'Envío informes y reportes', descripcion: 'Informes por WhatsApp',
     icon: FileText, color: '#22c55e',
     acciones: { ver: 'sistemas.informes.view', crear: 'sistemas.informes.create', editar: 'sistemas.informes.edit', borrar: 'sistemas.informes.delete' },
+  },
+  {
+    id: 'salud-sistema', areaId: 'sistemas', titulo: 'Salud del sistema', descripcion: 'Puente, agentes y procesos de la PC; auditoría',
+    icon: HeartPulse, color: '#16a34a',
+    acciones: { ver: 'sistemas.salud.view', editar: 'sistemas.auditoria.view' }, etiquetas: { editar: 'Ver auditoría' },
   },
 
   // ===== Administración =====

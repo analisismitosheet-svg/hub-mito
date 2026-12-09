@@ -15,6 +15,7 @@
  *   a mitad de camino queda "enviando" y no se reintenta solo (ver sql/franquicias_dragon.sql).
  * Log: data/sync-franquicias-dragon.log (sólo cuando hay algo).
  */
+require('./latido')('sync-franquicias-dragon')
 const fs = require('fs')
 const path = require('path')
 const { crearPedido } = require('./dragon')

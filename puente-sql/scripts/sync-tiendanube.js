@@ -16,6 +16,7 @@
  * Marca de la última corrida: data/sync-tiendanube.json. Log: data/sync-tiendanube.log
  */
 
+require('./latido')('sync-tiendanube')
 const fs = require('fs')
 const path = require('path')
 

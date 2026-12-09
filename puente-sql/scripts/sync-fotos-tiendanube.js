@@ -17,6 +17,7 @@
  * Log: data/sync-fotos-tiendanube.log
  */
 
+require('./latido')('sync-fotos-tiendanube')
 const fs = require('fs')
 const path = require('path')
 

@@ -15,6 +15,7 @@ import {
 import { generarPdfOc } from '@/lib/ocPdf'
 import FormOrdenCompra from '@/components/FormOrdenCompra'
 import AutorizadoresOc from '@/components/AutorizadoresOc'
+import { BotonHistorial } from '@/components/HistorialAuditoria'
 
 /* ------------------------------------------------------------------ */
 /*  Órdenes de compras (Compras · Depósito · Diseño · Arquitectura ·    */
@@ -623,6 +624,7 @@ function DetalleOc({ oc, onCerrar, onCambio, onBorrada, onEditar }: {
         ) : (
           <div className="flex flex-wrap gap-2">
             {puedeEditar && <button onClick={() => onEditar()} className="rounded-lg border border-line px-3 py-1.5 text-xs text-ink hover:bg-surface2">✏️ Editar</button>}
+            <BotonHistorial tabla="ordenes_compra" registro={oc.numero} />
             {(esCompras || can('ordenes_compra.autorizar')) && (oc.cancelada_at
               ? <button onClick={() => void hacer('reab', () => cancelarOrden(oc.numero, '', true))} className="rounded-lg border border-line px-3 py-1.5 text-xs text-ink hover:bg-surface2">Reabrir</button>
               : <button onClick={() => setCancelando(true)} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10">Rechazar / cancelar</button>)}

@@ -20,6 +20,7 @@
  *   node scripts/remito-bolsas-web.js --fecha=2026-12-09 --seco   un día puntual
  * Log: data/remito-bolsas-web.log
  */
+require('./latido')('remito-bolsas-web')
 const fs = require('fs')
 const path = require('path')
 const { llamar, fechaWcf } = require('./dragon-local')

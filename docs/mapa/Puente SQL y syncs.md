@@ -39,6 +39,7 @@
 | (cancelaciones) | sync-cancelaciones.js | ver instalar-tarea.ps1 | `cancelaciones`, `cancelaciones_items` |
 
 Los scripts leen del SQL Server y hacen upsert en Supabase con la service role (en `puente-sql/.env`).
+Cada script programado manda un latido al terminar (`latido.js`): un script nuevo tiene que llevar `require('./latido')('<nombre>')` arriba y una fila en `salud_procesos` ([[Salud y auditoría]]).
 
 ## Dos salidas: Funnel + Cloudflare (20/11/2026)
 - `sql_conexion.logicapp_url` = **principal** (Funnel de Tailscale, `https://desktop-oa4gu6i.tail8a2a01.ts.net/sql-bridge/health`); `sql_conexion.respaldo_url` = **respaldo** (quick tunnel de Cloudflare, cambia en cada arranque). Las dos se ven y se editan en Configuraciones → Conexión SQL.

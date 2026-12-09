@@ -15,6 +15,7 @@
  * Log: data/sync-equivalencias.log
  */
 
+require('./latido')('sync-equivalencias')
 const fs = require('fs')
 const path = require('path')
 

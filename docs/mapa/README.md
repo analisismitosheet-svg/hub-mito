@@ -42,6 +42,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Requerimientos]]: arreglos que piden los locales; Arquitectura programa, mantenimiento hace, el local confirma
 - [[Otros módulos]]: RRHH, RMA, contador de clientes, encuestas, QR, réplicas
 - [[UI y estilo]]
+- [[Salud y auditoría]]: semáforo del puente, agentes y procesos de la PC con aviso por Telegram; quién cambió qué
 - [[Reglas y decisiones]]: lo que no hay que romper
 
 ## Rutas → pantalla
@@ -87,6 +88,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/contador-clientes`, `/tasa-conversion`, `/ia-camaras` | ContadorClientes, TasaConversion, IaCamaras, CalibrarCamara | [[Otros módulos]] |
 | `/datos-sql`, `/configuraciones/sql`, `/replicas` | DatosSql, SqlConexion, Replicas | [[Puente SQL y syncs]] |
 | `/tareas/:areaId` | TareasTablero.tsx | [[Otros módulos]] |
+| `/sistemas/salud` | SaludSistema.tsx | [[Salud y auditoría]] |
 | `/usuarios`, `/roles`, `/locales`, `/configuraciones` | Usuarios, Roles, Locales, Configuraciones | [[Permisos y usuarios]] |
 
 Rutas: `src/App.tsx`. Menú por áreas y apps: `src/config/areas.ts` (agregar una app = un `AppDef` ahí).

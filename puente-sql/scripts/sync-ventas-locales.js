@@ -16,6 +16,7 @@
  * corre de verdad una vez por hora (marca en data/sync-ventas-locales.ultimo).
  * Log: data/sync-ventas-locales.log (solo cuando hay algo).
  */
+require('./latido')('sync-ventas-locales')
 const fs = require('fs')
 const path = require('path')
 const sql = require('mssql')
