@@ -5,7 +5,10 @@
 import { supabase } from './supabase'
 
 /** Locales con facturación por el hub (los mismos de puente-sql/facturacion-locales.js). */
-export const LOCALES_FACTURA = [{ codigo: '9DEJULIO', nombre: '9 de Julio' }]
+export const LOCALES_FACTURA = [
+  { codigo: '9DEJULIO', nombre: '9 de Julio' },
+  { codigo: 'NVOCED', nombre: 'Nuevo Centro' },
+]
 
 export interface Valor { cod: string; nom: string; tipo: number; tarj: string; oper: string; grupo: string; usos: number }
 export interface Vendedor { cod: string; nom: string }

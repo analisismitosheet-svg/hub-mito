@@ -22,12 +22,15 @@ const LOCALES = {
   // pvRemito: talonario de remitos a otros locales.
   // caja: «caja activa» del servicio REST principal (la API no deja elegir caja por factura). La del 9DJ es la 9, la
   // misma que la web (verificado en IDCAJA el 09/12/2026). Otra caja = otro servicio: DRAGON_9DJ_C<N>_URL (dragon-local.js).
-  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1', pv: 66, pvRemito: 65, propio: '9DEJU2', caja: 9 },
+  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1', pv: 66, pvRemito: 65, propio: '9DEJU2', caja: 9, cajaWeb: true },
+  // Nuevo Centro: servicio «nuevo centro app» (puerto 8001, DESKTOP-7V9C1MG) con caja activa 2 «caja mobile», que no es
+  // la de la web. Factura electrónica del local por el PV 57 (caja 1 en Dragon) y remitos por el PV 6 (réplica, 09/12/2026).
+  NVOCED: { rest: 'NC', base: 'DRAGONFISH_NVOCED2', nombre: 'Nuevo Centro', lista: 'LISTA1', pv: 57, pvRemito: 6, propio: 'NCEND2', caja: 2, cajaWeb: false },
 }
 
 /** Cajas por las que el local puede facturar: [{ nro, rest, web }]. La primera extra (si hay) es la sugerida. */
 const cajasDe = (L) => [
-  { nro: L.caja, rest: L.rest, web: true },
+  { nro: L.caja, rest: L.rest, web: L.cajaWeb === true },
   ...dragonLocal.cajasExtra(L.rest).filter((n) => n !== L.caja).map((n) => ({ nro: n, rest: `${L.rest}_C${n}`, web: false })),
 ]
 
