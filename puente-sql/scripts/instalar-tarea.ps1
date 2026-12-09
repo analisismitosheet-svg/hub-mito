@@ -120,6 +120,17 @@ Register-ScheduledTask -TaskName 'MITO - Estados Tiendanube' -Force `
   -Settings $ajustesFranq | Out-Null
 Write-Output 'OK  MITO - Estados Tiendanube (cada 1 minuto)'
 
+# Remito de bolsas CFB por las ventas web (facturas PV 39 con 4+ remeras MO mat 5) del dia anterior.
+# Todos los dias a las 10:00; si la PC estaba apagada, corre apenas se prende (completa hasta 7 dias).
+$ajustesBolsas = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+  -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName 'MITO - Remito bolsas web' -Force `
+  -Description 'Todos los dias 10:00: remito en Dragon 9 de Julio (PV 1, cliente BOLSA, CFB 00/U) con las bolsas de las facturas web del dia anterior. Log: puente-sqldataemito-bolsas-web.log' `
+  -Action (Accion 'remito-bolsas-web.ps1') `
+  -Trigger (New-ScheduledTaskTrigger -Daily -At '10:00') `
+  -Settings $ajustesBolsas | Out-Null
+Write-Output 'OK  MITO - Remito bolsas web (todos los dias 10:00)'
+
 # Tunel de emergencia (Cloudflare) al puente, para cuando el Funnel de Tailscale no se publica.
 # Se instala pero conviene tenerlo APAGADO mientras el Funnel ande: Disable-ScheduledTask 'MITO - Tunel emergencia'.
 # La URL cambia en cada arranque: queda en data\tunel-url.txt y hay que pegarla en el hub
