@@ -286,7 +286,7 @@ function pintar() {
   if (pagos.length === 1) pagos[0].m = Math.round(t.tot)
   document.getElementById('pagos').innerHTML = pagos.map((p, k) => `<div class="flex flex-wrap gap-2 md:flex-nowrap ${k ? 'border-t border-white/5 pt-2 md:border-0 md:pt-0' : ''}">
       <select data-pf="${k}" class="glass w-full min-w-0 rounded-xl bg-transparent px-3 py-2 text-sm md:w-auto md:grow">${opcionesPago(p.f)}</select>
-      <input data-pm="${k}" type="number" inputmode="numeric" value="${p.m}" class="num glass min-w-0 grow rounded-xl px-3 py-2 text-right text-sm focus:outline-none md:w-36 md:grow-0">
+      <input data-pm="${k}" type="text" inputmode="numeric" value="${fmt(p.m)}" class="num glass min-w-0 grow rounded-xl px-3 py-2 text-right text-sm focus:outline-none md:w-36 md:grow-0">
       ${pagos.length > 1 ? `<button data-px="${k}" class="px-2 text-slate-500 hover:text-rose-300">✕</button>` : ''}
       ${esTarjeta(p.f) ? `<div class="flex w-full gap-2">
         <label class="min-w-0 grow text-[11px] text-slate-400">Últimos 4 de la tarjeta
@@ -334,9 +334,9 @@ document.getElementById('pagos').addEventListener('input', (e) => {
 })
 document.getElementById('pagos').oninput = (e) => {
   if (e.target.dataset.pu !== undefined || e.target.dataset.pc !== undefined) return
-  if (e.target.dataset.pm) pagos[+e.target.dataset.pm].m = +e.target.value
+  if (e.target.dataset.pm) pagos[+e.target.dataset.pm].m = +(e.target.value.replace(/[^0-9]/g, '') || 0)
   if (e.target.dataset.pf) { pagos[+e.target.dataset.pf].f = e.target.value; pintar() }
-  if (e.target.dataset.pm) { const keep = e.target.selectionStart; pintarMsgSolo() }
+  if (e.target.dataset.pm) { pintarMsgSolo() }
 }
 function pintarMsgSolo() { const f = document.activeElement; const k = f.dataset.pm; pintar(); const n = document.querySelector(`[data-pm="${k}"]`); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length) } }
 document.getElementById('pagos').onclick = (e) => { const b = e.target.closest('[data-px]'); if (b) { pagos.splice(+b.dataset.px, 1); pintar() } }
