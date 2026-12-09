@@ -3,7 +3,10 @@ import { AlertTriangle, BookmarkPlus, Printer, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { supabase } from '@/lib/supabase'
 import { guardarMedidasMembrete, medidasMembrete } from '@/components/EtiquetasBultos'
-import { codigoMembrete, type LocalRetiro } from '@/lib/localesRetiroWeb'
+import { codigoMembrete, LOCALES_RETIRO, MIPACK_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
+
+/** Destinos que se pueden elegir a mano (el cliente pide retirarlo en otro local) */
+const DESTINOS: LocalRetiro[] = [...LOCALES_RETIRO, MIPACK_WEB]
 
 /**
  * Membretes con QR para mandar pedidos web (retiro en local) por Transporte.
@@ -14,6 +17,8 @@ import { codigoMembrete, type LocalRetiro } from '@/lib/localesRetiroWeb'
  * Siempre un bulto por pedido. QR: ORIGEN-WEB<pedido>-DESTINO-SI, ver codigoMembrete.
  * Cada membrete se imprime una sola vez (tabla tn_membretes, RPC tn_membretes_impresos):
  * si alguno ya se imprimió, antes de imprimir pide confirmación (03/12/2026).
+ * El destino se puede cambiar a mano por pedido (09/12/2026): cuando el cliente pide retirarlo
+ * en otro local; cambia el texto DESTINO, la dirección y la base del QR (solo en este membrete).
  */
 
 export interface MembreteImpreso {
@@ -100,7 +105,10 @@ export default function MembretesWeb({ pedidos: todos, onClose, onImpresos }: {
   })
   const [confirmar, setConfirmar] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const pedidos = todos.filter((p) => incluir.has(p.numero))
+  // Destino cambiado a mano (pedido -> local elegido)
+  const [cambios, setCambios] = useState<Map<number, LocalRetiro>>(() => new Map())
+  const conDestino = (p: PedidoMembrete): PedidoMembrete => (cambios.has(p.numero) ? { ...p, local: cambios.get(p.numero)! } : p)
+  const pedidos = todos.filter((p) => incluir.has(p.numero)).map(conDestino)
   const repetidos = pedidos.filter((p) => impresos.has(p.numero))
 
   async function registrar(numeros: number[]) {
@@ -195,9 +203,19 @@ export default function MembretesWeb({ pedidos: todos, onClose, onImpresos }: {
                     </td>
                     <td className="py-1 pr-3 font-semibold text-ink">#{p.numero}</td>
                     <td className="max-w-[12rem] truncate py-1 pr-3 text-ink">{p.cliente ?? '—'}</td>
-                    <td className="py-1 pr-3 text-sub">{p.local.nombre}</td>
+                    <td className="py-1 pr-3">
+                      <select value={DESTINOS.findIndex((d) => d.base === (cambios.get(p.numero) ?? p.local).base && d.nombre === (cambios.get(p.numero) ?? p.local).nombre)}
+                        aria-label={`Destino de #${p.numero}`}
+                        onChange={(e) => {
+                          const d = DESTINOS[Number(e.target.value)]
+                          setCambios((m) => { const n = new Map(m); if (d.base === p.local.base && d.nombre === p.local.nombre) n.delete(p.numero); else n.set(p.numero, d); return n })
+                        }}
+                        className={`rounded-lg border bg-surface2 px-2 py-0.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${cambios.has(p.numero) ? 'border-amber-500 font-semibold text-amber-500' : 'border-line text-ink'}`}>
+                        {DESTINOS.map((d, i) => <option key={d.nombre} value={i}>{d.nombre}{d.base === p.local.base && d.nombre === p.local.nombre ? ' (del pedido)' : ''}</option>)}
+                      </select>
+                    </td>
                     <td className="max-w-[12rem] truncate py-1 pr-3 text-ink">{p.retira ? `${p.retira.nombre}${p.retira.dni ? ` · DNI ${p.retira.dni}` : ''}` : <span className="text-sub">El comprador</span>}</td>
-                    <td className="py-1 pr-3 font-mono text-xs text-sub">{codigoMembrete(p.numero, p.local.base)}</td>
+                    <td className="py-1 pr-3 font-mono text-xs text-sub">{codigoMembrete(p.numero, (cambios.get(p.numero) ?? p.local).base)}</td>
                     <td className="py-1 pr-3 text-xs">
                       {imp ? <span className="font-semibold text-amber-500">Ya impreso · {textoImpreso(imp)}</span> : <span className="text-sub">No</span>}
                     </td>
@@ -223,6 +241,7 @@ export default function MembretesWeb({ pedidos: todos, onClose, onImpresos }: {
         <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
           <p className="text-xs text-sub">
             Tamaño: {ancho} × {alto} mm · {pedidos.length} membretes (1 por pedido)
+            {cambios.size > 0 && <span className="ml-1 font-semibold text-amber-500">· {cambios.size} con destino cambiado</span>}
             {repetidos.length > 0 && <span className="ml-1 font-semibold text-amber-500">· {repetidos.length} ya impreso{repetidos.length > 1 ? 's' : ''}</span>}
             {error && <span className="ml-1 font-semibold text-red-500">· {error}</span>}
           </p>
