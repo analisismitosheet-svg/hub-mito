@@ -82,6 +82,8 @@ async function leerCliente(auth, etiqueta) {
   let token = texto.trim()
   try { const j = JSON.parse(texto); token = j.token || j.Token || j.JWToken || j.AccessToken || j.access_token || (typeof j === 'string' ? j : token); console.log('Campos de la respuesta:', Object.keys(j)) } catch { /* texto plano */ }
   token = String(token).replace(/^"|"$/g, '')
+  // /Autenticar puede responder 200 con cuerpo vacío: solo valida, y el mismo JWT va en Authorization
+  if (!token) { console.log('Autenticar no devolvió token: uso el mismo JWT firmado'); token = jwt }
 
   const c = await fetch(`${URL_API}${RUTA}`, { headers: cabeceras(token) })
   const cj = await c.text()
