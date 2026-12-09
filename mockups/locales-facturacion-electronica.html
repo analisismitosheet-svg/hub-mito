@@ -65,9 +65,9 @@
     <b>Prueba en 9 de Julio.</b> Lo que se emita acá es una factura real con CAE en la base del local.
   </div>
 
-  <div class="mt-4 grid gap-3 xl:grid-cols-[1fr_340px]">
+  <div class="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-[1fr_340px]">
     <!-- Columna principal -->
-    <div class="space-y-3">
+    <div class="min-w-0 space-y-3">
       <!-- Cliente -->
       <section class="glass rounded-2xl p-3">
         <div class="flex flex-wrap items-end gap-3">
@@ -130,7 +130,7 @@
     </div>
 
     <!-- Columna derecha: total + últimas -->
-    <div class="space-y-3">
+    <div class="min-w-0 space-y-3">
       <section class="glass rounded-2xl p-4">
         <div class="space-y-1 text-sm">
           <div class="flex justify-between text-slate-400"><span>Unidades</span><span id="tUni" class="num">0</span></div>
@@ -196,6 +196,7 @@
       <ul class="list-disc space-y-0.5 pl-4">
         <li>Hub → Puente → API REST de Dragon del local (<code>POST /Facturaelectronica/</code>, 9 de Julio en el puerto 8009).</li>
         <li>Precio y stock salen de Dragon (lista del local). Dragon calcula IVA y total, y pide el CAE.</li>
+        <li>Formas de pago: las de la tabla <b>XVAL</b> del local que están visibles (CLVISUALIZ = 1), con las más usadas arriba. Las cuotas vienen en el código (VA3 = Visa 3 cuotas).</li>
         <li>A o B según el cliente: consumidor final o monotributo → B; responsable inscripto → A.</li>
         <li>No se puede emitir si los pagos no suman el total.</li>
         <li>No toca la conexión de MITO: cada local tiene su propio cliente de API.</li>
@@ -214,7 +215,30 @@ const CATALOGO = [
   ['PAN0332', 'PANTALÓN CARGO', 'BEIGE', '42', 52999, 9],
 ]
 let items = [{ i: 0, c: 2 }, { i: 1, c: 1 }]
-let pagos = [{ f: 'Tarjeta de débito', m: 0 }]
+// Formas de pago reales de DRAGONFISH_9DEJUL2.ZooLogic.XVAL (CLVISUALIZ = 1), ordenadas por uso del local en los
+// últimos 90 días (tickets y facturas, sin la web). [CLCOD, CLNOM, TIPOTARJ (D débito / C crédito), OPETAR]
+// En Dragon las cuotas no se eligen aparte: cada combinación es un código (VA3 = VISA 3 CUOTAS).
+const VALORES = [
+  ['0', 'PESOS (efectivo)', '', ''], ['MODO', 'MODO DINERO EN CUENTA', 'D', 'MODO'], ['GOC', 'GO CUOTAS', 'C', 'GO CUOTAS'],
+  ['NA6', 'NARANJA 6 CUOTAS', 'C', 'NARANJA'], ['VA3', 'VISA 3 CUOTAS', 'C', 'VISA'], ['NAZ', 'NARANJA Z', 'C', 'NARANJA'],
+  ['NA8', 'NARANJA 8 CUOTAS', 'C', 'NARANJA'], ['VAD', 'VISA DEBITO', 'D', 'VISA'], ['MCD', 'MASTER DEBITO', 'D', 'MASTERCARD'],
+  ['MRB3', 'MASTER BANCOR 3 CUOTAS', 'C', 'MASTERCARD'], ['NA4', 'NARANJA 4 CUOTAS', 'C', 'NARANJA'], ['MR3', 'MASTER 3 CUOTAS', 'C', 'MASTERCARD'],
+  ['VA1', 'VISA 1 CUOTA', 'C', 'VISA'], ['VA6', 'VISA 6 CUOTAS', 'C', 'VISA'], ['MRB6', 'MASTER BANCOR 6 CUOTAS', 'C', 'MASTERCARD'],
+  ['NA12', 'NARANJA 12 CUOTAS', 'C', 'NARANJA'], ['NA1', 'NARANJA 1 CUOTA', 'C', 'NARANJA'], ['MR1', 'MASTER 1 CUOTA', 'C', 'MASTERCARD'],
+  ['CL3', 'CABAL 3 CUOTAS', 'C', 'CABAL'], ['NBMR3', 'MASTER NO BANCARIZADA 3 CUOTAS', 'C', 'MASTERCARD'], ['AN3', 'AMEX 3 CUOTAS', 'C', 'AMEX'],
+  ['MR6', 'MASTER 6 CUOTAS', 'C', 'MASTERCARD'], ['QMPD', 'QR MERCADO PAGO DINERO EN CUENTA', 'D', 'MERCADO PAGO'], ['SL3', 'SOL 3 CUOTAS', 'C', 'SOL'],
+  ['SL6', 'SOL 6 CUOTAS', 'C', 'SOL'], ['VAB3', 'VISA BANCOR 3 CUOTAS', 'C', 'VISA'], ['AN6', 'AMEX 6 CUOTAS', 'C', 'AMEX'],
+  ['AN1', 'AMEX 1 CUOTA', 'C', 'AMEX'], ['CLD', 'CABAL DEBITO', 'D', 'CABAL'], ['CL1', 'CABAL 1 CUOTA', 'C', 'CABAL'], ['CL6', 'CABAL 6 CUOTAS', 'C', 'CABAL'],
+]
+const MAS_USADAS = 6
+function opcionesPago(sel) {
+  const op = (v) => `<option value="${v[0]}" ${v[0] === sel ? 'selected' : ''}>${v[1]}  ·  ${v[0]}</option>`
+  const resto = VALORES.slice(MAS_USADAS)
+  const grupo = (t, f) => { const l = resto.filter(f).sort((a, b) => (a[3] + a[1]).localeCompare(b[3] + b[1])); return l.length ? `<optgroup label="${t}">${l.map(op).join('')}</optgroup>` : '' }
+  return `<optgroup label="Más usadas en 9 de Julio">${VALORES.slice(0, MAS_USADAS).map(op).join('')}</optgroup>`
+    + grupo('Débito y billeteras', (v) => v[2] === 'D') + grupo('Crédito', (v) => v[2] === 'C')
+}
+let pagos = [{ f: '0', m: 0 }]
 let tipo = 'cf', nro = 1287, prox = 2
 
 function totales() {
@@ -255,10 +279,9 @@ function pintar() {
   document.getElementById('vacio').classList.toggle('hidden', items.length > 0)
   const t = totales()
   if (pagos.length === 1) pagos[0].m = Math.round(t.tot)
-  document.getElementById('pagos').innerHTML = pagos.map((p, k) => `<div class="flex gap-2">
-      <select data-pf="${k}" class="glass grow rounded-xl bg-transparent px-3 py-2 text-sm">${['Efectivo', 'Tarjeta de débito', 'Tarjeta de crédito', 'Transferencia', 'Mercado Pago QR'].map((f) => `<option ${f === p.f ? 'selected' : ''}>${f}</option>`).join('')}</select>
-      ${p.f === 'Tarjeta de crédito' ? '<select class="glass rounded-xl bg-transparent px-2 text-sm"><option>1 cuota</option><option>3 cuotas</option><option>6 cuotas</option></select>' : ''}
-      <input data-pm="${k}" type="number" value="${p.m}" class="num glass w-36 rounded-xl px-3 py-2 text-right text-sm focus:outline-none">
+  document.getElementById('pagos').innerHTML = pagos.map((p, k) => `<div class="flex flex-wrap gap-2 md:flex-nowrap ${k ? 'border-t border-white/5 pt-2 md:border-0 md:pt-0' : ''}">
+      <select data-pf="${k}" class="glass w-full min-w-0 rounded-xl bg-transparent px-3 py-2 text-sm md:w-auto md:grow">${opcionesPago(p.f)}</select>
+      <input data-pm="${k}" type="number" inputmode="numeric" value="${p.m}" class="num glass min-w-0 grow rounded-xl px-3 py-2 text-right text-sm focus:outline-none md:w-36 md:grow-0">
       ${pagos.length > 1 ? `<button data-px="${k}" class="px-2 text-slate-500 hover:text-rose-300">✕</button>` : ''}</div>`).join('')
   const pagado = pagos.reduce((a, p) => a + (+p.m || 0), 0)
   const dif = Math.round(t.tot) - pagado
@@ -293,7 +316,7 @@ document.getElementById('pagos').oninput = (e) => {
 }
 function pintarMsgSolo() { const f = document.activeElement; const k = f.dataset.pm; pintar(); const n = document.querySelector(`[data-pm="${k}"]`); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length) } }
 document.getElementById('pagos').onclick = (e) => { const b = e.target.closest('[data-px]'); if (b) { pagos.splice(+b.dataset.px, 1); pintar() } }
-document.getElementById('addPago').onclick = () => { pagos.push({ f: 'Efectivo', m: 0 }); pagos[0].m = 0; pintar() }
+document.getElementById('addPago').onclick = () => { pagos.push({ f: '0', m: 0 }); pagos[0].m = 0; pintar() }
 document.getElementById('desc').oninput = pintar
 document.getElementById('btnCam').onclick = () => document.getElementById('btnAgregar').click()
 document.getElementById('emitirCel').onclick = () => document.getElementById('emitir').onclick()
@@ -315,7 +338,7 @@ document.getElementById('emitir').onclick = () => {
   ULT.unshift([num, new Date().toTimeString().slice(0, 5), t.tot, tipo === 'id' ? 'LA ESQUINA DEL SUR S.R.L.' : 'Consumidor final']); pintarUlt()
   document.getElementById('modal').style.display = 'grid'
 }
-document.getElementById('cerrar').onclick = () => { document.getElementById('modal').style.display = 'none'; items = []; pagos = [{ f: 'Efectivo', m: 0 }]; pintar() }
+document.getElementById('cerrar').onclick = () => { document.getElementById('modal').style.display = 'none'; items = []; pagos = [{ f: '0', m: 0 }]; pintar() }
 
 function verComo(v) {
   document.querySelectorAll('.vc').forEach((b) => b.classList.toggle('seg-on', b.dataset.v === v))
