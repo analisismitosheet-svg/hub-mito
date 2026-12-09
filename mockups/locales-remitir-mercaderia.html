@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locales · Remitir mercadería</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+  body { background: #0b1020; font-family: system-ui, sans-serif; }
+  .glow { position: fixed; border-radius: 9999px; filter: blur(90px); opacity: .35; pointer-events: none; }
+  .glass { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(14px); }
+  .seg-on { background: rgba(255,255,255,.16); color: #fff; }
+  input, select { color-scheme: dark; }
+  .num { font-variant-numeric: tabular-nums; }
+  @keyframes flash { from { background: rgba(52,211,153,.25) } to { background: transparent } }
+  .flash { animation: flash 1s ease-out; }
+</style>
+</head>
+<body class="min-h-screen text-slate-100">
+<div class="glow" style="width:420px;height:420px;background:#0d9488;top:-120px;left:-120px"></div>
+<div class="glow" style="width:380px;height:380px;background:#ea580c;bottom:-140px;right:-100px"></div>
+
+<main class="relative w-full p-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Maqueta · datos de ejemplo</p>
+    <div class="glass inline-flex rounded-xl p-0.5 text-xs font-semibold">
+      <span class="px-2 py-1.5 text-slate-400">Ver como:</span>
+      <button data-v="admin" class="vc rounded-lg px-3 py-1.5">Admin</button>
+      <button data-v="local" class="vc rounded-lg px-3 py-1.5">Usuario de 9 de Julio</button>
+    </div>
+  </div>
+
+  <div class="mt-3 flex items-center gap-2 text-xs text-slate-400"><span>Locales</span><span>›</span><span class="text-slate-200">Remitir mercadería</span></div>
+  <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="grid h-11 w-11 place-items-center rounded-2xl bg-orange-500/20 text-orange-300">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h13v10H3z"/><path d="M16 10h3l2 3v4h-5"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold">Remitir mercadería</h1>
+        <p class="text-xs text-slate-400">Mandá prendas a otro local o al depósito. El remito sale de la base del local y viaja a la del destino.</p>
+      </div>
+    </div>
+    <div id="baseAdmin" class="glass flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold">
+      <span class="text-slate-400">Sale de</span>
+      <select class="rounded-md bg-transparent font-bold focus:outline-none">
+        <option>9 de Julio · 9DEJUL2</option>
+        <option disabled>Nuevo Centro · NVOCED2 (sin conexión)</option>
+        <option disabled>Muñoz (sin servicio REST)</option>
+      </select>
+      <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+    </div>
+    <div id="baseLocal" class="glass hidden items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-slate-400"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <span>Sale de 9 de Julio</span><span class="text-slate-500">· 9DEJUL2</span>
+      <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+    </div>
+  </div>
+
+  <div class="mt-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+    <b>Prueba en 9 de Julio.</b> Lo que se emita acá es un remito real: descuenta stock del local.
+  </div>
+
+  <!-- Solapas -->
+  <div class="glass mt-4 inline-flex rounded-2xl p-1 text-sm font-semibold">
+    <button data-tab="nuevo" class="tab rounded-xl px-4 py-1.5">Nuevo remito</button>
+    <button data-tab="hist" class="tab rounded-xl px-4 py-1.5">Remitos enviados</button>
+  </div>
+
+  <!-- NUEVO -->
+  <div id="pNuevo" class="mt-3 grid gap-3 xl:grid-cols-[1fr_340px]">
+    <div class="space-y-3">
+      <section class="glass rounded-2xl p-3">
+        <div class="grid gap-3 md:grid-cols-4">
+          <label class="text-xs md:col-span-2">
+            <span class="text-slate-400">Destino</span>
+            <select id="dest" class="glass mt-1 block w-full rounded-xl bg-transparent px-3 py-2 text-sm font-semibold">
+              <option value="">Elegí a dónde va…</option>
+              <option>NCEND2 · Nuevo Centro</option>
+              <option>INDOD · Depósito Indo</option>
+              <option>POLO52 · Polo 52</option>
+              <option>VCPD · Villa Carlos Paz</option>
+              <option>RIVERAD · Rivera</option>
+              <option>MUNOZ · Muñoz</option>
+              <option>CFD · CF Dino</option>
+              <option>GPAZD · General Paz</option>
+            </select>
+          </label>
+          <label class="text-xs">
+            <span class="text-slate-400">Motivo</span>
+            <select class="glass mt-1 block w-full rounded-xl bg-transparent px-3 py-2 text-sm"><option>Reposición entre locales</option><option>Devolución al depósito</option><option>Falla / RMA</option><option>Pedido de cliente</option></select>
+          </label>
+          <label class="text-xs">
+            <span class="text-slate-400">Transporte</span>
+            <select class="glass mt-1 block w-full rounded-xl bg-transparent px-3 py-2 text-sm"><option>Camioneta MITO</option><option>Moto / cadete</option><option>Lo lleva el personal</option></select>
+          </label>
+          <label class="text-xs md:col-span-3">
+            <span class="text-slate-400">Observaciones</span>
+            <input placeholder="Ej.: pedido de Sofía para la clienta del sábado" class="glass mt-1 block w-full rounded-xl px-3 py-2 text-sm placeholder:text-slate-500 focus:outline-none">
+          </label>
+          <label class="text-xs">
+            <span class="text-slate-400">Bultos</span>
+            <input id="bultos" type="number" value="1" min="1" class="num glass mt-1 block w-full rounded-xl px-3 py-2 text-sm focus:outline-none">
+          </label>
+        </div>
+      </section>
+
+      <section class="glass overflow-hidden rounded-2xl">
+        <div class="flex flex-wrap items-center gap-2 border-b border-white/10 p-3">
+          <div class="relative grow">
+            <input id="scan" placeholder="Escaneá cada prenda (o escribí el código y Enter)…" class="glass w-full rounded-xl py-2.5 pl-10 pr-3 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-400/50">
+            <svg class="absolute left-3 top-2.5 text-slate-400" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5v14M7 5v14M11 5v14M14 5v14M18 5v14M21 5v14"/></svg>
+          </div>
+          <button id="btnScan" class="rounded-xl bg-orange-500/90 px-4 py-2.5 text-xs font-bold text-white hover:bg-orange-500">Simular escaneo</button>
+          <label class="glass flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold"><input type="checkbox" checked class="accent-orange-400"> Sonido</label>
+        </div>
+        <table class="w-full text-sm">
+          <thead class="text-left text-[11px] uppercase tracking-wide text-slate-400">
+            <tr><th class="px-3 py-2">Artículo</th><th class="px-2 py-2">Color</th><th class="px-2 py-2">Talle</th><th class="px-2 py-2 text-right">Stock en 9 de Julio</th><th class="px-2 py-2 text-center">Cant.</th><th></th></tr>
+          </thead>
+          <tbody id="items"></tbody>
+        </table>
+        <p id="vacio" class="hidden p-6 text-center text-sm text-slate-500">Escaneá la primera prenda.</p>
+      </section>
+    </div>
+
+    <div class="space-y-3">
+      <section class="glass rounded-2xl p-4">
+        <p class="text-[11px] uppercase tracking-wide text-slate-400">Resumen</p>
+        <div class="mt-2 grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-xl bg-white/5 p-2"><p id="kUni" class="num text-2xl font-black">0</p><p class="text-[10px] text-slate-400">unidades</p></div>
+          <div class="rounded-xl bg-white/5 p-2"><p id="kRen" class="num text-2xl font-black">0</p><p class="text-[10px] text-slate-400">renglones</p></div>
+          <div class="rounded-xl bg-white/5 p-2"><p id="kBul" class="num text-2xl font-black">1</p><p class="text-[10px] text-slate-400">bultos</p></div>
+        </div>
+        <p id="aviso" class="mt-3 text-xs"></p>
+        <button id="emitir" class="mt-3 w-full rounded-xl bg-emerald-500/90 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40">Emitir remito</button>
+        <p class="mt-2 text-center text-[11px] text-slate-500">Se emite por el PV 0065 (remitos a locales). No se puede mandar más de lo que hay en stock.</p>
+      </section>
+      <section class="glass rounded-2xl p-3 text-xs text-slate-400">
+        <p class="font-semibold text-slate-200">Después de emitir</p>
+        <p class="mt-1">Se imprime el remito con un QR por bulto. El seguimiento (si llegó a la base del destino y si lo aceptaron) se ve en «Remitos enviados» y en Stock › Remitos entre locales.</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- HISTORIAL -->
+  <div id="pHist" class="mt-3 hidden">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="glass inline-flex rounded-xl p-0.5 text-xs font-semibold"><button class="seg-on rounded-lg px-3 py-1.5">Hoy</button><button class="rounded-lg px-3 py-1.5">7 días</button><button class="rounded-lg px-3 py-1.5">30 días</button></div>
+      <input placeholder="Buscar remito o artículo…" class="glass rounded-xl px-3 py-2 text-sm placeholder:text-slate-500 focus:outline-none md:w-72">
+    </div>
+    <section class="glass mt-3 overflow-hidden rounded-2xl">
+      <table class="w-full text-sm">
+        <thead class="text-left text-[11px] uppercase tracking-wide text-slate-400"><tr><th class="px-3 py-2">Remito</th><th class="px-2 py-2">Fecha</th><th class="px-2 py-2">Destino</th><th class="px-2 py-2 text-right">Unid.</th><th class="px-2 py-2">Estado</th><th class="px-3 py-2">Usuario</th></tr></thead>
+        <tbody id="hist"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- Resultado -->
+  <div id="modal" class="fixed inset-0 z-10 hidden place-items-center bg-black/60 p-4">
+    <div class="glass w-full max-w-md rounded-2xl p-5" style="background:rgba(15,23,42,.92)">
+      <div class="flex items-center gap-3">
+        <div class="grid h-11 w-11 place-items-center rounded-full bg-emerald-500/20 text-emerald-300"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 5 5 9-10"/></svg></div>
+        <div><p class="text-lg font-bold">Remito emitido</p><p id="mDest" class="text-xs text-slate-400"></p></div>
+      </div>
+      <dl class="mt-4 grid grid-cols-2 gap-y-2 text-sm">
+        <dt class="text-slate-400">Número</dt><dd id="mNum" class="text-right font-bold"></dd>
+        <dt class="text-slate-400">Unidades</dt><dd id="mUni" class="num text-right"></dd>
+        <dt class="text-slate-400">Bultos</dt><dd id="mBul" class="num text-right"></dd>
+      </dl>
+      <div class="mt-5 grid grid-cols-2 gap-2 text-xs font-semibold">
+        <button class="glass rounded-xl py-2 hover:bg-white/10">🖨 Imprimir remito y etiquetas</button>
+        <button id="cerrar" class="rounded-xl bg-orange-500/90 py-2 text-white hover:bg-orange-500">Nuevo remito</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-4 grid gap-3 text-[11px] text-slate-400 md:grid-cols-2">
+    <div class="glass rounded-2xl p-3">
+      <p class="mb-1 font-semibold text-slate-200">Quién ve qué</p>
+      <ul class="list-disc space-y-0.5 pl-4">
+        <li><b>Usuario del local</b>: remite solo desde su local (fijo, con candado) y ve solo sus remitos enviados.</li>
+        <li><b>Admin</b>: elige de qué local sale. Solo se pueden elegir los que tienen servicio REST conectado.</li>
+        <li>El destino nunca puede ser el mismo local de origen.</li>
+      </ul>
+    </div>
+    <div class="glass rounded-2xl p-3">
+      <p class="mb-1 font-semibold text-slate-200">Cómo funciona</p>
+      <ul class="list-disc space-y-0.5 pl-4">
+        <li>Hub → Puente → API REST de Dragon del local (<code>POST /Remito/</code>; stock con <code>ConsultaStockYPrecios</code>).</li>
+        <li>Cliente del remito = código del local destino (NCEND2, INDOD, POLO52…), como se hace hoy a mano.</li>
+        <li>Estados como en Remitos entre locales: Emitido → Llegó a la base → Aceptado (o Faltante / De más).</li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<script>
+const CAT = [
+  ['REM0110', 'REMERA BÁSICA ALGODÓN', 'AZUL', 'M', 14],
+  ['BUZ0789', 'BUZO CANGURO FRISA', 'GRIS MELANGE', 'L', 6],
+  ['ZAP0456', 'ZAPATILLA RUNNER', 'BLANCO', '40', 2],
+  ['PAN0332', 'PANTALÓN CARGO', 'BEIGE', '42', 9],
+  ['GOR0443', 'GORRA TRUCKER', 'NEGRO', 'U', 1],
+]
+let items = [{ i: 0, c: 3 }, { i: 3, c: 2 }], prox = 0, nro = 11364, ultimo = -1
+const $ = (id) => document.getElementById(id)
+
+function pintar() {
+  $('items').innerHTML = items.map((x, k) => {
+    const [cod, des, col, tal, st] = CAT[x.i], pasa = x.c > st
+    return `<tr class="border-t border-white/5 ${k === ultimo ? 'flash' : ''} ${pasa ? 'bg-rose-500/10' : ''}">
+      <td class="px-3 py-2"><p class="font-semibold">${cod}</p><p class="text-[11px] text-slate-400">${des}</p></td>
+      <td class="px-2 py-2 text-xs">${col}</td><td class="px-2 py-2 text-xs">${tal}</td>
+      <td class="px-2 py-2 text-right text-xs ${pasa ? 'font-bold text-rose-300' : 'text-slate-400'}">${st}${pasa ? ' · no alcanza' : ''}</td>
+      <td class="px-2 py-2 text-center"><div class="glass inline-flex items-center rounded-lg text-xs"><button data-m="${k}" data-d="-1" class="px-2 py-1">−</button><span class="num w-6 text-center">${x.c}</span><button data-m="${k}" data-d="1" class="px-2 py-1">+</button></div></td>
+      <td class="pr-3 text-right"><button data-x="${k}" class="text-slate-500 hover:text-rose-300">✕</button></td></tr>`
+  }).join('')
+  ultimo = -1
+  $('vacio').classList.toggle('hidden', items.length > 0)
+  const uni = items.reduce((a, x) => a + x.c, 0)
+  $('kUni').textContent = uni; $('kRen').textContent = items.length; $('kBul').textContent = $('bultos').value
+  const sinStock = items.some((x) => x.c > CAT[x.i][4])
+  const sinDest = !$('dest').value
+  const av = $('aviso')
+  av.className = 'mt-3 text-xs ' + (sinStock || sinDest ? 'text-amber-300' : 'text-emerald-300')
+  av.textContent = sinDest ? 'Falta elegir el destino.' : sinStock ? 'Hay renglones con más unidades que el stock del local.' : `✓ Listo para remitir a ${$('dest').value.split(' · ')[1]}`
+  $('emitir').disabled = !items.length || sinStock || sinDest
+}
+$('items').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return
+  if (b.dataset.x) items.splice(+b.dataset.x, 1)
+  if (b.dataset.m) { const it = items[+b.dataset.m]; it.c = Math.max(1, it.c + +b.dataset.d) }
+  pintar()
+}
+function escanear() {
+  const i = prox++ % CAT.length, k = items.findIndex((x) => x.i === i)
+  if (k >= 0) { items[k].c++; ultimo = k } else { items.push({ i, c: 1 }); ultimo = items.length - 1 }
+  pintar()
+}
+$('btnScan').onclick = escanear
+$('scan').onkeydown = (e) => { if (e.key === 'Enter') { escanear(); e.target.value = '' } }
+$('dest').onchange = pintar; $('bultos').oninput = pintar
+
+const HIST = [
+  ['R 0065-00011364', '09/12 11:20', 'Nuevo Centro', 12, 'emitido', 'STOCK.9DEJULIO'],
+  ['R 0065-00011363', '09/12 09:05', 'Depósito Indo', 4, 'base', 'STOCK.9DEJULIO'],
+  ['R 0065-00011358', '08/12 17:40', 'Villa Carlos Paz', 8, 'ok', 'STOCK.9DEJULIO'],
+  ['R 0065-00011351', '04/12 16:12', 'Nuevo Centro', 15, 'falt', 'STOCK.9DEJULIO'],
+]
+const EST = {
+  emitido: '<span class="rounded-md bg-slate-500/20 px-1.5 py-0.5 font-semibold text-slate-300">Emitido</span>',
+  base: '<span class="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-semibold text-sky-300">Llegó a la base</span>',
+  ok: '<span class="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-300">Aceptado</span>',
+  falt: '<span class="rounded-md bg-rose-500/20 px-1.5 py-0.5 font-semibold text-rose-300">Faltante (−1)</span>',
+}
+function pintarHist() {
+  $('hist').innerHTML = HIST.map(([n, f, d, u, e, us]) => `<tr class="border-t border-white/5"><td class="px-3 py-2 font-semibold">${n}</td><td class="px-2 py-2 text-xs text-slate-400">${f}</td><td class="px-2 py-2">${d}</td><td class="num px-2 py-2 text-right">${u}</td><td class="px-2 py-2 text-xs">${EST[e]}</td><td class="px-3 py-2 text-xs text-slate-400">${us}</td></tr>`).join('')
+}
+$('emitir').onclick = () => {
+  nro++
+  const num = 'R 0065-000' + nro, dest = $('dest').value.split(' · ')[1], uni = items.reduce((a, x) => a + x.c, 0)
+  $('mNum').textContent = num; $('mDest').textContent = '9 de Julio → ' + dest; $('mUni').textContent = uni; $('mBul').textContent = $('bultos').value
+  HIST.unshift([num, '09/12 ' + new Date().toTimeString().slice(0, 5), dest, uni, 'emitido', 'STOCK.9DEJULIO']); pintarHist()
+  $('modal').style.display = 'grid'
+}
+$('cerrar').onclick = () => { $('modal').style.display = 'none'; items = []; pintar() }
+
+function tab(t) {
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('seg-on', b.dataset.tab === t))
+  $('pNuevo').style.display = t === 'nuevo' ? '' : 'none'
+  $('pHist').style.display = t === 'hist' ? 'block' : 'none'
+}
+document.querySelectorAll('.tab').forEach((b) => b.onclick = () => tab(b.dataset.tab))
+function verComo(v) {
+  document.querySelectorAll('.vc').forEach((b) => b.classList.toggle('seg-on', b.dataset.v === v))
+  $('baseAdmin').style.display = v === 'admin' ? 'flex' : 'none'
+  $('baseLocal').style.display = v === 'local' ? 'flex' : 'none'
+}
+document.querySelectorAll('.vc').forEach((b) => b.onclick = () => verComo(b.dataset.v))
+verComo('admin'); tab('nuevo'); pintar(); pintarHist()
+</script>
+</body>
+</html>
