@@ -37,7 +37,7 @@
     </div>
     <div>
       <h1 class="text-xl font-bold">Supervisores</h1>
-      <p class="text-xs text-slate-400">Venta por semana, de lunes a domingo, como un calendario</p>
+      <p class="text-xs text-slate-400">Venta por semana (lunes a domingo) y por tienda</p>
     </div>
     <div class="ml-auto flex gap-2">
       <button class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-semibold">⟳ Actualizar</button>
@@ -47,7 +47,7 @@
 
   <!-- pestañas de Supervisores: la nueva es "Semanas" -->
   <div class="seg mt-4">
-    <button>Vendedores</button><button>Zapas CF</button><button>Zapas Converse</button><button>CF Vendedores</button><button>SR</button>
+    <button>Vendedores</button><button>Zapas Converse</button><button>SR</button>
     <button class="on">Semanas <span class="ml-1 rounded bg-teal-400/30 px-1 text-[10px] text-teal-200">nuevo</span></button>
   </div>
 
@@ -75,25 +75,22 @@
   <!-- KPIs -->
   <div id="kpis" class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"></div>
 
-  <!-- ---------- calendario ---------- -->
+
+  <!-- ---------- tildados (filtro cruzado, como Stock y venta) ---------- -->
+  <div id="chips" class="mt-4 hidden flex-wrap items-center gap-2 rounded-2xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-100"></div>
+
+  <!-- ---------- gráfico por semana ---------- -->
   <section class="glass mt-4 rounded-2xl p-3">
     <div class="flex flex-wrap items-center gap-2">
-      <h2 id="calTit" class="text-sm font-bold"></h2>
-      <div class="ml-auto flex flex-wrap gap-2">
-        <div id="fMet" class="seg"></div>
-      </div>
+      <h2 class="text-sm font-bold">Venta por semana</h2>
+      <span id="grafSub" class="text-[11px] text-slate-400"></span>
+      <div id="fMet" class="seg ml-auto"></div>
     </div>
-    <p id="calSub" class="mt-1 text-[11px] text-slate-400"></p>
-    <div class="mt-3 overflow-x-auto">
-      <table class="num w-full table-fixed border-separate border-spacing-1 text-xs">
-        <colgroup><col style="width:96px"></colgroup>
-        <thead id="calHead" class="text-slate-400"></thead>
-        <tbody id="calBody"></tbody>
-      </table>
-    </div>
-    <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-      <span class="h-2 w-40 rounded" style="background:linear-gradient(90deg,#dc2626,#334155,#16a34a)"></span><span id="escala" class="num"></span>
-      <span id="leyenda" class="ml-3"></span>
+    <svg id="graf" class="mt-2 w-full" height="240"></svg>
+    <div class="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+      <span class="flex items-center gap-1"><span class="h-2.5 w-3 rounded-sm bg-teal-400/80"></span>Período</span>
+      <span id="leyCmp" class="flex items-center gap-1"><span class="h-0.5 w-4 bg-amber-300"></span><span></span></span>
+      <span>Semanas de lunes a domingo · tocá una barra para tildar esa semana (podés tildar varias); tocala de nuevo para destildarla.</span>
     </div>
   </section>
 
@@ -101,7 +98,7 @@
   <section class="glass mt-4 rounded-2xl p-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-sm font-bold">Por tienda</h2>
-      <p class="text-[11px] text-slate-400">Tocá una tienda para ver su calendario · ordená tocando el encabezado · color: verde lo más alto de cada columna, rojo lo más bajo</p>
+      <p class="text-[11px] text-slate-400">Tocá una tienda, un material o una promo (o una celda) para tildarla: el gráfico y los otros cuadros muestran solo eso · ↓ ordena por esa columna</p>
     </div>
     <p id="cuadrosSub" class="mt-1 text-[11px] text-slate-400"></p>
     <div class="mt-3 grid items-start gap-4 xl:grid-cols-[minmax(280px,330px)_1fr]">
@@ -203,7 +200,6 @@ function semanas() {
   return out
 }
 const enRango = d => d >= st.desde && d <= st.hasta && d <= AYER
-
 // ---------- controles ----------
 function seg(id, opciones, key, alCambiar) {
   $(id).innerHTML = opciones.map(([v, t]) => `<button data-v="${v}" class="${st[key] === v ? 'on' : ''}">${t}</button>`).join('')
@@ -235,116 +231,185 @@ $('fDesde').onchange = e => { st.rap = null; st.desde = deISO(e.target.value); r
 $('fHasta').onchange = e => { st.rap = null; st.hasta = deISO(e.target.value); render() }
 $('limpiar').onclick = () => { st.locSel.clear(); selArt.forEach(s => s.clear()); st.ori = ''; render() }
 
+// ---------- tildados: filtro cruzado como Stock y venta ----------
+// loc = tiendas, mat = índices de MATERIALES, pro = índices de PROMOS, sem = lunes (iso) de cada semana
+const sel = { loc: new Set(), mat: new Set(), pro: new Set(), sem: new Set() }
+const alternar = (set, v) => { set.has(v) ? set.delete(v) : set.add(v) }
+const nTild = () => sel.loc.size + sel.mat.size + sel.pro.size + sel.sem.size
+
+// registro de un día de una tienda: venta, unidades por material y promos por tipo
+const CACHE = new Map()
+function reg(l, d) {
+  const k = l[0] + iso(d)
+  if (CACHE.has(k)) return CACHE.get(k)
+  const x = dia(l[0], l[2], d)
+  let r = null
+  if (x) {
+    const pm = pesosMat(l[0]), pp = pesosPromo(l[0])
+    r = { pesos: x.pesos, tick: x.tick, unid: x.unid,
+      mat: pm.map((w, j) => x.unid * w * (.6 + hash(l[0] + j + iso(d)) * .8)),
+      pro: pp.map((w, j) => x.tick * .45 * w * (.5 + hash(iso(d) + j + l[0]))) }
+  }
+  CACHE.set(k, r); return r
+}
+const sumaIdx = (arr, set) => { let t = 0; for (const j of set) t += arr[j]; return t }
+// parte del día que queda con lo tildado de material y promo (ign = dimensión que no se aplica)
+function partes(r, ign) {
+  const tm = r.mat.reduce((a, b) => a + b, 0) || 1, tp = r.pro.reduce((a, b) => a + b, 0) || 1
+  const fm = ign !== 'mat' && sel.mat.size ? sumaIdx(r.mat, sel.mat) / tm : 1
+  const fp = ign !== 'pro' && sel.pro.size ? Math.min(1, sumaIdx(r.pro, sel.pro) / tp) : 1
+  return { fm, fp }
+}
+const lunesDe = d => iso(mas(d, -dow(d)))
+// días que entran: período (y semanas tildadas salvo que se ignore 'sem')
+function* diasDe(ign) {
+  for (let d = new Date(st.desde); d <= st.hasta && d <= AYER; d = mas(d, 1))
+    if (ign === 'sem' || !sel.sem.size || sel.sem.has(lunesDe(d))) yield d
+}
+const tiendasDe = ign => elegidos().filter(l => ign === 'loc' || !sel.loc.size || sel.loc.has(l[0]))
+// totales con todo lo tildado (menos la dimensión ign), con la comparación corrida D días
+function totales(ign, D = 0, dias = null) {
+  const t = { pesos: 0, unid: 0, promos: 0, tick: 0 }
+  for (const d0 of dias ?? diasDe(ign)) {
+    const d = mas(d0, D)
+    for (const l of tiendasDe(ign)) {
+      const r = reg(l, d); if (!r) continue
+      const { fm, fp } = partes(r, ign), f = fm * fp
+      t.pesos += r.pesos * f; t.unid += r.unid * f; t.tick += r.tick * f
+      t.promos += (sel.pro.size && ign !== 'pro' ? sumaIdx(r.pro, sel.pro) : r.pro.reduce((a, b) => a + b, 0)) * fm
+    }
+  }
+  return t
+}
+
 // ---------- render ----------
 function render() {
   $('fRap').innerHTML = RAPIDOS.map(([r, t]) => `<button class="${st.rap === r ? 'on' : ''}" data-v="${r}">${t}</button>`).join('')
-  for (const b of $('fRap').children) b.onclick = () => { st.rap = b.dataset.v; [st.desde, st.hasta] = rango(st.rap); st.semSel = null; render() }
+  for (const b of $('fRap').children) b.onclick = () => { st.rap = b.dataset.v; [st.desde, st.hasta] = rango(st.rap); sel.sem.clear(); render() }
   $('fDesde').value = iso(st.desde); $('fHasta').value = iso(st.hasta)
   seg('fCmp', [['anio', 'Mismo período año pasado'], ['anterior', 'Período anterior'], ['nada', 'Nada']], 'cmp')
-  seg('fOri', [['', 'Todos'], ['MITO', 'Zimith / Captain Fin'], ['MARCAS', 'Marcas']], 'ori', () => st.locSel.clear())
-  seg('fMin', [['si', 'Solo locales'], ['no', 'Con mayorista y depósitos']], 'min', () => st.locSel.clear())
-  seg('fMet', [['pesos', '$ Venta'], ['tick', 'Tickets'], ['unid', 'Unidades'], ['tprom', 'Ticket prom.']], 'met')
+  seg('fOri', [['', 'Todos'], ['MITO', 'Zimith / Captain Fin'], ['MARCAS', 'Marcas']], 'ori', () => { st.locSel.clear(); sel.loc.clear() })
+  seg('fMin', [['si', 'Solo locales'], ['no', 'Con mayorista y depósitos']], 'min', () => { st.locSel.clear(); sel.loc.clear() })
+  seg('fMet', [['pesos', '$ Venta'], ['unid', 'Unidades'], ['promos', 'Promos'], ['tprom', 'Ticket prom.']], 'met')
   const hayAbierto = [...document.querySelectorAll('.pop')].findIndex(p => !p.classList.contains('hidden'))
   $('desps').innerHTML = ''
-  $('desps').append(desplegable('Locales', 'Todos', universo().map(l => [l[0], l[1]]), st.locSel, () => { st.semSel = null }))
+  $('desps').append(desplegable('Locales', 'Todos', universo().map(l => [l[0], l[1]]), st.locSel, () => sel.loc.clear()))
   FILTROS_ART.forEach(([t, todos, ops], i) => $('desps').append(desplegable(t, todos, ops.map(o => [o, o]), selArt[i], () => {})))
   if (hayAbierto >= 0) $('desps').children[hayAbierto]?.querySelector('.pop')?.classList.remove('hidden')
   $('limpiar').classList.toggle('hidden', !st.locSel.size && !selArt.some(s => s.size) && !st.ori)
 
-  const locs = elegidos(), sems = semanas(), D = despl()
-  const nomLocs = !st.locSel.size ? 'Todos los locales' : locs.map(l => l[1]).join(', ')
+  const D = despl(), sems = semanas(), nomCmp = st.cmp === 'anio' ? 'mismo período 2025' : 'período anterior'
+  const valor = (t, m = st.met) => m === 'tprom' ? (t.tick ? t.pesos / t.tick : 0) : t[m]
+  const verM = (v, m = st.met) => m === 'pesos' ? corto(v) : m === 'tprom' ? money(v) : Math.round(v).toLocaleString('es-AR')
+  const vs = (a, b) => st.cmp === 'nada' || !b ? null : a / b - 1
+  const etiq = v => v == null ? '' : `<span class="${v >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${pct(v)}</span> vs ${nomCmp}`
 
-  // totales del período y de la comparación
-  const tot = vacio(), cmp = vacio(), porDow = Array.from({ length: 7 }, vacio)
-  for (let d = new Date(st.desde); d <= st.hasta && d <= AYER; d = mas(d, 1)) { const r = diaDe(locs, d); suma(tot, r); suma(porDow[dow(d)], r); suma(cmp, diaDe(locs, mas(d, D))) }
-  const semTot = sems.map(l => { const t = vacio(), c = vacio(); for (let k = 0; k < 7; k++) { const d = mas(l, k); if (enRango(d)) { suma(t, diaDe(locs, d)); suma(c, diaDe(locs, mas(d, D))) } } return [t, c] })
-  const cerr = sems.map((l, i) => [l, ...semTot[i]]).filter(([l]) => mas(l, 6) <= AYER && l >= st.desde && mas(l, 6) <= st.hasta)
-  const mejor = cerr.length ? cerr.reduce((a, b) => b[1].pesos > a[1].pesos ? b : a) : null
-  const mejorDow = porDow.map((r, k) => [k, r.pesos]).sort((a, b) => b[1] - a[1])[0]
-  BASE = varia(tot, cmp) ?? 0
-  $('leyenda').innerHTML = st.cmp === 'nada' ? 'Sin comparación: las celdas no se pintan.' : `Verde: creció más que el promedio del período (<b>${pct(BASE)}</b>) · rojo: creció menos o cayó. El % de cada día es contra el mismo día de la semana (sábado con sábado). Tocá una semana para ver los cuadros de abajo solo de esa semana.`
-  $('escala').textContent = st.cmp === 'nada' ? '' : `${pct(BASE - .15)} · ${pct(BASE)} · ${pct(BASE + .15)}`
-  const nomCmp = st.cmp === 'anio' ? 'mismo período 2025' : 'período anterior'
-  const kp = [
-    ['Venta del período', ver(met(tot)), st.cmp === 'nada' ? `${fc(st.desde)} al ${fc(st.hasta)}` : `${pct(varia(tot, cmp))} vs ${nomCmp}`, 'text-teal-300'],
-    ['Promedio por semana', ver(met(tot) / Math.max(1, ((Math.min(st.hasta, AYER) - st.desde) / 864e5 + 1) / 7)), 'semana de 7 días', 'text-sky-300'],
-    ['Mejor semana cerrada', mejor ? `Sem ${semISO(mejor[0])}` : '—', mejor ? `${fc(mejor[0])} al ${fc(mas(mejor[0], 6))} · ${ver(met(mejor[1]))}` : 'el rango no tiene una semana entera', 'text-violet-300'],
-    ['Día que más vende', ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'][mejorDow[0]], `${Math.round(mejorDow[1] / tot.pesos * 100)} % de la venta del período`, 'text-amber-300'],
+  // chips de tildados
+  const chips = [
+    ...[...sel.sem].map(s => [`Sem ${semISO(deISO(s))}`, () => sel.sem.delete(s)]),
+    ...[...sel.loc].map(c => [c, () => sel.loc.delete(c)]),
+    ...[...sel.mat].map(j => [MATERIALES[j], () => sel.mat.delete(j)]),
+    ...[...sel.pro].map(j => [PROMOS[j], () => sel.pro.delete(j)]),
   ]
-  $('kpis').innerHTML = kp.map(([t, v, s, c]) => `<div class="glass rounded-2xl p-3"><p class="text-[11px] text-slate-400">${t}</p><p class="num mt-1 text-2xl font-bold ${c}">${v}</p><p class="num text-[11px] text-slate-400">${s}</p></div>`).join('')
+  $('chips').classList.toggle('hidden', !chips.length); $('chips').classList.toggle('flex', !!chips.length)
+  $('chips').innerHTML = 'Todo filtrado por' + chips.map(([t], i) => ` <button data-c="${i}" class="rounded-lg border border-sky-500/40 px-2 py-0.5 font-semibold">${t} ✕</button>`).join('')
+    + ` <button id="quitarTodo" class="ml-auto text-sky-300 underline">Quitar ${chips.length} tildado${chips.length > 1 ? 's' : ''} ✕</button>`
+  $('chips').querySelectorAll('button[data-c]').forEach(b => b.onclick = () => { chips[+b.dataset.c][1](); render() })
+  if ($('quitarTodo')) $('quitarTodo').onclick = () => { Object.values(sel).forEach(s => s.clear()); render() }
 
-  // calendario
-  $('calTit').textContent = `Calendario · ${nomLocs}`
-  $('calSub').textContent = `${fc(st.desde)} al ${fc(st.hasta)} · ${sems.length} semana${sems.length > 1 ? 's' : ''} de lunes a domingo` + (st.cmp === 'nada' ? '' : ` · comparado con ${nomCmp}`)
-  $('calHead').innerHTML = `<tr><th class="text-left">Semana</th>${DIAS.map((d, k) => `<th class="${k >= 5 ? 'text-teal-300/80' : ''}">${d}</th>`).join('')}<th class="text-right">Total semana</th></tr>`
-  let mesAnt = -1
-  $('calBody').innerHTML = sems.map((l, i) => {
-    const [t, c] = semTot[i], v = varia(t, c), dom = mas(l, 6)
-    let cab = ''
-    if (sems.length > 5 && dom.getMonth() !== mesAnt) { mesAnt = dom.getMonth(); cab = `<tr><td colspan="9" class="pt-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">${MESES[mesAnt]} ${dom.getFullYear()}</td></tr>` }
-    const parcial = l < st.desde || dom > st.hasta || dom > AYER
-    const celdas = DIAS.map((_, k) => {
-      const d = mas(l, k)
-      if (!enRango(d)) return `<td class="h-16 rounded-lg bg-white/[.02] p-1.5 align-top text-slate-600"><div class="text-[10px]">${d.getDate()}</div>${d > AYER ? '<div class="mt-2 text-center text-[10px]">—</div>' : ''}</td>`
-      const r = diaDe(locs, d), vd = varia(r, diaDe(locs, mas(d, D)))
-      return `<td class="dia h-16 rounded-lg p-1.5 align-top" style="background:${color(vd)}" title="${DIAS[k]} ${fc(d)}${vd == null ? '' : ' · ' + pct(vd) + ' vs ' + fc(mas(d, D))}">
-        <div class="flex justify-between text-[10px] text-slate-300/80"><span>${d.getDate()}</span><span>${vd == null ? '' : pct(vd)}</span></div>
-        <div class="mt-1.5 text-right text-[13px] font-semibold">${ver(met(r))}</div></td>`
-    }).join('')
-    return cab + `<tr data-i="${i}" class="cursor-pointer ${st.semSel === i ? 'fila-sel' : ''}"><td class="rounded-lg bg-white/[.04] p-1.5 align-top"><div class="font-bold">Sem ${semISO(l)}</div><div class="text-[10px] text-slate-400">${fc(l)} – ${fc(dom)}</div></td>${celdas}
-      <td class="rounded-lg p-1.5 text-right align-top" style="background:${color(v)}"><div class="text-[13px] font-bold">${ver(met(t))}</div><div class="text-[10px] text-slate-300/80">${v == null ? '' : pct(v)}${parcial ? ' · parcial' : ''}</div></td></tr>`
-  }).join('')
-    + `<tr><td class="pt-2 text-[11px] font-bold text-slate-400">Período</td>${porDow.map(r => `<td class="pt-2 text-center text-[11px] text-slate-400">${r.tick ? ver(met(r)) : ''}</td>`).join('')}<td class="pt-2 text-right text-sm font-bold">${ver(met(tot))}</td></tr>`
-  for (const tr of $('calBody').querySelectorAll('tr[data-i]')) tr.onclick = () => { st.semSel = st.semSel === +tr.dataset.i ? null : +tr.dataset.i; render(); $('cuadrosSub').scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+  // KPIs (con todo lo tildado)
+  const T = totales(), C = st.cmp === 'nada' ? null : totales(null, D)
+  const kp = [
+    ['Venta', corto(T.pesos), etiq(C && vs(T.pesos, C.pesos)), 'text-teal-300'],
+    ['Unidades', Math.round(T.unid).toLocaleString('es-AR'), etiq(C && vs(T.unid, C.unid)), 'text-sky-300'],
+    ['Promos', Math.round(T.promos).toLocaleString('es-AR'), etiq(C && vs(T.promos, C.promos)), 'text-violet-300'],
+    ['Ticket promedio', money(T.tick ? T.pesos / T.tick : 0), etiq(C && vs(T.pesos / T.tick, C.pesos / C.tick)), 'text-amber-300'],
+  ]
+  $('kpis').innerHTML = kp.map(([t, v, s, c]) => `<div class="glass rounded-2xl p-3"><p class="text-[11px] text-slate-400">${t}</p><p class="num mt-1 text-2xl font-bold ${c}">${v}</p><p class="num text-[11px] text-slate-400">${s || '&nbsp;'}</p></div>`).join('')
 
-  // ---------- cuadros por tienda (período o semana marcada en el calendario) ----------
-  const per = st.semSel == null ? [st.desde, st.hasta] : [sems[st.semSel] < st.desde ? st.desde : sems[st.semSel], mas(sems[st.semSel], 6) > st.hasta ? st.hasta : mas(sems[st.semSel], 6)]
-  $('cuadrosSub').innerHTML = st.semSel == null
-    ? `${fc(per[0])} al ${fc(per[1])} · todo el período. Tocá una semana del calendario para ver solo esa semana.`
-    : `<b class="text-teal-300">Semana ${semISO(sems[st.semSel])}</b> · ${fc(per[0])} al ${fc(per[1])} · <button id="verTodo" class="text-sky-400 underline">ver todo el período</button>`
-  const tiendas = universo().map(l => {
-    const r = { l, pesos: 0, promos: 0, mat: MATERIALES.map(() => 0), pro: PROMOS.map(() => 0) }
-    for (let d = new Date(per[0]); d <= per[1] && d <= AYER; d = mas(d, 1)) {
-      const x = dia(l[0], l[2], d); r.pesos += x.pesos
-      const pm = pesosMat(l[0]); MATERIALES.forEach((_, k) => { r.mat[k] += x.unid * pm[k] * (.6 + hash(l[0] + k + iso(d)) * .8) })
-      const pp = pesosPromo(l[0]); PROMOS.forEach((_, k) => { r.pro[k] += x.tick * .45 * pp[k] * (.5 + hash(iso(d) + k + l[0])) })
-    }
-    r.mat = r.mat.map(Math.round); r.pro = r.pro.map(v => Math.round(v)); r.promos = r.pro.reduce((a, b) => a + b, 0)
-    return r
+  // ---------- gráfico por semana: respeta todo lo tildado menos las semanas (que se marcan) ----------
+  const barras = sems.map(l => {
+    const dias = []; for (let k = 0; k < 7; k++) { const d = mas(l, k); if (enRango(d)) dias.push(d) }
+    const t = totales('sem', 0, dias), c = st.cmp === 'nada' ? null : totales('sem', D, dias)
+    return { l, v: valor(t), c: c && valor(c), parcial: l < st.desde || mas(l, 6) > st.hasta || mas(l, 6) > AYER, n: dias.length }
   })
-  const sel = c => st.locSel.has(c) ? 'fila-sel' : ''
-  const td = (v, mx, extra = '') => `<td class="px-2 py-1 text-center ${extra}" style="color:${v ? semaforo(v / mx) : ''}">${v ? v.toLocaleString('es-AR') : ''}</td>`
-  const cab = (id, txt, al = 'text-center') => `<th data-o="${id}" class="cursor-pointer border-b-2 border-red-700/70 px-2 py-1.5 ${al} font-semibold">${txt}${ORDEN[id.split(':')[0]] === id ? ' ▾' : ''}</th>`
-  const ordenar = (tabla, val) => [...tiendas].sort((a, b) => val(b, ORDEN[tabla]) - val(a, ORDEN[tabla]))
+  $('grafSub').textContent = `${fc(st.desde)} al ${fc(st.hasta)} · ${sems.length} semana${sems.length > 1 ? 's' : ''}`
+  $('leyCmp').classList.toggle('hidden', st.cmp === 'nada'); $('leyCmp').lastElementChild.textContent = nomCmp
+  const W = Math.max(600, $('graf').clientWidth || 900), H = 240, top = 22, bot = 40, izq = 8
+  const mx = Math.max(1, ...barras.flatMap(b => [b.v, b.c || 0])) * 1.1
+  const paso = (W - izq * 2) / barras.length, ancho = Math.min(70, paso * .62)
+  const Y = v => top + (H - top - bot) * (1 - v / mx)
+  $('graf').setAttribute('viewBox', `0 0 ${W} ${H}`)
+  $('graf').innerHTML = [.25, .5, .75, 1].map(f => `<line x1="0" x2="${W}" y1="${Y(mx * f / 1.1)}" y2="${Y(mx * f / 1.1)}" stroke="rgba(255,255,255,.06)"/>`).join('')
+    + barras.map((b, i) => {
+      const x = izq + paso * i + (paso - ancho) / 2, s = iso(b.l), on = sel.sem.has(s), apagada = sel.sem.size && !on
+      const v = vs(b.v, b.c)
+      return `<g data-s="${s}" style="cursor:pointer" opacity="${apagada ? .35 : 1}">
+        <title>Sem ${semISO(b.l)} · ${fc(b.l)} al ${fc(mas(b.l, 6))}${b.parcial ? ` (parcial, ${b.n} días)` : ''}\n${verM(b.v)}${b.c ? `\n${nomCmp}: ${verM(b.c)} (${pct(v)})` : ''}</title>
+        <rect x="${izq + paso * i}" y="0" width="${paso}" height="${H}" fill="transparent"/>
+        <rect x="${x}" y="${Y(b.v)}" width="${ancho}" height="${Math.max(0, H - bot - Y(b.v))}" rx="4" fill="${on ? '#5eead4' : b.parcial ? 'rgba(45,212,191,.45)' : 'rgba(45,212,191,.8)'}" ${on ? 'stroke="#fff" stroke-width="1.5"' : ''}/>
+        ${b.c ? `<line x1="${x - 4}" x2="${x + ancho + 4}" y1="${Y(b.c)}" y2="${Y(b.c)}" stroke="#fcd34d" stroke-width="2.5"/>` : ''}
+        <text x="${x + ancho / 2}" y="${Y(Math.max(b.v, b.c || 0)) - 6}" text-anchor="middle" font-size="11" font-weight="600" fill="#e2e8f0">${verM(b.v)}</text>
+        <text x="${x + ancho / 2}" y="${H - bot + 15}" text-anchor="middle" font-size="11" font-weight="700" fill="${on ? '#5eead4' : '#cbd5e1'}">Sem ${semISO(b.l)}${b.parcial ? '*' : ''}</text>
+        <text x="${x + ancho / 2}" y="${H - bot + 28}" text-anchor="middle" font-size="9.5" fill="#94a3b8">${fc(b.l)}–${fc(mas(b.l, 6))}${v == null ? '' : ' · '}<tspan fill="${v >= 0 ? '#6ee7b7' : '#fda4af'}">${v == null ? '' : pct(v)}</tspan></text></g>`
+    }).join('')
+  $('graf').querySelectorAll('g[data-s]').forEach(g => g.onclick = () => { alternar(sel.sem, g.dataset.s); render() })
 
-  // 1) tienda · promos · venta
-  const f1 = ordenar('t1', (r, o) => o === 't1:promos' ? r.promos : r.pesos)
-  const mxV = Math.max(...tiendas.map(r => r.pesos)), mxP = Math.max(...tiendas.map(r => r.promos))
-  $('t1').innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th>${cab('t1:promos', 'PROMOS', 'text-right')}${cab('t1:venta', 'VENTA', 'text-right')}</tr></thead>
-    <tbody>${f1.map((r, i) => `<tr data-l="${r.l[0]}" class="cursor-pointer ${i % 2 ? 'bg-white/[.03]' : ''} ${sel(r.l[0])}"><td class="px-2 py-1 font-semibold">${r.l[1]}</td><td class="px-2 py-1 text-right">${r.promos}</td><td class="px-2 py-1 text-right" style="color:${semaforo(r.pesos / mxV)}">${money(r.pesos)}</td></tr>`).join('')}</tbody>
-    <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td><td class="px-2 py-1 text-right">${f1.reduce((a, r) => a + r.promos, 0)}</td><td class="px-2 py-1 text-right">${money(f1.reduce((a, r) => a + r.pesos, 0))}</td></tr></tfoot>`
-
-  // 2) unidades por material
-  const totM = r => r.mat.reduce((a, b) => a + b, 0)
-  const f2 = ordenar('t2', (r, o) => o === 't2:total' ? totM(r) : r.mat[+o.split(':')[1]])
-  const mxM = MATERIALES.map((_, k) => Math.max(1, ...tiendas.map(r => r.mat[k]))), mxTM = Math.max(...tiendas.map(totM))
-  $('t2').innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th>${MATERIALES.map((m, k) => cab('t2:' + k, m)).join('')}${cab('t2:total', 'Total')}</tr></thead>
-    <tbody>${f2.map((r, i) => `<tr data-l="${r.l[0]}" class="cursor-pointer ${i % 2 ? 'bg-white/[.03]' : ''} ${sel(r.l[0])}"><td class="px-2 py-1 font-semibold">${r.l[1]}</td>${r.mat.map((v, k) => td(v, mxM[k], 'border-l border-red-900/40')).join('')}${td(totM(r), mxTM, 'border-l border-red-900/40 font-bold')}</tr>`).join('')}</tbody>
-    <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td>${MATERIALES.map((_, k) => `<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + r.mat[k], 0).toLocaleString('es-AR')}</td>`).join('')}<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + totM(r), 0).toLocaleString('es-AR')}</td></tr></tfoot>`
-
-  // 3) promos por tipo
-  const f3 = ordenar('t3', (r, o) => o === 't3:total' ? r.promos : r.pro[+o.split(':')[1]])
-  const mxPr = PROMOS.map((_, k) => Math.max(1, ...tiendas.map(r => r.pro[k])))
-  $('t3').innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th>${PROMOS.map((m, k) => cab('t3:' + k, m)).join('')}${cab('t3:total', 'Total')}</tr></thead>
-    <tbody>${f3.map((r, i) => `<tr data-l="${r.l[0]}" class="cursor-pointer ${i % 2 ? 'bg-white/[.03]' : ''} ${sel(r.l[0])}"><td class="px-2 py-1 font-semibold">${r.l[1]}</td>${r.pro.map((v, k) => td(v, mxPr[k], 'border-l border-red-900/40')).join('')}${td(r.promos, mxP, 'border-l border-red-900/40 font-bold')}</tr>`).join('')}</tbody>
-    <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td>${PROMOS.map((_, k) => `<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + r.pro[k], 0)}</td>`).join('')}<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + r.promos, 0)}</td></tr></tfoot>`
-
-  for (const t of ['t1', 't2', 't3']) {
-    for (const tr of $(t).querySelectorAll('tr[data-l]')) tr.onclick = () => { const c = tr.dataset.l; st.locSel.has(c) ? st.locSel.delete(c) : (st.locSel.clear(), st.locSel.add(c)); render(); window.scrollTo({ top: $('calTit').getBoundingClientRect().top + scrollY - 20, behavior: 'smooth' }) }
-    for (const th of $(t).querySelectorAll('th[data-o]')) th.onclick = () => { ORDEN[t] = th.dataset.o; render() }
+  // ---------- cuadros por tienda ----------
+  $('cuadrosSub').innerHTML = sel.sem.size ? `Semana${sel.sem.size > 1 ? 's' : ''} tildada${sel.sem.size > 1 ? 's' : ''}: <b class="text-teal-300">${[...sel.sem].map(s => 'Sem ' + semISO(deISO(s))).join(', ')}</b>` : `${fc(st.desde)} al ${fc(st.hasta)} · todo el período`
+  // por tienda, cada cuadro ignora su propia dimensión (la muestra entera, con lo tildado resaltado)
+  function porTienda(ign) {
+    return elegidos().filter(l => ign === 'loc' || !sel.loc.size || sel.loc.has(l[0])).map(l => {
+      const o = { l, pesos: 0, promos: 0, mat: MATERIALES.map(() => 0), pro: PROMOS.map(() => 0) }
+      for (const d of diasDe()) {
+        const r = reg(l, d); if (!r) continue
+        const { fm, fp } = partes(r, ign)
+        // tabla de tiendas: aplica material y promo · tabla de materiales: aplica promo · tabla de promos: aplica material
+        if (ign === 'loc') { o.pesos += r.pesos * fm * fp; o.promos += (sel.pro.size ? sumaIdx(r.pro, sel.pro) : r.pro.reduce((a, b) => a + b, 0)) * fm }
+        if (ign === 'mat') r.mat.forEach((v, j) => o.mat[j] += v * fp)
+        if (ign === 'pro') r.pro.forEach((v, j) => o.pro[j] += v * fm)
+      }
+      o.mat = o.mat.map(Math.round); o.pro = o.pro.map(Math.round)
+      return o
+    })
   }
-  if ($('verTodo')) $('verTodo').onclick = () => { st.semSel = null; render() }
+  const apag = (on, hay) => hay && !on ? 'opacity:.3;' : ''
+  const resal = on => on ? 'background:rgba(45,212,191,.16);' : ''
+  const ordenar = (filas, val, t) => filas.sort((a, b) => val(b, ORDEN[t]) - val(a, ORDEN[t]))
+  const flecha = (t, id) => `<span data-o="${id}" class="ml-0.5 cursor-pointer rounded px-0.5 ${ORDEN[t] === id ? 'text-teal-300' : 'text-slate-500 hover:text-slate-200'}">↓</span>`
+  const celda = (v, mx, st2) => `<td data-c class="cursor-pointer border-l border-red-900/40 px-2 py-1 text-center" style="${st2}color:${v ? semaforo(v / mx) : ''}">${v ? v.toLocaleString('es-AR') : ''}</td>`
+
+  // 1) promos y venta (ignora el tildado de tiendas: muestra todas, resalta las tildadas)
+  const f1 = ordenar(porTienda('loc'), (r, o) => o === 't1:promos' ? r.promos : r.pesos, 't1')
+  const mxV = Math.max(1, ...f1.map(r => r.pesos))
+  $('t1').innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-right">PROMOS${flecha('t1', 't1:promos')}</th><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-right">VENTA${flecha('t1', 't1:venta')}</th></tr></thead>
+    <tbody>${f1.map((r, i) => { const on = sel.loc.has(r.l[0]); return `<tr data-l="${r.l[0]}" class="cursor-pointer ${i % 2 ? 'bg-white/[.03]' : ''}" style="${apag(on, sel.loc.size)}${resal(on)}"><td class="px-2 py-1 font-semibold">${on ? '✓ ' : ''}${r.l[1]}</td><td class="px-2 py-1 text-right">${Math.round(r.promos)}</td><td class="px-2 py-1 text-right" style="color:${semaforo(r.pesos / mxV)}">${money(r.pesos)}</td></tr>` }).join('')}</tbody>
+    <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td><td class="px-2 py-1 text-right">${Math.round(f1.reduce((a, r) => a + r.promos, 0))}</td><td class="px-2 py-1 text-right">${money(f1.reduce((a, r) => a + r.pesos, 0))}</td></tr></tfoot>`
+
+  // 2) unidades por material (ignora el tildado de materiales)
+  const tablaCruzada = (id, nombres, campo, setSel, ign, tit) => {
+    const filas = ordenar(porTienda(ign), (r, o) => o === id + ':total' ? r[campo].reduce((a, b) => a + b, 0) : r[campo][+o.split(':')[1]], id)
+    const tot = r => r[campo].reduce((a, b) => a + b, 0)
+    const mxC = nombres.map((_, k) => Math.max(1, ...filas.map(r => r[campo][k]))), mxT = Math.max(1, ...filas.map(tot))
+    $(id).innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th>${nombres.map((m, k) => { const on = setSel.has(k); return `<th data-k="${k}" class="cursor-pointer border-b-2 border-red-700/70 px-2 py-1.5 text-center font-semibold hover:text-white" style="${apag(on, setSel.size)}${resal(on)}">${on ? '✓ ' : ''}${m}${flecha(id, id + ':' + k)}</th>` }).join('')}<th class="border-b-2 border-red-700/70 px-2 py-1.5 text-center">Total${flecha(id, id + ':total')}</th></tr></thead>
+      <tbody>${filas.map((r, i) => `<tr data-l="${r.l[0]}" class="${i % 2 ? 'bg-white/[.03]' : ''}"><td class="cursor-pointer px-2 py-1 font-semibold" data-t>${sel.loc.has(r.l[0]) ? '✓ ' : ''}${r.l[1]}</td>${r[campo].map((v, k) => celda(v, mxC[k], apag(setSel.has(k), setSel.size) + resal(setSel.has(k) && sel.loc.has(r.l[0])))).join('')}<td class="border-l border-red-900/40 px-2 py-1 text-center font-bold" style="color:${semaforo(tot(r) / mxT)}">${tot(r).toLocaleString('es-AR')}</td></tr>`).join('')}</tbody>
+      <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td>${nombres.map((_, k) => `<td class="px-2 py-1 text-center" style="${apag(setSel.has(k), setSel.size)}">${filas.reduce((a, r) => a + r[campo][k], 0).toLocaleString('es-AR')}</td>`).join('')}<td class="px-2 py-1 text-center">${filas.reduce((a, r) => a + tot(r), 0).toLocaleString('es-AR')}</td></tr></tfoot>`
+    $(id).querySelectorAll('th[data-k]').forEach(th => th.onclick = e => { if (e.target.dataset.o) return; alternar(setSel, +th.dataset.k); render() })
+    $(id).querySelectorAll('td[data-t]').forEach(td => td.onclick = () => { alternar(sel.loc, td.parentNode.dataset.l); render() })
+    // celda: tilda la tienda y la columna juntas (o las destilda si ya estaban)
+    $(id).querySelectorAll('td[data-c]').forEach(td => td.onclick = () => {
+      const l = td.parentNode.dataset.l, k = [...td.parentNode.children].indexOf(td) - 1
+      if (sel.loc.has(l) && setSel.has(k)) { sel.loc.delete(l); setSel.delete(k) } else { sel.loc.add(l); setSel.add(k) }
+      render()
+    })
+  }
+  tablaCruzada('t2', MATERIALES, 'mat', sel.mat, 'mat')
+  tablaCruzada('t3', PROMOS, 'pro', sel.pro, 'pro')
+
+  $('t1').querySelectorAll('tr[data-l]').forEach(tr => tr.onclick = () => { alternar(sel.loc, tr.dataset.l); render() })
+  for (const t of ['t1', 't2', 't3']) $(t).querySelectorAll('span[data-o]').forEach(s => s.onclick = e => { e.stopPropagation(); ORDEN[t] = s.dataset.o; render() })
 }
+window.addEventListener('resize', () => render())
 render()
 </script>
 </body>
