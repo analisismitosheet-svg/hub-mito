@@ -205,6 +205,8 @@ export interface PedidoSupervisores {
   pre?: string
   /** 'fuera' = sin web ni pv 1 (vendedores), 'local' = la web (pv 39) como local «WEB» (zapas) */
   web: 'fuera' | 'local'
+  /** 'dia' (pestaña Semanas): sin vendedor y la quinta columna es el día (0 = desde) en vez de la semana */
+  por?: 'dia'
   opciones?: boolean
 }
 export const pedirSupervisores = (p: PedidoSupervisores, signal?: AbortSignal) =>

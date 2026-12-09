@@ -11,6 +11,7 @@ import { I, useLegajos, useSupervisores, type Listo } from '@/components/supervi
 import Vendedores from '@/components/supervisores/Vendedores'
 import Zapas, { type ConfigZapas } from '@/components/supervisores/Zapas'
 import ArticulosSR from '@/components/supervisores/ArticulosSR'
+import Semanas from '@/components/supervisores/Semanas'
 
 /**
  * Locales > Supervisores (/supervisores, permiso supervisores.view): réplica del Power BI SUPERVISORES.
@@ -19,12 +20,13 @@ import ArticulosSR from '@/components/supervisores/ArticulosSR'
  *   Zapas Converse · calzado Converse (ID) temporada Continuo, en los locales Indonesia
  * (Zapas CF y CF Vendedores se sacaron el 09/12/2026 a pedido; los componentes siguen y se pueden volver a sumar.)
  *   SR             · artículos que empiezan con SR (u otro comienzo): local › vendedor › SKU (color y talle)
+ *   Semanas        · venta por semana o por día y por tienda, con filtros propios como Análisis ventas (componente Semanas)
  * Datos: Puente SQL, accion 'supervisores' (puente-sql/sql/supervisores.sql): venta de Dragon por local, vendedor
  * (FVEN = legajo), artículo y promo (PROMDET). Puesto, clasificación y comisión: legajo en RR. HH. (supervisores_legajos).
  */
 
-type Pestana = 'vendedores' | 'zapas_conv' | 'sr'
-const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_conv', 'Zapas Converse'], ['sr', 'SR']]
+type Pestana = 'vendedores' | 'zapas_conv' | 'sr' | 'semanas'
+const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_conv', 'Zapas Converse'], ['sr', 'SR'], ['semanas', 'Semanas']]
 const LOCALES_CF = ['CFD', 'CFPO', 'CFR4', 'CFR9', 'CFRA']
 // como los filtros de página del PBI: sin depósitos, mayorista, Polo 52 ni MITOSHD / GRALPAZ en las zapas
 const FUERA_ZAPAS = [...NO_MINORISTAS, 'MITOSHD', 'GRALPAZ']
@@ -70,6 +72,7 @@ export default function Supervisores() {
   }, [opciones])
 
   const pedido = useMemo<PedidoSupervisores | null>(() => {
+    if (pestana === 'semanas') return null // la pestaña Semanas pide sus propios datos
     const base = { desde, hasta, opciones: !opciones }
     if (pestana === 'vendedores') return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } }
     if (pestana === 'sr') return preOk ? { ...base, nivel: 'sku', pre: preD, web: 'local', filtros: { excluir: NO_MINORISTAS } } : null
@@ -106,9 +109,11 @@ export default function Supervisores() {
           <UserCheck size={22} style={{ color: cTit }} aria-hidden /> Supervisores
         </h1>
         <span className="text-xs text-sub/80">Vendedores, promos y zapas · Dragon por el Puente SQL</span>
-        <button type="button" onClick={recargar} className="btn-press ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-surface2 px-2.5 text-xs font-semibold text-ink hover:bg-line">
-          {cargando || calculando ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Actualizar
-        </button>
+        {pestana !== 'semanas' && (
+          <button type="button" onClick={recargar} className="btn-press ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-surface2 px-2.5 text-xs font-semibold text-ink hover:bg-line">
+            {cargando || calculando ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Actualizar
+          </button>
+        )}
       </header>
 
       <div className="mb-3 flex flex-wrap gap-2">
@@ -120,6 +125,7 @@ export default function Supervisores() {
         ))}
       </div>
 
+      {pestana === 'semanas' ? <Semanas /> : (<>
       <section className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Seg valor={rapido} onChange={(r) => { if (!r) return; const [a, b] = rango(r); setRapido(r); setDesde(a); setHasta(b) }}
@@ -167,6 +173,7 @@ export default function Supervisores() {
           </p>
         </>
       )}
+      </>)}
     </Layout>
   )
 }

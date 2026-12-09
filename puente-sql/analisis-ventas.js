@@ -927,6 +927,7 @@ function crear(deps) {
    *   nivel 'sku': la clave es «art|color|talle» y solo entran los artículos que empiezan con pre (sql/supervisores-sku.sql).
    *   web 'fuera' (páginas de vendedores del PBI): sin los puntos de venta 1 y 39 ni el 94 de CFD.
    *   web 'local' (páginas de zapas): el punto de venta 39 cuenta como el local «WEB»; el 94 de CFD afuera.
+   *   por 'dia' (pestaña Semanas): sin vendedor (va '') y la quinta columna es el día (0 = desde) en vez de la semana.
    * -> { estado: 'calculando' } | { estado: 'listo', filas: [[local, ven, art|mat, promo, semana, unid, monto, promos]],
    *      vendedores: {cod: nombre}, promos: {cod: desc}, nombres: {art: nombre}, semanas: [desde], fallidas }
    */
@@ -943,6 +944,7 @@ function crear(deps) {
     const d = await esperar(x)
     if (!d) return { estado: 'calculando', desde: q.desde, hasta: q.hasta }
     const web = body?.web === 'local' ? 'local' : 'fuera'
+    const porDia = body?.por === 'dia'
     const artOk = pruebaArt(q, { conCamino: false })
     const locOk = pruebaLocal(q, { conCamino: false })
     const acc = new Map()
@@ -960,10 +962,10 @@ function crear(deps) {
       } else if (!locOk[d.l[i]]) continue
       const k3 = nivel === 'sku' ? d.sku[i] : nivel === 'art' ? arts[d.a[i]] : info(d.a[i])[POS.mat]
       if (nivel !== 'mat') artsVistos.add(d.a[i])
-      const sem = Math.floor(d.f[i] / 7)
-      const k = `${l}|${d.v[i]}|${k3}|${d.p[i]}|${sem}`
+      const sem = porDia ? d.f[i] : Math.floor(d.f[i] / 7)
+      const k = `${l}|${porDia ? '' : d.v[i]}|${k3}|${d.p[i]}|${sem}`
       let y = acc.get(k)
-      if (!y) { y = [l, d.vens[d.v[i]], k3, d.promos[d.p[i]], sem, 0, 0, 0]; acc.set(k, y) }
+      if (!y) { y = [l, porDia ? '' : d.vens[d.v[i]], k3, d.promos[d.p[i]], sem, 0, 0, 0]; acc.set(k, y) }
       y[5] += d.c[i]; y[6] += d.m[i]; y[7] += d.pr[i]
     }
     const filas = [...acc.values()].map((y) => { y[6] = Math.round(y[6]); y[7] = Math.round(y[7]); return y })
@@ -971,7 +973,7 @@ function crear(deps) {
     for (let s = 0; s * 7 <= diasEntre(q.desde, q.hasta); s++) semanas.push(sumarDia(q.desde, s * 7))
     return {
       estado: 'listo', desde: q.desde, hasta: q.hasta, recortado: q.desde !== original, calculado: new Date(d.en).toISOString(),
-      nivel, filas, semanas,
+      nivel, por: porDia ? 'dia' : 'sem', filas, semanas,
       vendedores: Object.fromEntries(d.vnom),
       promos: Object.fromEntries(d.pdesc),
       nombres: Object.fromEntries([...artsVistos].map((ai) => [arts[ai], info(ai)[POS.nombre] ?? ''])),
