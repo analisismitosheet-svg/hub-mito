@@ -164,7 +164,7 @@ export const IVA = 0.21
 
 /* ---------------- Helpers ---------------- */
 export const pesos = (v: number | null | undefined) =>
-  v == null ? '—' : '$ ' + v.toLocaleString('es-AR', { maximumFractionDigits: 0 })
+  v == null ? '—' : '$ ' + v.toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })
 export const fechaCorta = (iso: string | null | undefined) => {
   if (!iso) return '—'
   const [y, m, d] = iso.slice(0, 10).split('-')

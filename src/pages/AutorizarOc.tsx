@@ -39,7 +39,7 @@ type Resultado = { oc: OcPublica; error?: undefined } | { oc?: undefined; error:
 const BLOQUEADA = 'Tu clave quedó bloqueada por demasiados intentos. Pedile al administrador que la desbloquee.'
 const SIN_CLAVE = 'Todavía no tenés clave. Pedile al administrador que te cargue una.'
 
-const pesos = (n: number | null) => n == null ? 'Sin monto' : new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n)
+const pesos = (n: number | null) => n == null ? 'Sin monto' : new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n)
 const fechaHora = (iso: string) => new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(iso))
 
 function Dato({ titulo, valor }: { titulo: string; valor: string | null | undefined }) {

@@ -66,6 +66,26 @@ function Buscador<T>({ valor, onTexto, buscar, onElegir, placeholder, className 
   )
 }
 
+/** Importe en pesos con centavos y coma (1234,56). Igual que el %: guarda el texto mientras se escribe para no perder la coma.
+ *  Un punto se toma como coma; si se pega «1.234,56» se sacan los puntos de miles. Hasta 2 decimales. */
+function InputImporte({ valor, onCambio, disabled, className }: { valor: number | null; onCambio: (v: number | null) => void; disabled?: boolean; className: string }) {
+  const aTexto = (v: number | null) => (v == null ? '' : String(v).replace('.', ','))
+  const aNumero = (t: string) => (t === '' || t === ',' ? null : Number(t.replace(',', '.')))
+  const [txt, setTxt] = useState(() => aTexto(valor))
+  useEffect(() => { setTxt((t) => (aNumero(t) === valor ? t : aTexto(valor))) }, [valor])
+  return (
+    <input value={txt} disabled={disabled} inputMode="decimal" placeholder="0" className={className}
+      onChange={(e) => {
+        let t = e.target.value.replace(/[^\d.,]/g, '')
+        t = t.includes(',') ? t.replace(/\./g, '') : t.replace(/\./g, ',')
+        if (!/^\d*(,\d{0,2})?$/.test(t)) return
+        setTxt(t)
+        onCambio(aNumero(t))
+      }}
+      onBlur={() => setTxt(aTexto(valor))} />
+  )
+}
+
 /** % con decimales y coma (17,5). Guarda el texto mientras se escribe: si se convertía a número en cada tecla, «17,» volvía a «17». */
 function InputPorcentaje({ valor, onCambio, disabled, className }: { valor: number; onCambio: (v: number) => void; disabled?: boolean; className: string }) {
   const aTexto = (v: number) => (v ? String(v).replace('.', ',') : '')
@@ -657,8 +677,10 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
               {(PLAZOS[f.forma_pago] ?? []).concat(PLAZOS[f.forma_pago]?.includes(f.plazo) || !f.plazo ? [] : [f.plazo]).map((p) => <option key={p}>{p}</option>)}
             </select></div>
           <div><span className={lbl}>Monto bruto ($)</span>
-            <input value={f.dragon ? pesos(totalDragon) : f.monto_bruto} readOnly={f.dragon} inputMode="decimal"
-              onChange={(e) => set('monto_bruto', e.target.value.replace(',', '.'))} className={`${campoCls} ${f.dragon ? 'opacity-75' : ''}`} />
+            {f.dragon
+              ? <input value={pesos(totalDragon)} readOnly inputMode="decimal" className={`${campoCls} opacity-75`} />
+              : <InputImporte valor={f.monto_bruto === '' || isNaN(Number(f.monto_bruto)) ? null : Number(f.monto_bruto)}
+                  onCambio={(v) => set('monto_bruto', v == null ? '' : String(v))} className={campoCls} />}
             {f.dragon && <p className="mt-1 text-xs text-lime-300">Lo trae del total de Dragon (con IVA). Se actualiza al cambiar los artículos.</p>}</div>
           <div><span className={lbl}>Archivo (presupuesto, PDF o foto)</span>
             <div className="flex gap-2">
@@ -762,7 +784,7 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
                             {v?.talles.length ? <datalist id={`oc-talles-${i}`}>{v.talles.map((t) => <option key={t} value={t} />)}</datalist> : null}
                           </td>
                           <td className="p-1"><input value={it.cantidad} disabled={bloqueadoDragon} inputMode="numeric" onChange={(e) => setItem(i, { cantidad: Number(e.target.value) || 0 })} className="h-8 w-full rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" /></td>
-                          <td className="p-1"><input value={it.precio} disabled={bloqueadoDragon} inputMode="decimal" onChange={(e) => setItem(i, { precio: Number(e.target.value.replace(',', '.')) || 0 })} className="h-8 w-full rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" /></td>
+                          <td className="p-1"><InputImporte valor={it.precio || null} disabled={bloqueadoDragon} onCambio={(v) => setItem(i, { precio: v ?? 0 })} className="h-8 w-full rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" /></td>
                           <td className="p-1"><InputPorcentaje valor={it.descuento ?? 0} disabled={bloqueadoDragon} onCambio={(v) => setItem(i, { descuento: v })} className="h-8 w-full rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" /></td>
                           <td className="p-1.5 text-right tabular-nums">{pesos(netoItem(it))}</td>
                           <td className="p-1 text-right">

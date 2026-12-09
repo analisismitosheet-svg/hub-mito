@@ -59,7 +59,7 @@ interface DatosOc {
 }
 interface Lote { envios: EnvioCola[] | null; oc: DatosOc }
 
-const pesos = (v: number | null) => (v == null ? 'sin monto' : '$ ' + Number(v).toLocaleString('es-AR', { maximumFractionDigits: 0 }))
+const pesos = (v: number | null) => (v == null ? 'sin monto' : '$ ' + Number(v).toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(Number(v)) ? 0 : 2, maximumFractionDigits: 2 }))
 const corto = (s: string | null | undefined, n: number) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim()
   return (t.length > n ? t.slice(0, n - 1) + '…' : t) || '-'
