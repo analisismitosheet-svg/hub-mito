@@ -85,7 +85,7 @@ function entregaDe(p: { envio_tipo: string | null; envio_opcion: string | null }
     const l = localRetiro(op)
     return l ? { tipo: 'retiro', lugar: l.nombre, local: l } : { tipo: 'punto', lugar: op || 'Punto de retiro' }
   }
-  // MiPack: lleva membrete y entra al circuito de estados (factura -> En preparación, escaneo en 9 de Julio -> Enviado)
+  // MiPack: lleva membrete y entra al circuito de estados como E-Pick (factura -> Empaquetado, escaneo en 9 de Julio -> Enviado)
   if (MIPACK_WEB.re.test(op)) return { tipo: 'envio', lugar: 'MiPack', local: MIPACK_WEB }
   const lugar = /e-?pick/i.test(op) ? 'E-Pick' : /\boca\b/i.test(op) ? 'OCA' : op || 'Envío'
   return { tipo: 'envio', lugar }
@@ -99,8 +99,8 @@ const estadoEnvio = (p: { estado_envio: string | null; envio_tipo: string | null
 // Circuito: factura Dragon -> En preparación · escaneo transportista -> En traslado ·
 // recibe el local -> Listo para retirar (el escaneo en 9 de Julio no mueve el estado)
 const PASOS_TN = ['Sin factura', 'En preparación', 'En traslado', 'Listo para retirar', 'Entregado']
-// Envíos MiPack: factura -> En preparación · escaneo en 9 de Julio al entregarlo a MiPack -> Enviado (nivel 3)
-const PASOS_ENVIO = ['Sin factura', 'En preparación', 'En preparación', 'Enviado', 'Entregado']
+// Envíos MiPack (como E-Pick): factura -> Empaquetado · escaneo en 9 de Julio al entregarlo a MiPack -> Enviado (nivel 3)
+const PASOS_ENVIO = ['Sin factura', 'Empaquetado', 'Empaquetado', 'Enviado', 'Entregado']
 const paso = (nivel: number, envio = false) => (envio ? PASOS_ENVIO : PASOS_TN)[Math.max(0, Math.min(4, nivel))]
 const COLOR_TN = ['bg-slate-400', 'bg-amber-500', 'bg-violet-500', 'bg-emerald-500', 'bg-emerald-600']
 const TEXTO_TN = ['text-sub', 'text-amber-500', 'text-violet-400', 'text-emerald-500', 'text-emerald-600']

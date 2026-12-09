@@ -10,12 +10,14 @@
  * Retiro en 9 de Julio (no viaja; pedido del usuario 04/12): la factura en Dragon ya lo deja
  * «Listo para retirar»; retirado en Transporte -> Entregado.
  *
- * Envíos por MiPack (pedido del usuario 07/12/2026; antes se marcaban a mano en Tiendanube):
- *   factura en Dragon (PV 39)                               -> «En preparación» (IN_PREPARATION)
- *   9 de Julio escanea el membrete al entregárselo a MiPack -> «Enviado»        (DISPATCHED)
+ * Envíos por MiPack (pedido del usuario 07/12/2026; antes se marcaban a mano en Tiendanube).
+ * Igual que E-Pick (09/12: «tiene que funcionar como E-Pick»), que hace UNPACKED -> PACKED -> DISPATCHED
+ * -> DELIVERED y nunca usa IN_PREPARATION:
+ *   factura en Dragon (PV 39)                               -> «Empaquetado» (PACKED)
+ *   9 de Julio escanea el membrete al entregárselo a MiPack -> «Enviado»     (DISPATCHED)
  * El membrete MiPack sale del hub con QR 9DEJU2-WEB<pedido>-9DEJU2-SI (no viaja por Transporte).
  * «Entregado» no se sabe (MiPack no avisa): si alguien lo marca a mano en Tiendanube, se respeta.
- * En el hub van con base MIPACK; niveles 0 sin factura · 1 en preparación · 3 enviado · 4 entregado.
+ * En el hub van con base MIPACK; niveles 0 sin factura · 1 empaquetado · 3 enviado · 4 entregado.
  *
  *   node scripts/tn-estados.js             mueve los estados (tarea «MITO - Estados Tiendanube», cada 1 min)
  *   node scripts/tn-estados.js --simular   solo muestra lo que haría, no toca Tiendanube
@@ -52,7 +54,7 @@ const PEDIDO = (() => {
   return n && Number.isInteger(n) && n > 0 ? n : null
 })()
 const NOMBRE_NIVEL = { 0: 'Por empaquetar', 1: 'En preparación', 2: 'En traslado', 3: 'Listo para retirar', 4: 'Entregado' }
-const NOMBRE_NIVEL_ENVIO = { 0: 'Por empaquetar', 1: 'En preparación', 3: 'Enviado', 4: 'Entregado' }
+const NOMBRE_NIVEL_ENVIO = { 0: 'Por empaquetar', 1: 'Empaquetado', 3: 'Enviado', 4: 'Entregado' }
 const ORIGEN = '9DEJU2'
 const MIPACK = 'MIPACK' // «base» con la que van al hub los envíos por MiPack (no es una base de Transporte)
 const esMiPack = (opcion) => /mi ?pack/i.test(opcion ?? '')
@@ -111,9 +113,12 @@ const baseDe = (opcion) => LOCALES.find(([re]) => re.test(opcion ?? ''))?.[1] ??
 const NIVEL = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 1, READY_FOR_PICKUP: 3, DELIVERED: 4 }
 if (TRASLADO) NIVEL[TRASLADO] = 2
 const ESTADO_DE = { 1: 'IN_PREPARATION', 2: TRASLADO, 3: 'READY_FOR_PICKUP', 4: 'DELIVERED' }
-// Envíos (MiPack): no hay traslado ni retiro; «enviado» ocupa el nivel 3 (barra llena en el hub)
-const NIVEL_ENVIO = { UNPACKED: 0, IN_PREPARATION: 1, PACKED: 1, DISPATCHED: 3, DELIVERED: 4 }
-const ESTADO_ENVIO = { 1: 'IN_PREPARATION', 3: 'DISPATCHED', 4: 'DELIVERED' }
+// Envíos (MiPack), como E-Pick: no hay traslado ni retiro; «enviado» ocupa el nivel 3 (barra llena en el hub).
+// IN_PREPARATION no es un paso de E-Pick: cuenta como «por empaquetar» y la factura lo lleva a PACKED.
+const NIVEL_ENVIO = { UNPACKED: 0, IN_PREPARATION: 0, PACKED: 1, DISPATCHED: 3, DELIVERED: 4 }
+const ESTADO_ENVIO = { 1: 'PACKED', 3: 'DISPATCHED', 4: 'DELIVERED' }
+// Versión del circuito de envíos guardada en la caché: si cambia, se vuelven a revisar los envíos
+const VERSION_ENVIO = 2
 const nivelDe = (status, envio = false) => {
   const s = String(status ?? '').toUpperCase()
   if (envio) {
@@ -302,7 +307,7 @@ async function pasarA(orderId, fo, estado, envio = false) {
     // Cadena de Tiendanube (el «en traslado» va antes de READY_FOR_PICKUP y no se usa de intermedio).
     // En los envíos: ... PACKED -> DISPATCHED -> DELIVERED (así lo hace el panel al «marcar como enviado»).
     const orden = envio
-      ? ['UNPACKED', 'IN_PREPARATION', 'PACKED', 'DISPATCHED', 'DELIVERED']
+      ? ['UNPACKED', 'PACKED', 'DISPATCHED', 'DELIVERED']
       : ['UNPACKED', 'IN_PREPARATION', 'PACKED', 'READY_FOR_PICKUP', 'DELIVERED']
     const desde = orden.indexOf(String(fo.status ?? '').toUpperCase())
     const hasta = orden.includes(estado) ? orden.indexOf(estado) : orden.indexOf(envio ? 'DISPATCHED' : 'READY_FOR_PICKUP')
@@ -340,10 +345,12 @@ async function main() {
   for (const p of pedidos) {
     const tr = nivelTransporte.get(p.numero)
     const facturaAt = conFactura.get(p.numero) ?? null
-    // Factura: En preparación si viaja a otro local o va por MiPack; si retira en 9 de Julio, ya queda listo para retirar
+    // Factura: En preparación si viaja a otro local, Empaquetado si va por MiPack; si retira en 9 de Julio, ya queda listo para retirar
     const nivelFactura = p.base === ORIGEN ? 3 : 1
-    // MiPack: Transporte llega como mucho a «enviado» (3); «entregado» solo a mano en Tiendanube
-    let meta = Math.max(facturaAt ? nivelFactura : 0, p.envio ? Math.min(tr?.nivel ?? 0, 3) : tr?.nivel ?? 0)
+    // MiPack: Transporte llega como mucho a «enviado» (3); «entregado» solo a mano en Tiendanube.
+    // Un traslado (nivel 2, p. ej. el bulto viaja a otro local) no es «enviado»: queda empaquetado (1).
+    const nivelTr = p.envio ? (Math.min(tr?.nivel ?? 0, 3) === 2 ? 1 : Math.min(tr?.nivel ?? 0, 3)) : tr?.nivel ?? 0
+    let meta = Math.max(facturaAt ? nivelFactura : 0, nivelTr)
     if (meta === 2 && !TRASLADO) meta = 1 // falta saber cómo se llama «en traslado» en la API
     const nivelFo = (status) => nivelDe(status, p.envio)
     const estadoDe = p.envio ? ESTADO_ENVIO : ESTADO_DE
@@ -369,7 +376,7 @@ async function main() {
     }
     const c = cache[p.id]
     // (los marcados a mano de antes del 03/12 no tienen manoAt: se vuelven a leer una vez para tomar la fecha)
-    const sinFecha = c && c.nivel > meta && c.manoAt === undefined
+    const sinFecha = (c && c.nivel > meta && c.manoAt === undefined) || (p.envio && c && c.v !== VERSION_ENVIO)
     if (!PEDIDO && (meta === 0 || (c && c.nivel >= meta && !sinFecha))) { fila(Math.max(meta, c?.nivel ?? 0), !!c && c.nivel > meta, c?.manoAt); continue }
 
     try {
@@ -395,7 +402,7 @@ async function main() {
         cambios++
       }
       const manoAt = visto > meta ? c?.manoAt ?? manoHist?.at ?? new Date().toISOString() : undefined
-      if (!SIMULAR) cache[p.id] = { numero: p.numero, nivel: visto, at: new Date().toISOString(), manoAt: manoAt ?? null }
+      if (!SIMULAR) cache[p.id] = { numero: p.numero, nivel: visto, at: new Date().toISOString(), manoAt: manoAt ?? null, ...(p.envio ? { v: VERSION_ENVIO } : {}) }
       fila(visto, visto > meta, manoAt)
     } catch (e) {
       errores++
