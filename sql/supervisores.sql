@@ -27,3 +27,6 @@ $$;
 
 revoke all on function public.supervisores_legajos() from public, anon;
 grant execute on function public.supervisores_legajos() to authenticated;
+
+-- 09/12/2026: el rol supervisor ve Supervisores.
+insert into public.rol_permisos (rol, permiso_clave) values ('supervisor', 'supervisores.view') on conflict do nothing;

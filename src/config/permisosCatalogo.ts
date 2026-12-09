@@ -21,6 +21,7 @@ import {
   ClipboardList,
   Percent,
   Target,
+  UserCheck,
   CreditCard,
   BookOpen,
   FolderOpen,
@@ -338,6 +339,10 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
     icon: Target, color: '#84cc16', acciones: { ver: 'objetivos.view', editar: 'objetivos.edit' },
     etiquetas: { editar: 'Cargar IPC' },
     especiales: [{ clave: 'objetivos.ver_todo', label: 'Ver todos los locales' }],
+  },
+  {
+    id: 'supervisores', areaId: 'locales', titulo: 'Supervisores', descripcion: 'Vendedores, promos, zapas y comisiones CF',
+    icon: UserCheck, color: '#2dd4bf', acciones: { ver: 'supervisores.view' },
   },
   {
     id: 'sectores', areaId: 'locales', titulo: 'Sectores y QR', descripcion: 'Sectores de los locales y sus QR',
