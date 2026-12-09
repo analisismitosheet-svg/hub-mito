@@ -5,6 +5,9 @@
 //                                                                           de qué promos participa
 //   POST / { accion: 'factura_local', op: 'cliente',  local, cuit }      -> cliente de Dragon por CUIT (factura A)
 //   POST / { accion: 'factura_local', op: 'emitir',   local, factura }   -> POST /Facturaelectronica/ (CAE de ARCA)
+//   POST / { accion: 'factura_local', op: 'buscar',   local, texto }     -> artículos por código / descripción / desc. adicional
+//   POST / { accion: 'factura_local', op: 'facturas', local, desde, hasta } -> facturas y NC electrónicas del local
+//   POST / { accion: 'factura_local', op: 'factura',  local, codigo }    -> una factura en vivo de la API (para el PDF)
 //
 // Lectura: base del local en las réplicas de esta PC (SOLO LECTURA). Escritura: SOLO por la API REST del local
 // (scripts/dragon-local.js), nunca por SQL y nunca contra el servicio de MITO.
@@ -12,7 +15,10 @@ const dragonLocal = require('./scripts/dragon-local')
 
 /** Locales del hub con facturación por API: código del hub -> servicio REST + base replicada. */
 const LOCALES = {
-  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1' },
+  // pv: punto de venta de factura electrónica del LOCAL. El servicio REST de 9 de Julio es el de Tiendanube y su sugerido
+  // es el 39 (web): sin pedirlo, la factura sale por el 39 y se mezcla con la web (Objetivos y el contador excluyen el 39).
+  // pvRemito: talonario de remitos a otros locales.
+  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1', pv: 66, pvRemito: 65 },
 }
 
 const local = (cod) => {
@@ -133,8 +139,38 @@ function leerPromo(fila, ahora) {
   }
 }
 
+const fechaHoy = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)
+
 function crear(deps) {
   const cachePromos = new Map() // base -> { en, promos }
+  const cachePrecios = new Map() // base -> { en, mapa: Map(art -> precio), cargando }
+
+  /** Precio vigente de la lista del local para TODOS los artículos (≈100 mil, 2 s). Buscar de a uno en PRECIOAR tarda ~4 s. */
+  async function precios(L) {
+    const c = cachePrecios.get(L.base)
+    if (c?.mapa && Date.now() - c.en < 10 * 60_000) return c.mapa
+    if (c?.cargando) return c.cargando
+    const cargando = (async () => {
+      const srv = await pool()
+      const r = await srv.pool.request().input('l', srv.sql.VarChar(20), L.lista).query(
+        `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+         SELECT RTRIM(ARTICULO) AS art, PDIRECTO AS precio FROM (
+           SELECT ARTICULO, PDIRECTO, ROW_NUMBER() OVER (PARTITION BY ARTICULO ORDER BY FECHAVIG DESC, HMODIFW DESC) AS rn
+             FROM [${L.base}].[ZooLogic].[PRECIOAR] WHERE LISTAPRE = @l AND FECHAVIG <= GETDATE()) x
+          WHERE rn = 1`,
+      )
+      const mapa = new Map((r.recordset ?? []).map((f) => [f.art, Number(f.precio) || 0]))
+      cachePrecios.set(L.base, { en: Date.now(), mapa })
+      return mapa
+    })()
+    cachePrecios.set(L.base, { ...(c ?? {}), cargando })
+    try {
+      return await cargando
+    } catch (e) {
+      cachePrecios.delete(L.base)
+      throw e
+    }
+  }
 
   async function pool() {
     const srv = deps.servidorLocal()
@@ -172,6 +208,7 @@ function crear(deps) {
 
   async function datos(body) {
     const L = local(body.local)
+    precios(L).catch(() => undefined) // precarga para que la primera búsqueda sea rápida
     const srv = await pool()
     const db = `[${L.base}].[ZooLogic]`
     const [valores, vendedores, pr] = await Promise.all([
@@ -231,12 +268,10 @@ function crear(deps) {
     if (eq.recordset?.[0]) ({ art, col: color, tal: talle } = eq.recordset[0])
     art = String(art).trim()
 
-    const r = await srv.pool.request().input('a', srv.sql.VarChar(40), art).input('l', srv.sql.VarChar(20), L.lista).query(
+    const r = await srv.pool.request().input('a', srv.sql.VarChar(40), art).query(
       `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
        SELECT RTRIM(ARTCOD) AS cod, RTRIM(ARTDES) AS des, RTRIM(MAT) AS mat, RTRIM(ARTFAB) AS prov, RTRIM(GRUPO) AS grupo,
-              RTRIM(LINEA) AS linea, RTRIM(ATEMPORADA) AS temp, RTRIM(FAMILIA) AS fam,
-              (SELECT TOP 1 PDIRECTO FROM ${db}.[PRECIOAR] p WHERE p.ARTICULO = a.ARTCOD AND p.LISTAPRE = @l AND p.FECHAVIG <= GETDATE()
-                ORDER BY p.FECHAVIG DESC, p.HMODIFW DESC) AS precio
+              RTRIM(LINEA) AS linea, RTRIM(ATEMPORADA) AS temp, RTRIM(FAMILIA) AS fam
          FROM ${db}.[ART] a WHERE ARTCOD = @a;
        SELECT RTRIM(c.COCOL) AS col, ISNULL(RTRIM(k.COLDES), '') AS colDes, RTRIM(c.TALLE) AS tal, SUM(c.COCANT) AS stock
          FROM ${db}.[COMB] c LEFT JOIN ${db}.[COL] k ON k.COLCOD = c.COCOL
@@ -254,7 +289,7 @@ function crear(deps) {
       encontrado: true,
       art: a.cod,
       des: a.des,
-      precio: Number(a.precio) || 0,
+      precio: (await precios(L)).get(a.cod) ?? 0,
       color: color || null,
       talle: talle || null,
       variantes: (r.recordsets?.[1] ?? []).map((v) => ({ col: v.col, colDes: v.colDes, tal: v.tal, stock: Math.round(Number(v.stock) || 0) })),
@@ -275,7 +310,6 @@ function crear(deps) {
     return r.recordset?.[0] ?? null
   }
 
-  const fechaHoy = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)
   const txt = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n)
   const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : NaN)
 
@@ -308,6 +342,7 @@ function crear(deps) {
     const cuerpo = {
       Fecha: dragonLocal.fechaWcf(fechaHoy()),
       Letra: letra,
+      PuntoDeVenta: L.pv,
       Cliente: letra === 'A' ? txt(f.cliente, 20) : '',
       ListaDePrecios: L.lista,
       Vendedor: txt(f.vendedor, 10),
@@ -323,6 +358,116 @@ function crear(deps) {
     return cuerpo
   }
 
+
+  /** Búsqueda mientras escriben: código (empieza con), descripción o descripción adicional (contiene). Primero los que tienen stock. */
+  async function buscar(body) {
+    const L = local(body.local)
+    const t = String(body.texto || '').trim().toUpperCase()
+    if (t.length < 2 || t.length > 40) return { resultados: [] }
+    const srv = await pool()
+    const db = `[${L.base}].[ZooLogic]`
+    const limpio = (w) => w.replace(/[%_[\]]/g, '')
+    const palabras = t.split(/\s+/).filter(Boolean).slice(0, 4)
+    const [lista] = await Promise.all([precios(L)])
+    const req = srv.pool.request().input('pre', srv.sql.VarChar(42), `${limpio(t)}%`)
+    palabras.forEach((w, i) => req.input(`w${i}`, srv.sql.VarChar(42), `%${limpio(w)}%`))
+    const porTexto = palabras.map((_, i) => `(a.ARTDES LIKE @w${i} OR a.ARTDESADIC LIKE @w${i})`).join(' AND ')
+    const r = await req.query(
+      `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+       WITH c AS (
+         SELECT TOP 60 a.ARTCOD, a.ARTDES, a.ARTDESADIC, CASE WHEN a.ARTCOD LIKE @pre THEN 0 ELSE 1 END AS orden
+           FROM ${db}.[ART] a
+          WHERE a.BLOQREG = 0 AND (a.ARTCOD LIKE @pre OR (${porTexto}))
+          ORDER BY orden, a.ARTCOD)
+       SELECT RTRIM(c.ARTCOD) AS art, RTRIM(c.ARTDES) AS des, RTRIM(c.ARTDESADIC) AS desAdic, ISNULL(s.stock, 0) AS stock, c.orden
+         FROM c OUTER APPLY (SELECT SUM(COCANT) AS stock FROM ${db}.[COMB] WHERE COART = c.ARTCOD) s
+        ORDER BY c.orden, CASE WHEN ISNULL(s.stock, 0) > 0 THEN 0 ELSE 1 END, c.ARTCOD`,
+    )
+    return {
+      resultados: (r.recordset ?? []).slice(0, 25).map((f) => ({
+        art: f.art, des: f.des, desAdic: f.desAdic && f.desAdic !== f.des ? f.desAdic : '', stock: Math.round(Number(f.stock) || 0), precio: lista.get(f.art) ?? 0,
+      })),
+    }
+  }
+
+  /** Facturas y notas de crédito electrónicas del local entre dos fechas (lectura de la réplica). */
+  async function facturas(body) {
+    const L = local(body.local)
+    const esFecha = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+    const desde = esFecha(body.desde) ? body.desde : fechaHoy()
+    const hasta = esFecha(body.hasta) ? body.hasta : desde
+    if (hasta < desde) throw new Error('La fecha «hasta» es anterior a «desde»')
+    if ((Date.parse(hasta) - Date.parse(desde)) / 86_400_000 > 93) throw new Error('Elegí un rango de hasta 3 meses')
+    const srv = await pool()
+    const db = `[${L.base}].[ZooLogic]`
+    const r = await srv.pool.request().input('d', srv.sql.Date, desde).input('h', srv.sql.Date, hasta).query(
+      `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+       SELECT RTRIM(c.CODIGO) AS codigo, c.FACTTIPO AS tipo, RTRIM(c.FLETRA) AS letra, c.FPTOVEN AS pv, c.FNUMCOMP AS numero,
+              CONVERT(char(10), c.FFCH, 23) AS fecha, RTRIM(c.HALTAFW) AS hora, RTRIM(c.FCLIENTE) AS cliente, RTRIM(ISNULL(k.CLNOM, '')) AS clienteNom,
+              RTRIM(c.FVEN) AS vendedor, RTRIM(ISNULL(v.CLNOM, '')) AS vendedorNom, c.FTOTAL AS total, c.SIGNOMOV AS signo, c.ANULADO AS anulado,
+              CASE WHEN CAST(c.FOBS AS varchar(10)) LIKE 'Hub%' THEN 1 ELSE 0 END AS hub,
+              (SELECT SUM(d.FCANT) FROM ${db}.[COMPROBANTEVDET] d WHERE d.CODIGO = c.CODIGO) AS unidades
+         FROM ${db}.[COMPROBANTEV] c
+         LEFT JOIN ${db}.[CLI] k ON k.CLCOD = c.FCLIENTE
+         LEFT JOIN ${db}.[VEN] v ON v.CLCOD = c.FVEN
+        WHERE c.FACTTIPO IN (27, 28) AND c.FFCH >= @d AND c.FFCH <= @h
+        ORDER BY c.FFCH DESC, c.HALTAFW DESC`,
+    )
+    return {
+      desde,
+      hasta,
+      facturas: (r.recordset ?? []).map((f) => ({
+        codigo: f.codigo,
+        tipo: Number(f.tipo) === 28 ? 'NC' : 'FC',
+        letra: f.letra,
+        pv: Number(f.pv),
+        numero: Number(f.numero),
+        fecha: f.fecha,
+        hora: f.hora,
+        cliente: f.clienteNom || f.cliente || '',
+        vendedor: f.vendedor,
+        vendedorNom: f.vendedorNom,
+        total: Number(f.total) || 0,
+        signo: Number(f.signo) || 1,
+        anulado: f.anulado === true || f.anulado === 1,
+        hub: Number(f.hub) === 1,
+        web: String(f.vendedor) === '999',
+        unidades: Number(f.unidades) || 0,
+      })),
+    }
+  }
+
+  /** Una factura ya emitida, en vivo de la API del local (para volver a armar el PDF con su CAE). */
+  async function factura(body) {
+    const L = local(body.local)
+    const codigo = String(body.codigo || '').trim()
+    if (!/^[0-9A-F]{20,40}$/i.test(codigo)) throw new Error('Código de comprobante inválido')
+    const r = await dragonLocal.llamar(L.rest, 'GET', `Facturaelectronica/${codigo}/`)
+    if (!r.ok || !r.json) throw new Error(`Dragon respondió ${r.status}: ${String(r.info || '').split('\\r\\n')[0].slice(0, 200)}`)
+    return { ok: true, ...mapearFactura(r.json) }
+  }
+
+  function mapearFactura(f) {
+    const m = /Date\((-?\d+)/.exec(String(f.Fecha || ''))
+    return {
+      letra: f.Letra,
+      puntoDeVenta: f.PuntoDeVenta,
+      numero: f.Numero,
+      cae: f.CAE || null,
+      vtoCae: f.FechaVencimientoCae || null,
+      total: Number(f.Total) || 0,
+      codigo: f.Codigo || null,
+      fecha: m ? new Date(Number(m[1]) - 3 * 3600_000).toISOString().slice(0, 10) : fechaHoy(),
+      items: (f.FacturaDetalle || []).map((d) => ({
+        articulo: d.Articulo, des: d.ArticuloDetalle, color: d.Color, talle: d.Talle, cantidad: d.Cantidad,
+        precio: d.Precio, descuento: d.Descuento, montoDescuento: d.MontoDescuento, monto: d.Monto,
+      })),
+      iva: Number(f.TotalImpuestos) || null,
+      pagos: (f.ValoresDetalle || []).map((v) => ({ nom: v.ValorDetalle || v.Valor, monto: Number(v.Monto) || 0 })),
+      cliente: f.ClienteDescripcion || f.Cliente || '',
+    }
+  }
+
   const emitidas = new Map() // idempotencia: clave del hub -> respuesta (para no facturar dos veces por un reintento)
 
   async function emitir(body) {
@@ -331,7 +476,8 @@ function crear(deps) {
     if (!clave) throw new Error('Falta la clave de la factura')
     if (emitidas.has(clave)) return emitidas.get(clave)
     const cuerpo = armar(L, body.factura || {})
-    if (body.seco === true) return { seco: true, cuerpo }
+    // Copias de prueba del Puente (PUENTE_DRAGON_EN_SECO=1) nunca emiten
+    if (body.seco === true || process.env.PUENTE_DRAGON_EN_SECO === '1') return { seco: true, cuerpo }
     emitidas.set(clave, { enCurso: true, error: 'La factura ya se está emitiendo: esperá y revisá en Dragon antes de reintentar' })
     let r
     try {
@@ -344,23 +490,12 @@ function crear(deps) {
     const info = String(r.info || '').split('\\r\\n')[0].slice(0, 400)
     console.log(`[puente] factura local ${L.rest} ${body.usuario || ''}: ${r.status} ${f.Letra || ''} ${f.PuntoDeVenta || ''}-${f.Numero || ''} CAE ${f.CAE || '-'} total ${f.Total ?? '-'} ${r.ok ? '' : info}`)
     const res = r.ok
-      ? {
-          ok: true,
-          letra: f.Letra,
-          puntoDeVenta: f.PuntoDeVenta,
-          numero: f.Numero,
-          cae: f.CAE || null,
-          vtoCae: f.FechaVencimientoCae || null,
-          total: Number(f.Total) || 0,
-          codigo: f.Codigo || null,
-          fecha: fechaHoy(),
-          items: (f.FacturaDetalle || []).map((d) => ({
-            articulo: d.Articulo, des: d.ArticuloDetalle, color: d.Color, talle: d.Talle, cantidad: d.Cantidad,
-            precio: d.Precio, descuento: d.Descuento, montoDescuento: d.MontoDescuento, monto: d.Monto,
-          })),
-          iva: Number(f.TotalImpuestos) || null,
-        }
+      ? { ok: true, ...mapearFactura(f) }
       : { ok: false, status: r.status, error: info || (r.texto || '').slice(0, 400) || `Dragon respondió ${r.status}` }
+    if (res.ok && Number(res.puntoDeVenta) !== L.pv) {
+      res.avisoPv = `Dragon la emitió por el punto de venta ${res.puntoDeVenta} y no por el ${L.pv}: revisalo en Dragon.`
+      console.log(`[puente] OJO factura local ${L.rest}: pidió PV ${L.pv} y salió por ${res.puntoDeVenta}`)
+    }
     emitidas.set(clave, res)
     if (emitidas.size > 500) emitidas.delete(emitidas.keys().next().value)
     return res
@@ -372,6 +507,9 @@ function crear(deps) {
       case 'articulo': return articulo(body)
       case 'cliente': return cliente(body)
       case 'emitir': return emitir(body)
+      case 'buscar': return buscar(body)
+      case 'facturas': return facturas(body)
+      case 'factura': return factura(body)
       default: throw new Error('Operación desconocida')
     }
   }

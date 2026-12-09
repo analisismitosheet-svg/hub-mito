@@ -48,6 +48,30 @@ export interface Emitida {
   fecha: string
   iva: number | null
   items: { articulo: string; des: string; color: string; talle: string; cantidad: number; precio: number; descuento: number; montoDescuento: number; monto: number }[]
+  /** si Dragon la sacó por otro punto de venta que el del local */
+  avisoPv?: string
+  /** solo al volver a leer una factura de la API */
+  pagos?: { nom: string; monto: number }[]
+  cliente?: string
+}
+export interface Sugerencia { art: string; des: string; desAdic: string; stock: number; precio: number }
+export interface FacturaListada {
+  codigo: string
+  tipo: 'FC' | 'NC'
+  letra: string
+  pv: number
+  numero: number
+  fecha: string
+  hora: string
+  cliente: string
+  vendedor: string
+  vendedorNom: string
+  total: number
+  signo: number
+  anulado: boolean
+  hub: boolean
+  web: boolean
+  unidades: number
 }
 export type ResultadoEmision = Emitida | { ok: false; error: string; dudosa?: boolean; status?: number }
 
@@ -73,6 +97,10 @@ async function pedir<T>(cuerpo: Record<string, unknown>): Promise<T> {
 export const pedirDatos = (local: string) => pedir<DatosLocal>({ op: 'datos', local })
 export const buscarArticulo = (local: string, codigo: string) => pedir<Articulo>({ op: 'articulo', local, codigo })
 export const buscarCliente = (local: string, cuit: string) => pedir<ClienteDragon | null>({ op: 'cliente', local, cuit })
+export const sugerirArticulos = (local: string, texto: string) => pedir<{ resultados: Sugerencia[] }>({ op: 'buscar', local, texto })
+export const listarFacturas = (local: string, desde: string, hasta: string) =>
+  pedir<{ desde: string; hasta: string; facturas: FacturaListada[] }>({ op: 'facturas', local, desde, hasta })
+export const leerFactura = (local: string, codigo: string) => pedir<Emitida>({ op: 'factura', local, codigo })
 export const emitirFactura = (local: string, clave: string, factura: FacturaEnvio) => pedir<ResultadoEmision>({ op: 'emitir', local, clave, factura })
 
 export interface FacturaEnvio {
@@ -210,6 +238,21 @@ export function renglonesDragon(lineas: Linea[], calc: CalculoPromos): FacturaEn
 }
 
 /* ------------------------------ PDF ------------------------------ */
+
+/** PNG (data URL) del QR, dibujado con qrcode.react fuera de pantalla */
+export async function qrPng(valor: string): Promise<string | null> {
+  const [{ createElement }, { createRoot }, { flushSync }, { QRCodeCanvas }] = await Promise.all([
+    import('react'), import('react-dom/client'), import('react-dom'), import('qrcode.react'),
+  ])
+  const div = document.createElement('div')
+  const root = createRoot(div)
+  try {
+    flushSync(() => root.render(createElement(QRCodeCanvas, { value: valor, size: 240, marginSize: 1 })))
+    return div.querySelector('canvas')?.toDataURL('image/png') ?? null
+  } finally {
+    root.unmount()
+  }
+}
 
 const TIPO_CMP: Record<string, number> = { A: 1, B: 6 }
 const pad = (n: number | string, l: number) => String(n).padStart(l, '0')

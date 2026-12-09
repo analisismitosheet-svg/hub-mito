@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle, Camera, CheckCircle2, CreditCard, Download, Loader2, Mail, Minus, Percent, Plus, ReceiptText, ScanBarcode, Share2, Trash2, X,
+  AlertTriangle, CalendarDays, Camera, CheckCircle2, CreditCard, Download, FileText, Loader2, Mail, Minus, Percent, Plus, ReceiptText, RefreshCw, ScanBarcode,
+  Share2, Trash2, X,
 } from 'lucide-react'
-import { QRCodeCanvas } from 'qrcode.react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import EscanerZxing from '@/components/EscanerZxing'
 import { useAuth } from '@/context/AuthContext'
 import {
   LOCALES_FACTURA, buscarArticulo, buscarCliente, calcularPromos, emitirFactura, escribirPesos, esTarjeta, leerPesos, nombreComprobante,
-  pdfFactura, pedirDatos, pesos, renglonesDragon, urlQrArca,
-  type Articulo, type ClienteDragon, type DatosLocal, type Emitida, type Linea, type Valor,
+  leerFactura, listarFacturas, pdfFactura, pedirDatos, pesos, qrPng, renglonesDragon, sugerirArticulos, urlQrArca,
+  type Articulo, type ClienteDragon, type DatosLocal, type Emisor, type Emitida, type FacturaListada, type Linea, type Sugerencia, type Valor,
 } from '@/lib/facturaLocal'
 
 /* ------------------------------------------------------------------ */
@@ -27,6 +27,36 @@ const CLAVE_VENDEDOR = 'facturacion.vendedor'
 const titulo = (s: string) => s.toLowerCase().replace(/(^|\s)(\S)/g, (_, a: string, b: string) => a + b.toUpperCase())
 const inputCls = 'h-11 w-full min-w-0 rounded-xl border border-line bg-surface2 px-3 text-[15px] text-ink placeholder:text-sub/70'
 
+/** Arma el PDF (con QR de ARCA si hay CUIT del emisor) y lo comparte, lo descarga o lo prepara para el mail. */
+async function salidaPdf(
+  modo: 'compartir' | 'descargar' | 'mail',
+  e: Emitida,
+  o: { emisor: Emisor | null | undefined; local: string; cliente: string; vendedor: string; pagos: { nom: string; monto: number }[]; email?: string; docRec?: { tipo: number; nro: number } },
+) {
+  const url = urlQrArca(e, o.emisor, o.docRec)
+  const blob = await pdfFactura(e, { ...o, qrPng: url ? await qrPng(url) : null })
+  const f = new File([blob], `${nombreComprobante(e).replace(/\s+/g, '_')}.pdf`, { type: 'application/pdf' })
+  const descargar = () => {
+    const u = URL.createObjectURL(f)
+    const a = document.createElement('a')
+    a.href = u
+    a.download = f.name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(u), 5000)
+  }
+  if (modo === 'compartir') {
+    if (navigator.canShare?.({ files: [f] })) {
+      await navigator.share({ files: [f], title: f.name, text: `${nombreComprobante(e)} · ${pesos(e.total)}` }).catch(() => undefined)
+    } else descargar()
+  } else if (modo === 'descargar') descargar()
+  else {
+    descargar()
+    const asunto = encodeURIComponent(nombreComprobante(e))
+    const cuerpo = encodeURIComponent(`Hola, te mandamos tu ${nombreComprobante(e)} por ${pesos(e.total)}. Adjuntamos el PDF.\n\nGracias por tu compra.`)
+    window.location.href = `mailto:${encodeURIComponent(o.email ?? '')}?subject=${asunto}&body=${cuerpo}`
+  }
+}
+
 export default function FacturacionLocal() {
   const { perfil, isAdmin } = useAuth()
   const propio = (perfil?.local ?? '').toUpperCase()
@@ -35,6 +65,7 @@ export default function FacturacionLocal() {
   const habilitado = LOCALES_FACTURA.some((l) => l.codigo === local)
   const nombreLocal = LOCALES_FACTURA.find((l) => l.codigo === local)?.nombre ?? local
 
+  const [pestana, setPestana] = useState<'nueva' | 'emitidas'>('nueva')
   const [datos, setDatos] = useState<DatosLocal | null>(null)
   const [errDatos, setErrDatos] = useState<string | null>(null)
 
@@ -57,6 +88,8 @@ export default function FacturacionLocal() {
   const [camara, setCamara] = useState(false)
   const [elegirVariante, setElegirVariante] = useState<Articulo | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const [sugerencias, setSugerencias] = useState<Sugerencia[]>([])
+  const [sugiriendo, setSugiriendo] = useState(false)
 
   // emisión
   const [clave, setClave] = useState(nuevaClave)
@@ -65,7 +98,6 @@ export default function FacturacionLocal() {
   const [errEmision, setErrEmision] = useState<{ texto: string; dudosa: boolean } | null>(null)
   const [emitida, setEmitida] = useState<Emitida | null>(null)
   const [pagosEmitidos, setPagosEmitidos] = useState<{ nom: string; monto: number }[]>([])
-  const qrRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!habilitado) return
@@ -77,6 +109,27 @@ export default function FacturacionLocal() {
   useEffect(() => {
     if (vendedor) localStorage.setItem(CLAVE_VENDEDOR, vendedor)
   }, [vendedor])
+
+  // Sugerencias mientras escriben: código, descripción o descripción adicional
+  useEffect(() => {
+    const t = codigo.trim()
+    if (t.length < 2 || /[!%]/.test(t) || /^\d{12,14}$/.test(t) || !habilitado) {
+      setSugerencias([])
+      return
+    }
+    let vivo = true
+    const id = setTimeout(() => {
+      setSugiriendo(true)
+      sugerirArticulos(local, t)
+        .then((r) => vivo && setSugerencias(r.resultados))
+        .catch(() => vivo && setSugerencias([]))
+        .finally(() => vivo && setSugiriendo(false))
+    }, 300)
+    return () => {
+      vivo = false
+      clearTimeout(id)
+    }
+  }, [codigo, local, habilitado])
 
   const promos = useMemo(() => calcularPromos(lineas, datos?.promos ?? []), [lineas, datos])
   const subtotal = useMemo(() => lineas.reduce((s, l) => s + l.art.precio * l.cantidad, 0), [lineas])
@@ -127,6 +180,7 @@ export default function FacturacionLocal() {
       } finally {
         setBuscando(false)
         setCodigo('')
+        setSugerencias([])
       }
     },
     [local, habilitado, nombreLocal, datos, agregar],
@@ -232,53 +286,23 @@ export default function FacturacionLocal() {
 
   /* ------------------------------- PDF ------------------------------- */
 
-  const urlQr = emitida ? urlQrArca(emitida, datos?.emisor, letra === 'A' && cliente ? { tipo: 80, nro: Number(cliente.cuit.replace(/\D/g, '')) } : undefined) : null
-
-  const armarPdf = async () => {
-    if (!emitida) return null
-    const canvas = qrRef.current?.querySelector('canvas')
-    const blob = await pdfFactura(emitida, {
-      emisor: datos?.emisor,
-      local: nombreLocal,
-      cliente: letra === 'A' && cliente ? `${cliente.nom} · CUIT ${cliente.cuit}` : 'Consumidor final',
-      vendedor: titulo(datos?.vendedores.find((v) => v.cod === vendedor)?.nom ?? ''),
-      pagos: pagosEmitidos,
-      qrPng: urlQr && canvas ? canvas.toDataURL('image/png') : null,
-    })
-    return new File([blob], `${nombreComprobante(emitida).replace(/\s+/g, '_')}.pdf`, { type: 'application/pdf' })
-  }
   const [compartiendo, setCompartiendo] = useState(false)
-  const compartir = async () => {
+  const pdf = async (modo: 'compartir' | 'descargar' | 'mail') => {
+    if (!emitida) return
     setCompartiendo(true)
     try {
-      const f = await armarPdf()
-      if (!f) return
-      if (navigator.canShare?.({ files: [f] })) {
-        await navigator.share({ files: [f], title: f.name, text: `${nombreComprobante(emitida!)} · ${pesos(emitida!.total)}` }).catch(() => undefined)
-      } else descargar(f)
+      await salidaPdf(modo, emitida, {
+        emisor: datos?.emisor,
+        local: nombreLocal,
+        cliente: letra === 'A' && cliente ? `${cliente.nom} · CUIT ${cliente.cuit}` : 'Consumidor final',
+        vendedor: titulo(datos?.vendedores.find((v) => v.cod === vendedor)?.nom ?? ''),
+        pagos: pagosEmitidos,
+        email: email.trim(),
+        docRec: letra === 'A' && cliente ? { tipo: 80, nro: Number(cliente.cuit.replace(/\D/g, '')) } : undefined,
+      })
     } finally {
       setCompartiendo(false)
     }
-  }
-  const descargar = (f: File) => {
-    const u = URL.createObjectURL(f)
-    const a = document.createElement('a')
-    a.href = u
-    a.download = f.name
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(u), 5000)
-  }
-  const bajar = async () => {
-    const f = await armarPdf()
-    if (f) descargar(f)
-  }
-  const porMail = async () => {
-    const f = await armarPdf()
-    if (!f) return
-    descargar(f)
-    const asunto = encodeURIComponent(nombreComprobante(emitida!))
-    const cuerpo = encodeURIComponent(`Hola, te mandamos tu ${nombreComprobante(emitida!)} por ${pesos(emitida!.total)}. Adjuntamos el PDF.\n\nGracias por tu compra.`)
-    window.location.href = `mailto:${encodeURIComponent(email.trim())}?subject=${asunto}&body=${cuerpo}`
   }
 
   /* ------------------------------ vista ------------------------------ */
@@ -323,6 +347,18 @@ export default function FacturacionLocal() {
           <span>En prueba. Cada factura que emitís es <b>real, con CAE de ARCA</b>: para anularla hace falta una nota de crédito en Dragon.</span>
         </div>
 
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface2 p-1" role="tablist">
+          {([['nueva', 'Nueva factura', ReceiptText], ['emitidas', 'Facturas emitidas', FileText]] as const).map(([id, txt, Icono]) => (
+            <button key={id} type="button" role="tab" aria-selected={pestana === id} onClick={() => setPestana(id)}
+              className={`btn-press flex h-10 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold ${pestana === id ? 'bg-surface text-ink shadow-sm' : 'text-sub'}`}>
+              <Icono size={16} aria-hidden /> {txt}
+            </button>
+          ))}
+        </div>
+
+        {pestana === 'emitidas' ? (
+          <FacturasEmitidas local={local} nombreLocal={nombreLocal} emisor={datos?.emisor} />
+        ) : (<>
         {errDatos && <p className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">{errDatos}</p>}
         {!datos && !errDatos && <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Leyendo Dragon de {nombreLocal}…</p>}
 
@@ -333,23 +369,23 @@ export default function FacturacionLocal() {
             <h2 className="mt-2 font-display text-xl font-semibold text-ink">{nombreComprobante(emitida)}</h2>
             <p className="mt-1 text-3xl font-bold text-ink">{pesos(emitida.total)}</p>
             <p className="mt-1 text-sm text-sub">CAE {emitida.cae ?? '—'}</p>
+            {emitida.avisoPv && (
+              <p className="mx-auto mt-3 max-w-sm rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-left text-xs text-red-600">{emitida.avisoPv}</p>
+            )}
             {Math.abs(emitida.total - total) > 1 && (
               <p className="mx-auto mt-3 max-w-sm rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-700 dark:text-amber-300">
                 Ojo: el hub calculó {pesos(total)} y Dragon facturó {pesos(emitida.total)}. Revisá la factura en Dragon (puede que haya aplicado las promos de otra forma).
               </p>
             )}
-            <div ref={qrRef} className={urlQr ? 'mx-auto mt-3 w-fit rounded-lg bg-white p-2' : 'hidden'}>
-              {urlQr && <QRCodeCanvas value={urlQr} size={160} />}
-            </div>
             <div className="mt-4 grid gap-2 sm:grid-cols-3">
-              <button type="button" onClick={compartir} disabled={compartiendo}
+              <button type="button" onClick={() => void pdf('compartir')} disabled={compartiendo}
                 className="btn-press flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 font-semibold text-white disabled:opacity-60">
                 {compartiendo ? <Loader2 size={18} className="animate-spin" /> : <Share2 size={18} />} WhatsApp / compartir
               </button>
-              <button type="button" onClick={porMail} className="btn-press flex h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface2 font-semibold text-ink">
+              <button type="button" onClick={() => void pdf('mail')} className="btn-press flex h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface2 font-semibold text-ink">
                 <Mail size={18} /> Mail
               </button>
-              <button type="button" onClick={bajar} className="btn-press flex h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface2 font-semibold text-ink">
+              <button type="button" onClick={() => void pdf('descargar')} className="btn-press flex h-12 items-center justify-center gap-2 rounded-xl border border-line bg-surface2 font-semibold text-ink">
                 <Download size={18} /> Descargar PDF
               </button>
             </div>
@@ -396,13 +432,32 @@ export default function FacturacionLocal() {
               <form className="flex gap-2 border-b border-line p-3" onSubmit={(e) => { e.preventDefault(); void leer(codigo) }}>
                 <div className="relative min-w-0 flex-1">
                   <ScanBarcode size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sub" aria-hidden />
-                  <input ref={inputRef} value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Escaneá o escribí el código…" autoCapitalize="characters"
+                  <input ref={inputRef} value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Escaneá, o escribí código o descripción…" autoCapitalize="characters"
                     className={`${inputCls} pl-10`} enterKeyHint="search" />
                 </div>
                 <button type="button" onClick={() => setCamara(true)} aria-label="Escanear con la cámara" className="btn-press grid h-11 w-12 shrink-0 place-items-center rounded-xl bg-blue-600 text-white">
                   {buscando ? <Loader2 size={18} className="animate-spin" /> : <Camera size={20} />}
                 </button>
               </form>
+              {(sugerencias.length > 0 || sugiriendo) && (
+                <ul className="max-h-72 overflow-y-auto border-b border-line bg-surface2/40">
+                  {sugiriendo && !sugerencias.length && <li className="flex items-center gap-2 px-4 py-2 text-sm text-sub"><Loader2 size={14} className="animate-spin" /> Buscando…</li>}
+                  {sugerencias.map((x) => (
+                    <li key={x.art}>
+                      <button type="button" onClick={() => void leer(x.art)} className="btn-press flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-surface2">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-ink">{x.art} <span className="font-normal text-sub">· {x.des}</span></span>
+                          {x.desAdic && <span className="block truncate text-xs text-sub">{x.desAdic}</span>}
+                        </span>
+                        <span className="shrink-0 text-right text-xs">
+                          <span className="block font-semibold text-ink">{x.precio ? pesos(x.precio) : 'sin precio'}</span>
+                          <span className={x.stock > 0 ? 'text-emerald-600' : 'text-sub'}>stock {x.stock}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {aviso && <p className="border-b border-line px-4 py-2 text-sm text-amber-600">{aviso}</p>}
               {!lineas.length && <p className="px-4 py-6 text-center text-sm text-sub">Todavía no hay artículos.</p>}
               <ul className="divide-y divide-line">
@@ -471,10 +526,10 @@ export default function FacturacionLocal() {
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_10rem_auto]">
                         <select value={p.valor} onChange={(e) => cambiar({ valor: e.target.value })} aria-label="Forma de pago" className={inputCls}>
                           <optgroup label={`Más usadas en ${nombreLocal}`}>
-                            {masUsadas.map((x) => <option key={x.cod} value={x.cod}>{titulo(x.nom)}</option>)}
+                            {masUsadas.map((x) => <option key={x.cod} value={x.cod}>{x.cod} - {titulo(x.nom)}</option>)}
                           </optgroup>
                           {grupos(resto).map(([g, vs]) => (
-                            <optgroup key={g} label={g}>{vs.map((x) => <option key={x.cod} value={x.cod}>{titulo(x.nom)}</option>)}</optgroup>
+                            <optgroup key={g} label={g}>{vs.map((x) => <option key={x.cod} value={x.cod}>{x.cod} - {titulo(x.nom)}</option>)}</optgroup>
                           ))}
                         </select>
                         <input value={escribirPesos(p.monto)} inputMode="numeric" aria-label="Monto"
@@ -513,10 +568,11 @@ export default function FacturacionLocal() {
             </section>
           </div>
         )}
+        </>)}
       </div>
 
       {/* barra fija del celular */}
-      {datos && !emitida && (
+      {pestana === 'nueva' && datos && !emitida && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:hidden">
           <div className="min-w-0">
             <p className="text-xs text-sub">{unidades} unid.{promos.descuento > 0 ? ` · promos −${pesos(promos.descuento)}` : ''}</p>
@@ -594,4 +650,146 @@ function grupos(vs: Valor[]): [string, Valor[]][] {
     else g.Otras.push(v)
   }
   return Object.entries(g).filter(([, x]) => x.length > 0)
+}
+
+/* ------------------------------------------------------------------ */
+/*  Pestaña «Facturas emitidas»: facturas y notas de crédito            */
+/*  electrónicas del local (réplica de Dragon), por período.            */
+/* ------------------------------------------------------------------ */
+
+const hoyAr = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)
+function rango(p: 'hoy' | 'semana' | 'mes'): [string, string] {
+  const h = hoyAr()
+  const d = new Date(`${h}T12:00:00Z`)
+  if (p === 'semana') d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)) // desde el lunes
+  if (p === 'mes') d.setUTCDate(1)
+  return [p === 'hoy' ? h : d.toISOString().slice(0, 10), h]
+}
+const fechaCorta = (f: string) => f.slice(8, 10) + '/' + f.slice(5, 7)
+
+function FacturasEmitidas({ local, nombreLocal, emisor }: { local: string; nombreLocal: string; emisor: Emisor | null | undefined }) {
+  const [periodo, setPeriodo] = useState<'hoy' | 'semana' | 'mes' | 'fechas'>('hoy')
+  const [desde, setDesde] = useState(hoyAr)
+  const [hasta, setHasta] = useState(hoyAr)
+  const [conWeb, setConWeb] = useState(false)
+  const [lista, setLista] = useState<FacturaListada[] | null>(null)
+  const [cargando, setCargando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [pdfDe, setPdfDe] = useState<string | null>(null)
+  const [errPdf, setErrPdf] = useState<string | null>(null)
+
+  const elegir = (p: 'hoy' | 'semana' | 'mes' | 'fechas') => {
+    setPeriodo(p)
+    if (p !== 'fechas') {
+      const [d, h] = rango(p)
+      setDesde(d)
+      setHasta(h)
+    }
+  }
+
+  const cargar = useCallback(() => {
+    if (!desde || !hasta) return
+    setCargando(true)
+    setError(null)
+    listarFacturas(local, desde, hasta)
+      .then((r) => setLista(r.facturas))
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setCargando(false))
+  }, [local, desde, hasta])
+  useEffect(cargar, [cargar])
+
+  const visibles = (lista ?? []).filter((f) => conWeb || !f.web)
+  const validas = visibles.filter((f) => !f.anulado)
+  const total = validas.reduce((s, f) => s + f.total * (f.tipo === 'NC' ? -1 : 1), 0)
+  const cantWeb = (lista ?? []).filter((f) => f.web).length
+
+  const pdf = async (f: FacturaListada) => {
+    setPdfDe(f.codigo)
+    setErrPdf(null)
+    try {
+      const e = await leerFactura(local, f.codigo)
+      await salidaPdf('compartir', e, {
+        emisor,
+        local: nombreLocal,
+        cliente: e.cliente || f.cliente || 'Consumidor final',
+        vendedor: titulo(f.vendedorNom),
+        pagos: (e.pagos ?? []).map((p) => ({ nom: titulo(p.nom), monto: p.monto })),
+      })
+    } catch (e) {
+      setErrPdf((e as Error).message)
+    } finally {
+      setPdfDe(null)
+    }
+  }
+
+  return (
+    <section className="min-w-0 space-y-3">
+      <div className="rounded-2xl border border-line bg-surface p-3">
+        <div className="grid grid-cols-4 gap-1">
+          {([['hoy', 'Hoy'], ['semana', 'Semana'], ['mes', 'Mes'], ['fechas', 'Fechas']] as const).map(([id, txt]) => (
+            <button key={id} type="button" onClick={() => elegir(id)}
+              className={`btn-press h-10 rounded-xl border text-sm font-semibold ${periodo === id ? 'border-teal-500 bg-teal-500/15 text-teal-700 dark:text-teal-300' : 'border-line bg-surface2 text-sub'}`}>
+              {txt}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 flex items-center gap-1.5">
+          <CalendarDays size={16} className="hidden shrink-0 text-sub sm:block" aria-hidden />
+          <input type="date" value={desde} max={hasta} onChange={(e) => { setPeriodo('fechas'); setDesde(e.target.value) }} aria-label="Desde" className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface2 px-2 text-sm text-ink" />
+          <span className="text-sm text-sub">a</span>
+          <input type="date" value={hasta} min={desde} max={hoyAr()} onChange={(e) => { setPeriodo('fechas'); setHasta(e.target.value) }} aria-label="Hasta" className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface2 px-2 text-sm text-ink" />
+          <button type="button" onClick={cargar} aria-label="Actualizar" className="btn-press grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-surface2 text-ink">
+            <RefreshCw size={16} className={cargando ? 'animate-spin' : ''} />
+          </button>
+        </div>
+        {cantWeb > 0 && (
+          <label className="mt-2 flex items-center gap-2 text-sm text-sub">
+            <input type="checkbox" checked={conWeb} onChange={(e) => setConWeb(e.target.checked)} className="h-4 w-4" />
+            Incluir las de la web ({cantWeb})
+          </label>
+        )}
+      </div>
+
+      {error && <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">{error}</p>}
+      {errPdf && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">{errPdf}</p>}
+
+      {lista && (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-2xl border border-line bg-surface p-3"><p className="text-xs text-sub">Comprobantes</p><p className="text-xl font-bold text-ink">{validas.length}</p></div>
+          <div className="rounded-2xl border border-line bg-surface p-3"><p className="text-xs text-sub">Total (FC − NC)</p><p className="text-xl font-bold text-ink">{pesos(total)}</p></div>
+        </div>
+      )}
+
+      {cargando && !lista && <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Leyendo Dragon de {nombreLocal}…</p>}
+      {lista && !visibles.length && <p className="py-6 text-center text-sm text-sub">No hay facturas electrónicas en esas fechas.</p>}
+
+      <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+        {visibles.map((f) => (
+          <li key={f.codigo} className={`flex items-center gap-3 px-4 py-3 ${f.anulado ? 'opacity-50' : ''}`}>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-ink">
+                {f.tipo === 'NC' ? 'NC' : 'Factura'} {f.letra} {String(f.pv).padStart(4, '0')}-{String(f.numero).padStart(8, '0')}
+                {f.hub && <span className="ml-1.5 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-300">HUB</span>}
+                {f.web && <span className="ml-1.5 rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-600">WEB</span>}
+                {f.anulado && <span className="ml-1.5 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-600">ANULADA</span>}
+              </p>
+              <p className="truncate text-xs text-sub">
+                {fechaCorta(f.fecha)} {f.hora.slice(0, 5)} · {f.cliente ? titulo(f.cliente) : 'Consumidor final'} · {f.unidades} unid.
+              </p>
+              <p className="truncate text-xs text-sub">{f.vendedor} - {titulo(f.vendedorNom)}</p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className={`font-bold ${f.tipo === 'NC' ? 'text-red-600' : 'text-ink'}`}>{f.tipo === 'NC' ? '−' : ''}{pesos(f.total)}</p>
+              {f.tipo === 'FC' && (
+                <button type="button" onClick={() => void pdf(f)} disabled={pdfDe !== null}
+                  className="btn-press mt-1 inline-flex items-center gap-1 rounded-lg border border-line bg-surface2 px-2 py-1 text-xs font-semibold text-ink disabled:opacity-50">
+                  {pdfDe === f.codigo ? <Loader2 size={12} className="animate-spin" /> : <Share2 size={12} />} PDF
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }

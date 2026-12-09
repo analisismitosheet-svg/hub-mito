@@ -84,6 +84,8 @@ export default defineConfig({
       '/api/sql/tablero-locales': 'http://localhost:4182',
       // Stock > Remitos entre locales: `node scripts/mock-remitos-locales.mjs` (+ Puente en :3128 o una copia en :3199)
       '/api/sql/remitos-locales': 'http://localhost:4183',
+      // Locales > Facturación electrónica: `node scripts/mock-factura-local.mjs` (+ una copia del Puente en :3199; nunca emite)
+      '/api/sql/factura-local': 'http://localhost:4184',
     },
   },
 })

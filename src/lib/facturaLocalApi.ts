@@ -5,6 +5,9 @@
  *   POST /api/sql/factura-local { op: 'articulo', local?, codigo }       -> artículo, precio, stock, promos en las que participa
  *   POST /api/sql/factura-local { op: 'cliente', local?, cuit }          -> cliente de Dragon (factura A)
  *   POST /api/sql/factura-local { op: 'emitir', local?, clave, factura } -> emite (CAE)
+ *   POST /api/sql/factura-local { op: 'buscar', local?, texto }          -> artículos por código / descripción (mientras escriben)
+ *   POST /api/sql/factura-local { op: 'facturas', local?, desde, hasta } -> facturas y NC electrónicas del local
+ *   POST /api/sql/factura-local { op: 'factura', local?, codigo }        -> una factura emitida (para el PDF)
  *
  * El local lo decide el servidor: un usuario de local usa SIEMPRE el suyo (usuarios.local); solo el admin elige.
  * Acción propia del Puente: { accion: 'factura_local' } → puente-sql/facturacion-locales.js.
@@ -25,7 +28,7 @@ type Res = {
 }
 
 const PERMISO = 'locales.facturacion.view'
-const OPS = new Set(['datos', 'articulo', 'cliente', 'emitir'])
+const OPS = new Set(['datos', 'articulo', 'cliente', 'emitir', 'buscar', 'facturas', 'factura'])
 
 async function urlDestino(): Promise<string> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
@@ -93,6 +96,12 @@ export default async function handler(req: Req, res: Res) {
   const cuerpo: Record<string, unknown> = { accion: 'factura_local', op, local, usuario: perfil.email ?? '' }
   if (op === 'articulo') cuerpo.codigo = typeof b.codigo === 'string' ? b.codigo.slice(0, 60) : ''
   if (op === 'cliente') cuerpo.cuit = typeof b.cuit === 'string' ? b.cuit.slice(0, 20) : ''
+  if (op === 'buscar') cuerpo.texto = typeof b.texto === 'string' ? b.texto.slice(0, 40) : ''
+  if (op === 'facturas') {
+    cuerpo.desde = typeof b.desde === 'string' ? b.desde.slice(0, 10) : ''
+    cuerpo.hasta = typeof b.hasta === 'string' ? b.hasta.slice(0, 10) : ''
+  }
+  if (op === 'factura') cuerpo.codigo = typeof b.codigo === 'string' ? b.codigo.slice(0, 40) : ''
   if (op === 'emitir') {
     cuerpo.clave = typeof b.clave === 'string' ? b.clave.slice(0, 64) : ''
     cuerpo.factura = b.factura && typeof b.factura === 'object' ? b.factura : {}

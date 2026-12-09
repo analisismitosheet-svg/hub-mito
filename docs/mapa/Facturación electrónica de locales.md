@@ -6,8 +6,15 @@ Locales → **Facturación electrónica** (`/locales/facturacion`, `src/pages/Fa
 - Hub → `POST /api/sql/factura-local` (`src/lib/facturaLocalApi.ts`, permiso `locales.facturacion.view`). **El local lo decide el servidor**: usuario de local = su `usuarios.local`; el admin manda el que elige.
 - → Puente, `accion: 'factura_local'` (`puente-sql/facturacion-locales.js`), ops `datos` / `articulo` / `cliente` / `emitir`.
 - **Lectura** de la réplica del local en DESKTOP-OA4GU6I (9 de Julio = `DRAGONFISH_9DEJUL2`, solo lectura): formas de pago `XVAL` (orden por uso en `VAL` 90 días), vendedores `VEN` (los que vendieron en 60 días), artículo `ART` + precio `PRECIOAR` (LISTA1) + stock `COMB` + colores `COL`, códigos de barra `EQUI`, cliente `CLI` por CUIT, promos `PROMOS`.
+- **Punto de venta**: el hub pide `PuntoDeVenta` del local (9 de Julio = **66**, en `LOCALES` de `facturacion-locales.js`). El servicio REST de 9 de Julio es el de Tiendanube y su PV sugerido (`PTOVTA.PVSUG`) es el **39 = web**: la primera prueba (FC B 0039-00073785, $ 2, 09/12/2026) salió por ahí y quedó mezclada con la web (Objetivos y el contador excluyen el 39). Si Dragon devuelve otro PV, la pantalla avisa.
 - **Escritura** SOLO por la API REST del local (`scripts/dragon-local.js`, `POST /Facturaelectronica/`), nunca por SQL y nunca contra el servicio de MITO. Precio: lo pone Dragon con la lista; el hub manda artículo/color/talle/cantidad y el `Descuento` % del renglón.
 - Idempotencia: cada factura en armado lleva una `clave`; el Puente recuerda las emitidas (en memoria) y un reintento devuelve la misma respuesta. Si se corta por timeout la pantalla dice **no reemitir** y revisar en Dragon.
+
+## Pantalla
+- Pestañas **Nueva factura** y **Facturas emitidas** (Hoy / Semana desde el lunes / Mes / fechas, hasta 3 meses; facturas y NC electrónicas `FACTTIPO` 27/28 de la réplica, las de la web —vendedor 999— ocultas salvo que se tilden; marca HUB = `FOBS` empieza con «Hub»; botón PDF = `GET /Facturaelectronica/{CODIGO}/` en vivo para tener el CAE).
+- Formas de pago como «código - descripción» (`XVAL.CLVISUALIZ = 1`, las más usadas primero).
+- Búsqueda mientras escriben (op `buscar`): código (empieza con), `ARTDES` o `ARTDESADIC` (contiene, todas las palabras), primero con stock. Precios de LISTA1 en memoria del Puente 10 min (`PRECIOAR` de a un artículo tarda ~4 s; la lista entera ~2 s).
+- Desarrollo: `node scripts/mock-factura-local.mjs` (:4184, nunca emite) + copia del Puente en :3199; Vite lee **`vite.config.js`** (sin versionar) antes que el `.ts`: el proxy va en los dos.
 
 ## Promos
 - El Puente lee el XML `CONFIG` de `PROMOS` (vigentes por fecha, día y hora) y para cada artículo dice en qué participantes de cada promo entra (`MATERIAL`, `PROVEEDOR`, `GRUPO`, `LINEA`, `TEMPORADA`, `FAMILIA`, `CODIGO`, `DESCRIPCION` con `DebeSerComienzaCon/IgualA/DistintoA…`, `RelaReglas`). Se saltean las que no entiende (hoy `SALE`) y los recordatorios < 5 % (`TIP1`).
