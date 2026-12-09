@@ -118,6 +118,12 @@
         <p id="vacio" class="hidden p-6 text-center text-sm text-slate-500">Todavía no hay artículos.</p>
       </section>
 
+      <!-- Promociones detectadas -->
+      <section id="boxPromos" class="glass rounded-2xl p-3" style="border-color:rgba(232,121,249,.35)">
+        <p class="flex items-center gap-2 text-sm font-semibold"><span class="grid h-6 w-6 place-items-center rounded-lg bg-fuchsia-500/20 text-fuchsia-300">%</span>Promociones</p>
+        <div id="promos" class="mt-1 divide-y divide-white/5"></div>
+      </section>
+
       <!-- Pagos -->
       <section class="glass rounded-2xl p-3">
         <div class="flex items-center justify-between">
@@ -135,6 +141,7 @@
         <div class="space-y-1 text-sm">
           <div class="flex justify-between text-slate-400"><span>Unidades</span><span id="tUni" class="num">0</span></div>
           <div class="flex justify-between text-slate-400"><span>Subtotal</span><span id="tSub" class="num">$ 0</span></div>
+          <div id="filaPromo" class="hidden justify-between text-fuchsia-300"><span>Promociones</span><span id="tPromo" class="num">$ 0</span></div>
           <div class="flex items-center justify-between text-slate-400"><span>Descuento</span><span class="flex items-center gap-1"><input id="desc" type="number" value="0" min="0" max="50" class="glass w-14 rounded-md px-1.5 py-0.5 text-right text-xs focus:outline-none">%</span></div>
           <div id="filaIva" class="hidden justify-between text-slate-400"><span>IVA 21 %</span><span id="tIva" class="num">$ 0</span></div>
         </div>
@@ -196,6 +203,7 @@
       <ul class="list-disc space-y-0.5 pl-4">
         <li>Hub → Puente → API REST de Dragon del local (<code>POST /Facturaelectronica/</code>, 9 de Julio en el puerto 8009).</li>
         <li>Precio y stock salen de Dragon (lista del local). Dragon calcula IVA y total, y pide el CAE.</li>
+        <li><b>Promociones</b>: se leen de la tabla <b>PROMOS</b> del local (vigentes por fecha, hora, día y lista de precios) y se aplican como en Dragon: qué prendas participan, cuál recibe el beneficio y «al de menor precio». Van a Dragon en PromocionesDetalle y en el MontoDescuento del renglón (quedan en PROMDET, como las del local).</li>
         <li>Con tarjeta (Visa, Master, Naranja, Cabal, Amex, Sol) pide los <b>últimos 4 números</b> y el <b>N° de cupón</b>, obligatorios; van a Dragon en DatosTarjeta.</li>
         <li>Formas de pago: las de la tabla <b>XVAL</b> del local que están visibles (CLVISUALIZ = 1), con las más usadas arriba. Las cuotas vienen en el código (VA3 = Visa 3 cuotas).</li>
         <li>A o B según el cliente: consumidor final o monotributo → B; responsable inscripto → A.</li>
@@ -208,14 +216,71 @@
 
 <script>
 const fmt = (n) => '$ ' + Math.round(n).toLocaleString('es-AR')
+// [código, descripción, color, talle, precio LISTA1, stock, atributos del artículo que miran las promos]
 const CATALOGO = [
-  ['REM0110', 'REMERA BÁSICA ALGODÓN', 'AZUL', 'M', 18999, 14],
-  ['BUZ0789', 'BUZO CANGURO FRISA', 'GRIS MELANGE', 'L', 45999, 6],
-  ['ZAP0456', 'ZAPATILLA RUNNER', 'BLANCO', '40', 89999, 2],
-  ['GOR0443', 'GORRA TRUCKER', 'NEGRO', 'U', 15999, 0],
-  ['PAN0332', 'PANTALÓN CARGO', 'BEIGE', '42', 52999, 9],
+  ['REM0110', 'REMERA BÁSICA ALGODÓN', 'AZUL', 'M', 18999, 14, { mat: '5', prov: 'MO', grupo: 'R01' }],
+  ['REM0225', 'REMERA ESTAMPADA SURF', 'BLANCO', 'L', 24999, 8, { mat: '5', prov: 'SS', grupo: 'R02' }],
+  ['PAN0332', 'PANTALÓN CARGO', 'BEIGE', '42', 52999, 9, { mat: '2', prov: 'MO', grupo: 'P01' }],
+  ['CIN0101', 'CINTO CUERO TRENZADO', 'MARRÓN', 'U', 21999, 5, { mat: '9', prov: 'MO', grupo: 'U01' }],
+  ['BUZ0789', 'BUZO CANGURO FRISA', 'GRIS MELANGE', 'L', 45999, 6, { mat: '4', prov: 'MO', grupo: 'B01' }],
+  ['ZAP0456', 'ZAPATILLA RUNNER', 'BLANCO', '40', 89999, 2, { mat: '7', prov: 'NK', grupo: 'Z01' }],
 ]
-let items = [{ i: 0, c: 2 }, { i: 1, c: 1 }]
+let items = [{ i: 0, c: 1 }, { i: 1, c: 1 }]
+
+// Promociones: en el hub real salen de DRAGONFISH_9DEJUL2.ZooLogic.PROMOS (vigentes por fecha, hora, día de la
+// semana y lista de precios; la regla está en el XML de CONFIG). Acá, tres reales de 9 de Julio con sus reglas:
+//   part = prendas que tienen que estar en la venta (reglas sobre material / proveedor / grupo / línea),
+//   benef = cuál participante recibe el descuento, menor = «AplicarAlDeMenorPrecio».
+const remeraMO_ALTHO_SS = (a) => a.mat.startsWith('5') && /^(MO|ALTHO|SS)/.test(a.prov)
+const remeraMO_SS = (a) => a.mat === '5' && /^(MO|SS)/.test(a.prov)
+const PROMOS = [
+  { cod: '2007-05', des: '30% OFF EN LA SEGUNDA UNIDAD DE REMERAS', pct: 30, part: [remeraMO_ALTHO_SS, remeraMO_ALTHO_SS], benef: 1, menor: true,
+    falta: 'Llevando otra remera, la de menor valor tiene 30% OFF' },
+  { cod: '2007-09', des: '60% OFF EN LA TERCERA UNIDAD DE REMERAS', pct: 60, part: [remeraMO_SS, remeraMO_SS, remeraMO_SS], benef: 2, menor: true,
+    falta: 'Con una tercera remera, la de menor valor tiene 60% OFF' },
+  { cod: '2009-01', des: '30% OFF EN CINTO LLEVANDO UN PANTALON', pct: 30, part: [(a) => /^[23]/.test(a.mat), (a) => a.grupo.startsWith('U01') && /^(MO|SS)/.test(a.prov)], benef: 1, menor: false,
+    falta: 'Sumando un cinto, el cinto tiene 30% OFF' },
+]
+// Arma los grupos de cada promo con las unidades libres; prueba los órdenes posibles y se queda con el de más beneficio.
+function calcularPromos() {
+  const unidades = []
+  items.forEach((x, k) => { for (let u = 0; u < x.c; u++) unidades.push({ k, pre: CATALOGO[x.i][4], a: CATALOGO[x.i][6] }) })
+  const aplicar = (orden) => {
+    const libres = unidades.map(() => true), res = []
+    for (const p of orden) {
+      for (;;) {
+        // participantes: primero los de mayor precio, así el beneficio cae en la de menor valor (como Dragon)
+        const elegidos = []
+        for (const f of p.part) {
+          const cand = unidades.map((u, n) => [u, n]).filter(([u, n]) => libres[n] && !elegidos.includes(n) && f(u.a)).sort((a, b) => b[0].pre - a[0].pre)
+          if (!cand.length) break
+          elegidos.push(cand[0][1])
+        }
+        if (elegidos.length < p.part.length) break
+        const n = p.menor ? elegidos.reduce((m, x) => (unidades[x].pre < unidades[m].pre ? x : m)) : elegidos[p.benef]
+        elegidos.forEach((x) => (libres[x] = false))
+        res.push({ p, k: unidades[n].k, monto: Math.round(unidades[n].pre * p.pct / 100) })
+      }
+    }
+    return res
+  }
+  const ordenes = (l) => (l.length <= 1 ? [l] : l.flatMap((x, i) => ordenes(l.filter((_, j) => j !== i)).map((r) => [x, ...r])))
+  const suma = (r) => r.reduce((a, x) => a + x.monto, 0)
+  let mejor = []
+  for (const o of ordenes(PROMOS)) { const r = aplicar(o); if (suma(r) > suma(mejor)) mejor = r }
+  // promo cerca: con una prenda más se activaría (y no está aplicada)
+  const usadas = new Set(mejor.map((x) => x.p.cod))
+  const cerca = PROMOS.filter((p) => !usadas.has(p.cod)).filter((p) => {
+    let faltan = 0
+    const tomadas = new Set()
+    for (const f of p.part) {
+      const n = unidades.findIndex((u, j) => !tomadas.has(j) && f(u.a))
+      if (n < 0) faltan++; else tomadas.add(n)
+    }
+    return faltan === 1 && tomadas.size > 0
+  })
+  return { aplicadas: mejor, cerca }
+}
 // Formas de pago reales de DRAGONFISH_9DEJUL2.ZooLogic.XVAL (CLVISUALIZ = 1), ordenadas por uso del local en los
 // últimos 90 días (tickets y facturas, sin la web). [CLCOD, CLNOM, TIPOTARJ (D débito / C crédito), OPETAR]
 // En Dragon las cuotas no se eligen aparte: cada combinación es un código (VA3 = VISA 3 CUOTAS).
@@ -248,41 +313,54 @@ let tipo = 'cf', nro = 1287, prox = 2
 
 function totales() {
   const sub = items.reduce((a, x) => a + CATALOGO[x.i][4] * x.c, 0)
+  const promos = calcularPromos()
+  const desPromo = promos.aplicadas.reduce((a, x) => a + x.monto, 0)
   const d = Math.min(50, Math.max(0, +document.getElementById('desc').value || 0))
-  const tot = sub * (1 - d / 100)
-  return { uni: items.reduce((a, x) => a + x.c, 0), sub, tot, iva: tot - tot / 1.21 }
+  const tot = (sub - desPromo) * (1 - d / 100)
+  return { uni: items.reduce((a, x) => a + x.c, 0), sub, desPromo, promos, tot, iva: tot - tot / 1.21 }
 }
+const promoDeLinea = (pr, k) => pr.aplicadas.filter((x) => x.k === k)
+const chipPromo = (l) => l.map((x) => `<span class="mt-0.5 inline-block rounded-md bg-fuchsia-500/20 px-1.5 text-[10px] font-bold text-fuchsia-300">PROMO ${x.p.cod} −${x.p.pct}%</span>`).join(' ')
 function pintar() {
+  const pr = calcularPromos()
   const tb = document.getElementById('items')
   tb.innerHTML = items.map((x, k) => {
     const [cod, des, col, tal, pre, st] = CATALOGO[x.i]
-    const sinStock = x.c > st
+    const sinStock = x.c > st, pl = promoDeLinea(pr, k), dl = pl.reduce((a, y) => a + y.monto, 0)
     return `<tr class="border-t border-white/5">
-      <td class="px-3 py-2"><p class="font-semibold">${cod}</p><p class="text-[11px] text-slate-400">${des}</p></td>
+      <td class="px-3 py-2"><p class="font-semibold">${cod}</p><p class="text-[11px] text-slate-400">${des}</p>${chipPromo(pl)}</td>
       <td class="px-2 py-2 text-xs">${col}</td><td class="px-2 py-2 text-xs">${tal}</td>
       <td class="px-2 py-2 text-right text-xs ${sinStock ? 'font-bold text-rose-300' : 'text-slate-400'}">${st}${sinStock ? ' ⚠' : ''}</td>
       <td class="px-2 py-2 text-center"><div class="glass inline-flex items-center rounded-lg text-xs"><button data-m="${k}" data-d="-1" class="px-2 py-1">−</button><span class="num w-6 text-center">${x.c}</span><button data-m="${k}" data-d="1" class="px-2 py-1">+</button></div></td>
       <td class="num px-2 py-2 text-right text-xs">${fmt(pre)}</td>
-      <td class="num px-3 py-2 text-right font-semibold">${fmt(pre * x.c)}</td>
+      <td class="num px-3 py-2 text-right font-semibold">${dl ? `<span class="block text-[11px] font-normal text-slate-500 line-through">${fmt(pre * x.c)}</span><span class="text-fuchsia-200">${fmt(pre * x.c - dl)}</span>` : fmt(pre * x.c)}</td>
       <td class="pr-3"><button data-x="${k}" class="text-slate-500 hover:text-rose-300">✕</button></td></tr>`
   }).join('')
   document.getElementById('itemsCel').innerHTML = items.map((x, k) => {
     const [cod, des, col, tal, pre, st] = CATALOGO[x.i]
-    const sinStock = x.c > st
+    const sinStock = x.c > st, pl = promoDeLinea(pr, k), dl = pl.reduce((a, y) => a + y.monto, 0)
     return `<div class="flex items-center gap-3 p-3">
       <div class="min-w-0 grow">
         <p class="text-sm font-semibold">${cod} <span class="text-[11px] font-normal text-slate-400">${col} · ${tal}</span></p>
         <p class="truncate text-[11px] text-slate-400">${des}</p>
         <p class="text-[11px] ${sinStock ? 'font-bold text-rose-300' : 'text-slate-500'}">Stock ${st}${sinStock ? ' ⚠' : ''} · ${fmt(pre)} c/u</p>
+        ${chipPromo(pl)}
       </div>
       <div class="shrink-0 text-right">
-        <p class="num text-sm font-bold">${fmt(pre * x.c)}</p>
+        ${dl ? `<p class="num text-[11px] text-slate-500 line-through">${fmt(pre * x.c)}</p><p class="num text-sm font-bold text-fuchsia-200">${fmt(pre * x.c - dl)}</p>` : `<p class="num text-sm font-bold">${fmt(pre * x.c)}</p>`}
         <div class="glass mt-1 inline-flex items-center rounded-lg text-sm"><button data-m="${k}" data-d="-1" class="px-3 py-1.5">−</button><span class="num w-6 text-center">${x.c}</span><button data-m="${k}" data-d="1" class="px-3 py-1.5">+</button></div>
       </div>
       <button data-x="${k}" class="shrink-0 p-1 text-slate-500">✕</button></div>`
   }).join('')
   document.getElementById('vacio').classList.toggle('hidden', items.length > 0)
   const t = totales()
+  document.getElementById('promos').innerHTML = pr.aplicadas.map((x) => `<div class="flex items-center justify-between gap-2 py-1.5">
+      <div class="min-w-0"><p class="text-xs font-semibold text-fuchsia-200">${x.p.des}</p><p class="text-[11px] text-slate-400">${x.p.cod} · en ${CATALOGO[items[x.k].i][0]} (${x.p.menor ? 'la de menor valor' : 'el que recibe el beneficio'})</p></div>
+      <p class="num shrink-0 text-sm font-bold text-fuchsia-200">−${fmt(x.monto)}</p></div>`).join('')
+    + pr.cerca.map((p) => `<p class="py-1.5 text-[11px] text-amber-300">💡 ${p.falta} <span class="text-slate-500">(${p.cod})</span></p>`).join('')
+  document.getElementById('boxPromos').style.display = pr.aplicadas.length || pr.cerca.length ? '' : 'none'
+  document.getElementById('filaPromo').style.display = t.desPromo ? 'flex' : 'none'
+  document.getElementById('tPromo').textContent = '−' + fmt(t.desPromo)
   if (pagos.length === 1) pagos[0].m = Math.round(t.tot)
   document.getElementById('pagos').innerHTML = pagos.map((p, k) => `<div class="flex flex-wrap gap-2 md:flex-nowrap ${k ? 'border-t border-white/5 pt-2 md:border-0 md:pt-0' : ''}">
       <select data-pf="${k}" class="glass w-full min-w-0 rounded-xl bg-transparent px-3 py-2 text-sm md:w-auto md:grow">${opcionesPago(p.f)}</select>
