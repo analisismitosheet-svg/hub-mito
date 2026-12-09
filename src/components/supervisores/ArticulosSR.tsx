@@ -6,11 +6,12 @@ import { I, agrupar, bajarExcel, claveLegajo, type Legajo, type Listo } from './
 
 /**
  * Supervisores > SR: venta de los artículos que empiezan con un código (por defecto «SR»):
- * total por local › vendedor › SKU (artículo, color y talle), con unidades, $ y precio promedio.
+ * total por local › vendedor › SKU (artículo, color y talle), con unidades, $ y ticket promedio (venta / tickets de venta
+ * distintos; los tickets por local y por vendedor los cuenta el puente, así un ticket con varios SKU cuenta una vez).
  * Datos: puente accion 'supervisores' con nivel 'sku' (puente-sql/sql/supervisores-sku.sql); la web (pv 39) es el local WEB.
  */
 
-const precio = (s: { unid: number; monto: number }) => (s.unid > 0 ? s.monto / s.unid : 0)
+const tkProm = (monto: number, tk: number | undefined) => (tk ? plata(monto / tk) : '—')
 
 export default function ArticulosSR({ datos, legajos, pre, colores }: {
   datos: Listo
@@ -37,20 +38,26 @@ export default function ArticulosSR({ datos, legajos, pre, colores }: {
     return m
   }, [filas])
   const tot = porLocal.reduce((a, [, s]) => ({ unid: a.unid + s.unid, monto: a.monto + s.monto }), { unid: 0, monto: 0 })
+  // tickets de venta: por local y vendedor vienen contados del puente; por SKU, la suma de sus filas
+  const tk = datos.tickets
+  const tkLoc = (l: string) => tk?.loc[l]
+  const tkVen = (l: string, v: string) => tk?.ven[`${l}|${v}`]
+  const tkFilas = (fs: FilaSup[]) => (tk ? fs.reduce((a, f) => a + (f[8] ?? 0), 0) : undefined)
+  const tkTot = tk ? porLocal.reduce((a, [l]) => a + (tk.loc[l] ?? 0), 0) : undefined
   const nVen = new Set(filas.map((f) => f[I.ven])).size
   const nArt = new Set(filas.map((f) => f[I.k].split('|')[0])).size
   const maxLoc = Math.max(1, ...porLocal.map(([, s]) => s.unid))
   const todosAbiertos = porLocal.length > 0 && porLocal.every(([l]) => abiertos.has(`l|${l}`))
 
   const excel = () => bajarExcel(`supervisores-${pre.toLowerCase()}-${datos.desde}-al-${datos.hasta}.xlsx`, [
-    ['Locales', porLocal.map(([l, s]) => ({ Local: l, Unidades: s.unid, 'Venta $': s.monto }))],
+    ['Locales', porLocal.map(([l, s]) => ({ Local: l, Unidades: s.unid, 'Venta $': s.monto, Tickets: tkLoc(l) ?? '', 'TK prom.': tkLoc(l) ? Math.round(s.monto / tkLoc(l)!) : '' }))],
     ['Local vendedor SKU', agrupar(filas, (f) => `${f[I.loc]}\t${f[I.ven]}\t${f[I.k]}`).map(([k, s]) => {
       const [l, v, kk] = k.split('\t')
       const x = sku(kk)
       return {
         Local: l, Legajo: v, Vendedor: legajos.get(claveLegajo(v))?.nombre || datos.vendedores[v] || '',
         Artículo: x.art, Descripción: x.desc, Color: x.col, 'Nombre color': x.coln, Talle: x.tal,
-        Unidades: s.unid, 'Venta $': s.monto, 'Precio prom.': Math.round(precio(s)),
+        Unidades: s.unid, 'Venta $': s.monto, ...((t) => ({ Tickets: t ?? '', 'TK prom.': t ? Math.round(s.monto / t) : '' }))(tkFilas(filas.filter((f) => f[I.loc] === l && f[I.ven] === v && f[I.k] === kk))),
       }
     })],
   ])
@@ -91,7 +98,7 @@ export default function ArticulosSR({ datos, legajos, pre, colores }: {
                 <th className="px-2 py-1.5 text-left">Talle</th>
                 <th className="px-2 py-1.5 text-right">Unidades</th>
                 <th className="px-2 py-1.5 text-right">Venta $</th>
-                <th className="px-2 py-1.5 text-right">Precio prom.</th>
+                <th className="px-2 py-1.5 text-right" title="Ticket promedio: venta / tickets de venta distintos">TK prom.</th>
               </tr>
             </thead>
             <tbody>
@@ -107,7 +114,7 @@ export default function ArticulosSR({ datos, legajos, pre, colores }: {
                       </td>
                       <td className="px-2 py-1.5 text-right font-semibold text-ink">{num(s.unid)}</td>
                       <td className="px-2 py-1.5 text-right text-ink">{plata(s.monto)}</td>
-                      <td className="px-2 py-1.5 text-right text-sub">{plata(precio(s))}</td>
+                      <td className="px-2 py-1.5 text-right text-sub" title={tkLoc(l) ? `${num(tkLoc(l)!)} tickets` : undefined}>{tkProm(s.monto, tkLoc(l))}</td>
                     </tr>
                     {abL && agrupar(fl, (f) => f[I.ven]).map(([v, sv]) => {
                       const kv = `${kl}|${v}`, abV = abiertos.has(kv)
@@ -117,10 +124,11 @@ export default function ArticulosSR({ datos, legajos, pre, colores }: {
                             <td className="max-w-[380px] truncate py-1 pl-6 pr-2 text-ink" colSpan={3}><span className="text-sub">{abV ? '▾ ' : '▸ '}</span>{nomVen(v)}</td>
                             <td className="px-2 py-1 text-right text-ink">{num(sv.unid)}</td>
                             <td className="px-2 py-1 text-right text-ink">{plata(sv.monto)}</td>
-                            <td className="px-2 py-1 text-right text-sub">{plata(precio(sv))}</td>
+                            <td className="px-2 py-1 text-right text-sub" title={tkVen(l, v) ? `${num(tkVen(l, v)!)} tickets` : undefined}>{tkProm(sv.monto, tkVen(l, v))}</td>
                           </tr>
                           {abV && agrupar(fl.filter((f) => f[I.ven] === v), (f) => f[I.k]).map(([k, sk]) => {
                             const x = sku(k)
+                            const tks = tkFilas(fl.filter((f) => f[I.ven] === v && f[I.k] === k))
                             return (
                               <tr key={`${kv}|${k}`} className="border-b border-line bg-white/[.04] text-[12px]">
                                 <td className="max-w-[380px] truncate py-1 pl-12 pr-2 text-ink" title={`${x.art} · ${x.desc}`}><b>{x.art}</b> <span className="text-sub">{x.desc}</span></td>
@@ -128,7 +136,7 @@ export default function ArticulosSR({ datos, legajos, pre, colores }: {
                                 <td className="px-2 py-1 text-ink">{x.tal || '—'}</td>
                                 <td className="px-2 py-1 text-right text-ink">{num(sk.unid)}</td>
                                 <td className="px-2 py-1 text-right text-ink">{plata(sk.monto)}</td>
-                                <td className="px-2 py-1 text-right text-sub">{plata(precio(sk))}</td>
+                                <td className="px-2 py-1 text-right text-sub" title={tks ? `${num(tks)} tickets` : undefined}>{tkProm(sk.monto, tks)}</td>
                               </tr>
                             )
                           })}
@@ -145,14 +153,16 @@ export default function ArticulosSR({ datos, legajos, pre, colores }: {
                 <td className="px-2 py-1.5" colSpan={3}>Total</td>
                 <td className="px-2 py-1.5 text-right">{num(tot.unid)}</td>
                 <td className="px-2 py-1.5 text-right">{plata(tot.monto)}</td>
-                <td className="px-2 py-1.5 text-right text-sub">{plata(precio(tot))}</td>
+                <td className="px-2 py-1.5 text-right text-sub" title={tkTot ? `${num(tkTot)} tickets` : undefined}>{tkProm(tot.monto, tkTot)}</td>
               </tr></tfoot>
             )}
           </table>
         </div>
         <p className="mt-2 text-[11px] text-sub">
           Tocá un local para ver sus vendedores y un vendedor para ver los SKU (artículo, color y talle). Unidades = vendidas menos devueltas;
-          la web (punto de venta 39) cuenta como local WEB.
+          la web (punto de venta 39) cuenta como local WEB. TK prom. = venta (con devoluciones restando) / tickets de venta distintos con
+          artículos {pre} (las notas de crédito no cuentan como ticket); pasá el mouse para ver cuántos tickets son.
+          {!tk && ' Para ver el ticket promedio hay que reiniciar el Puente SQL.'}
         </p>
       </Seccion>
     </>

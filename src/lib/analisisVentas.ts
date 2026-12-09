@@ -176,7 +176,8 @@ export const pedirPrecios = (p: PedidoPrecios, signal?: AbortSignal) => postAnal
 
 /* ---------------- Supervisores (Power BI SUPERVISORES) ---------------- */
 /** [local, vendedor, artículo / material / «art|color|talle», promo, semana (índice de semanas), unidades, $, promos] */
-export type FilaSup = [string, string, string, string, number, number, number, number]
+/** [local, vendedor, clave, promo, semana (o día), unidades, monto, promos, tickets (solo nivel 'sku')] */
+export type FilaSup = [string, string, string, string, number, number, number, number, number?]
 export type Supervisores =
   | { estado: 'calculando'; desde: string; hasta: string }
   | {
@@ -193,6 +194,8 @@ export type Supervisores =
       nombres: Record<string, string>
       /** con nivel 'sku': nombre de cada color */
       colores?: Record<string, string>
+      /** con nivel 'sku': tickets de venta distintos por local y por 'local|vendedor' (para el ticket promedio) */
+      tickets?: { loc: Record<string, number>; ven: Record<string, number> }
       /** 'dia' si el puente agrupó por día (pedido con por: 'dia'); un puente sin reiniciar no lo manda */
       por?: 'dia' | 'sem'
       fallidas: { base: string; error: string }[]

@@ -903,8 +903,10 @@ function crear(deps) {
       l: new Int16Array(n), pv: new Int16Array(n), v: new Int32Array(n), a: new Int32Array(n), p: new Int32Array(n), f: new Int32Array(n),
       c: new Int32Array(n), m: new Float64Array(n), pr: new Float64Array(n),
       vens: [], vnom: new Map(), promos: [], pdesc: new Map(), sku: pre ? new Array(n) : null,
+      // con pre (pestaña SR): ticket de venta de cada fila (índice; -1 = nota de crédito o sin dato), para el ticket promedio
+      tk: pre ? new Int32Array(n) : null,
     }
-    const vIdx = new Map(), pIdx = new Map()
+    const vIdx = new Map(), pIdx = new Map(), tIdx = new Map(), tks = []
     const idx = (mapa, lista, k) => { let i = mapa.get(k); if (i == null) { i = lista.length; lista.push(k); mapa.set(k, i) } return i }
     filas.forEach((r, i) => {
       const l = localDe(r.Tienda)
@@ -914,6 +916,7 @@ function crear(deps) {
       if (r.vnom && !d.vnom.has(ven)) d.vnom.set(ven, txt(r.vnom))
       d.a[i] = idxArt(txt(r.art)); d.p[i] = idx(pIdx, d.promos, promo)
       if (d.sku) d.sku[i] = `${txt(r.art)}|${txt(r.col)}|${txt(r.tal)}`
+      if (d.tk) d.tk[i] = txt(r.tk) ? idx(tIdx, tks, `${r.Tienda}|${txt(r.tk)}`) : -1
       if (r.pdesc && !d.pdesc.has(promo)) d.pdesc.set(promo, txt(r.pdesc))
       d.f[i] = diasEntre(desde, txt(r.f))
       d.c[i] = Number(r.cant) || 0; d.m[i] = Number(r.monto) || 0; d.pr[i] = Number(r.prom) || 0
@@ -928,7 +931,8 @@ function crear(deps) {
    *   web 'fuera' (páginas de vendedores del PBI): sin los puntos de venta 1 y 39 ni el 94 de CFD.
    *   web 'local' (páginas de zapas): el punto de venta 39 cuenta como el local «WEB»; el 94 de CFD afuera.
    *   por 'dia' (pestaña Semanas): sin vendedor (va '') y la quinta columna es el día (0 = desde) en vez de la semana.
-   * -> { estado: 'calculando' } | { estado: 'listo', filas: [[local, ven, art|mat, promo, semana, unid, monto, promos]],
+   * -> { estado: 'calculando' } | { estado: 'listo', filas: [[local, ven, art|mat, promo, semana, unid, monto, promos, (sku: tickets)]],
+   *      con nivel 'sku': tickets: { loc: {local: n}, ven: {'local|ven': n} } (tickets de venta distintos),
    *      vendedores: {cod: nombre}, promos: {cod: desc}, nombres: {art: nombre}, semanas: [desde], fallidas }
    */
   async function accionSupervisores(body) {
@@ -949,6 +953,10 @@ function crear(deps) {
     const locOk = pruebaLocal(q, { conCamino: false })
     const acc = new Map()
     const artsVistos = new Set()
+    // nivel 'sku' con tickets: tickets distintos por fila, por local y por local|vendedor (un ticket con varios SKU cuenta una vez)
+    const conTk = nivel === 'sku' && !!d.tk
+    const tkFila = new Map(), tkLoc = new Map(), tkVen = new Map()
+    const anotar = (m, k, t) => { let s = m.get(k); if (!s) { s = new Set(); m.set(k, s) } s.add(t) }
     for (let i = 0; i < d.n; i++) {
       if (!artOk(d.a[i])) continue
       let l = locales[d.l[i]]
@@ -967,7 +975,9 @@ function crear(deps) {
       let y = acc.get(k)
       if (!y) { y = [l, porDia ? '' : d.vens[d.v[i]], k3, d.promos[d.p[i]], sem, 0, 0, 0]; acc.set(k, y) }
       y[5] += d.c[i]; y[6] += d.m[i]; y[7] += d.pr[i]
+      if (conTk && d.tk[i] >= 0) { anotar(tkFila, k, d.tk[i]); anotar(tkLoc, l, d.tk[i]); anotar(tkVen, `${l}|${d.vens[d.v[i]]}`, d.tk[i]) }
     }
+    if (conTk) for (const [k, y] of acc) y[8] = tkFila.get(k)?.size ?? 0
     const filas = [...acc.values()].map((y) => { y[6] = Math.round(y[6]); y[7] = Math.round(y[7]); return y })
     const semanas = []
     for (let s = 0; s * 7 <= diasEntre(q.desde, q.hasta); s++) semanas.push(sumarDia(q.desde, s * 7))
@@ -977,6 +987,7 @@ function crear(deps) {
       vendedores: Object.fromEntries(d.vnom),
       promos: Object.fromEntries(d.pdesc),
       nombres: Object.fromEntries([...artsVistos].map((ai) => [arts[ai], info(ai)[POS.nombre] ?? ''])),
+      ...(conTk ? { tickets: { loc: Object.fromEntries([...tkLoc].map(([k, s]) => [k, s.size])), ven: Object.fromEntries([...tkVen].map(([k, s]) => [k, s.size])) } } : {}),
       ...(nivel === 'sku' ? { colores: Object.fromEntries([...new Set(filas.map((y) => y[2].split('|')[1]))].map((c) => [c, nombreColor(c)])) } : {}),
       fallidas: d.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
       ...(body?.opciones ? { opciones: await deps.opciones().catch(() => null) } : {}),
