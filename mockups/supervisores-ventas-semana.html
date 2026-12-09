@@ -82,15 +82,19 @@
   <!-- ---------- gráfico por semana ---------- -->
   <section class="glass mt-4 rounded-2xl p-3">
     <div class="flex flex-wrap items-center gap-2">
-      <h2 class="text-sm font-bold">Venta por semana</h2>
+      <h2 id="grafTit" class="text-sm font-bold">Evolución por semana</h2>
       <span id="grafSub" class="text-[11px] text-slate-400"></span>
-      <div id="fMet" class="seg ml-auto"></div>
+      <div id="fGran" class="seg ml-auto"></div>
+      <div id="fMet" class="seg"></div>
     </div>
-    <svg id="graf" class="mt-2 w-full" height="240"></svg>
+    <div id="grafBox" class="relative mt-2">
+      <svg id="graf" class="w-full" height="260"></svg>
+      <div id="tip" class="pointer-events-none absolute hidden rounded-xl border border-white/10 bg-slate-900/90 px-3 py-2 text-xs shadow-xl backdrop-blur"></div>
+    </div>
     <div class="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
-      <span class="flex items-center gap-1"><span class="h-2.5 w-3 rounded-sm bg-teal-400/80"></span>Período</span>
+      <span class="flex items-center gap-1"><span class="h-0.5 w-4 bg-emerald-400"></span>Período</span>
       <span id="leyCmp" class="flex items-center gap-1"><span class="h-0.5 w-4 bg-amber-300"></span><span></span></span>
-      <span>Semanas de lunes a domingo · tocá una barra para tildar esa semana (podés tildar varias); tocala de nuevo para destildarla.</span>
+      <span id="grafAyuda"></span>
     </div>
   </section>
 
@@ -233,9 +237,10 @@ $('limpiar').onclick = () => { st.locSel.clear(); selArt.forEach(s => s.clear())
 
 // ---------- tildados: filtro cruzado como Stock y venta ----------
 // loc = tiendas, mat = índices de MATERIALES, pro = índices de PROMOS, sem = lunes (iso) de cada semana
-const sel = { loc: new Set(), mat: new Set(), pro: new Set(), sem: new Set() }
+const sel = { loc: new Set(), mat: new Set(), pro: new Set(), sem: new Set(), dia: new Set() }
+let GRAN = 'sem' // gráfico por semana o por día
 const alternar = (set, v) => { set.has(v) ? set.delete(v) : set.add(v) }
-const nTild = () => sel.loc.size + sel.mat.size + sel.pro.size + sel.sem.size
+
 
 // registro de un día de una tienda: venta, unidades por material y promos por tipo
 const CACHE = new Map()
@@ -264,7 +269,8 @@ const lunesDe = d => iso(mas(d, -dow(d)))
 // días que entran: período (y semanas tildadas salvo que se ignore 'sem')
 function* diasDe(ign) {
   for (let d = new Date(st.desde); d <= st.hasta && d <= AYER; d = mas(d, 1))
-    if (ign === 'sem' || !sel.sem.size || sel.sem.has(lunesDe(d))) yield d
+    // semanas y días tildados se suman (una semana entera + un día suelto de otra)
+    if (ign === 'sem' || (!sel.sem.size && !sel.dia.size) || sel.sem.has(lunesDe(d)) || sel.dia.has(iso(d))) yield d
 }
 const tiendasDe = ign => elegidos().filter(l => ign === 'loc' || !sel.loc.size || sel.loc.has(l[0]))
 // totales con todo lo tildado (menos la dimensión ign), con la comparación corrida D días
@@ -285,7 +291,9 @@ function totales(ign, D = 0, dias = null) {
 // ---------- render ----------
 function render() {
   $('fRap').innerHTML = RAPIDOS.map(([r, t]) => `<button class="${st.rap === r ? 'on' : ''}" data-v="${r}">${t}</button>`).join('')
-  for (const b of $('fRap').children) b.onclick = () => { st.rap = b.dataset.v; [st.desde, st.hasta] = rango(st.rap); sel.sem.clear(); render() }
+  for (const b of $('fRap').children) b.onclick = () => { st.rap = b.dataset.v; [st.desde, st.hasta] = rango(st.rap); sel.sem.clear(); sel.dia.clear(); render() }
+  $('fGran').innerHTML = [['sem', 'Por semana'], ['dia', 'Por día']].map(([v, t]) => `<button data-v="${v}" class="${GRAN === v ? 'on' : ''}">${t}</button>`).join('')
+  for (const b of $('fGran').children) b.onclick = () => { GRAN = b.dataset.v; render() }
   $('fDesde').value = iso(st.desde); $('fHasta').value = iso(st.hasta)
   seg('fCmp', [['anio', 'Mismo período año pasado'], ['anterior', 'Período anterior'], ['nada', 'Nada']], 'cmp')
   seg('fOri', [['', 'Todos'], ['MITO', 'Zimith / Captain Fin'], ['MARCAS', 'Marcas']], 'ori', () => { st.locSel.clear(); sel.loc.clear() })
@@ -307,6 +315,7 @@ function render() {
   // chips de tildados
   const chips = [
     ...[...sel.sem].map(s => [`Sem ${semISO(deISO(s))}`, () => sel.sem.delete(s)]),
+    ...[...sel.dia].sort().map(s => [`${DIAS[dow(deISO(s))]} ${fc(deISO(s))}`, () => sel.dia.delete(s)]),
     ...[...sel.loc].map(c => [c, () => sel.loc.delete(c)]),
     ...[...sel.mat].map(j => [MATERIALES[j], () => sel.mat.delete(j)]),
     ...[...sel.pro].map(j => [PROMOS[j], () => sel.pro.delete(j)]),
@@ -327,36 +336,74 @@ function render() {
   ]
   $('kpis').innerHTML = kp.map(([t, v, s, c]) => `<div class="glass rounded-2xl p-3"><p class="text-[11px] text-slate-400">${t}</p><p class="num mt-1 text-2xl font-bold ${c}">${v}</p><p class="num text-[11px] text-slate-400">${s || '&nbsp;'}</p></div>`).join('')
 
-  // ---------- gráfico por semana: respeta todo lo tildado menos las semanas (que se marcan) ----------
-  const barras = sems.map(l => {
+  // ---------- gráfico de evolución (por semana o por día): respeta todo lo tildado menos semanas y días, que se marcan ----------
+  const puntos = []
+  if (GRAN === 'sem') for (const l of sems) {
     const dias = []; for (let k = 0; k < 7; k++) { const d = mas(l, k); if (enRango(d)) dias.push(d) }
     const t = totales('sem', 0, dias), c = st.cmp === 'nada' ? null : totales('sem', D, dias)
-    return { l, v: valor(t), c: c && valor(c), parcial: l < st.desde || mas(l, 6) > st.hasta || mas(l, 6) > AYER, n: dias.length }
-  })
-  $('grafSub').textContent = `${fc(st.desde)} al ${fc(st.hasta)} · ${sems.length} semana${sems.length > 1 ? 's' : ''}`
+    const parcial = l < st.desde || mas(l, 6) > st.hasta || mas(l, 6) > AYER
+    puntos.push({ key: iso(l), on: sel.sem.has(iso(l)), v: valor(t), c: c && valor(c), eje: `Sem ${semISO(l)}${parcial ? '*' : ''}`,
+      tit: `Semana ${semISO(l)} · ${fc(l)} al ${fc(mas(l, 6))}${parcial ? ` (parcial, ${dias.length} día${dias.length > 1 ? 's' : ''})` : ''}` })
+  } else for (let d = new Date(st.desde); d <= st.hasta && d <= AYER; d = mas(d, 1)) {
+    const t = totales('sem', 0, [d]), c = st.cmp === 'nada' ? null : totales('sem', D, [d])
+    puntos.push({ key: iso(d), on: sel.dia.has(iso(d)) || sel.sem.has(lunesDe(d)), v: valor(t), c: c && valor(c), eje: fc(d), finde: dow(d) >= 5,
+      tit: `${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'][dow(d)]} ${fc(d)} · Sem ${semISO(d)}` })
+  }
+  const nomMet = { pesos: 'Venta', unid: 'Unidades', promos: 'Promos', tprom: 'Ticket prom.' }[st.met]
+  $('grafTit').textContent = GRAN === 'sem' ? 'Evolución por semana' : 'Evolución por día'
+  $('grafSub').textContent = `${nomMet.toLowerCase()} · ${fc(st.desde)} al ${fc(st.hasta)} · ${puntos.length} ${GRAN === 'sem' ? 'semana' : 'día'}${puntos.length > 1 ? 's' : ''}`
+  $('grafAyuda').textContent = GRAN === 'sem' ? 'Semanas de lunes a domingo (* = parcial) · tocá un punto para tildar esa semana; tocalo de nuevo para destildarla.' : 'Tocá un día para tildarlo (podés tildar varios); tocalo de nuevo para destildarlo.'
   $('leyCmp').classList.toggle('hidden', st.cmp === 'nada'); $('leyCmp').lastElementChild.textContent = nomCmp
-  const W = Math.max(600, $('graf').clientWidth || 900), H = 240, top = 22, bot = 40, izq = 8
-  const mx = Math.max(1, ...barras.flatMap(b => [b.v, b.c || 0])) * 1.1
-  const paso = (W - izq * 2) / barras.length, ancho = Math.min(70, paso * .62)
-  const Y = v => top + (H - top - bot) * (1 - v / mx)
+  const W = Math.max(600, $('grafBox').clientWidth || 900), H = 260, top = 16, bot = 34, izq = 52, der = 14
+  const mx = Math.max(1, ...puntos.flatMap(p => [p.v, p.c || 0])) * 1.12
+  const n = puntos.length, X = i => n === 1 ? (izq + W - der) / 2 : izq + (W - izq - der) * i / (n - 1), Y = v => top + (H - top - bot) * (1 - v / mx)
+  // curva suave (monótona) por los puntos
+  const curva = pts => {
+    if (pts.length < 2) return pts.length ? `M${pts[0][0]},${pts[0][1]}` : ''
+    let dd = `M${pts[0][0]},${pts[0][1]}`
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[Math.max(0, i - 1)], [x1, y1] = pts[i], [x2, y2] = pts[i + 1], [x3, y3] = pts[Math.min(pts.length - 1, i + 2)]
+      const c1y = Math.min(H - bot, Math.max(top, y1 + (y2 - y0) / 6)), c2y = Math.min(H - bot, Math.max(top, y2 - (y3 - y1) / 6))
+      dd += ` C${x1 + (x2 - x0) / 6},${c1y} ${x2 - (x3 - x1) / 6},${c2y} ${x2},${y2}`
+    }
+    return dd
+  }
+  const pv = puntos.map((p, i) => [X(i), Y(p.v)]), pc = puntos.filter(p => p.c != null).map((p, i) => [X(puntos.indexOf(p)), Y(p.c)])
+  const cada = Math.max(1, Math.ceil(n / Math.floor((W - izq) / (GRAN === 'sem' ? 70 : 52))))
+  const hayTild = puntos.some(p => p.on)
+  const verEje = v => st.met === 'pesos' ? (v >= 1e6 ? (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M' : Math.round(v / 1e3) + ' mil') : Math.round(v).toLocaleString('es-AR')
   $('graf').setAttribute('viewBox', `0 0 ${W} ${H}`)
-  $('graf').innerHTML = [.25, .5, .75, 1].map(f => `<line x1="0" x2="${W}" y1="${Y(mx * f / 1.1)}" y2="${Y(mx * f / 1.1)}" stroke="rgba(255,255,255,.06)"/>`).join('')
-    + barras.map((b, i) => {
-      const x = izq + paso * i + (paso - ancho) / 2, s = iso(b.l), on = sel.sem.has(s), apagada = sel.sem.size && !on
-      const v = vs(b.v, b.c)
-      return `<g data-s="${s}" style="cursor:pointer" opacity="${apagada ? .35 : 1}">
-        <title>Sem ${semISO(b.l)} · ${fc(b.l)} al ${fc(mas(b.l, 6))}${b.parcial ? ` (parcial, ${b.n} días)` : ''}\n${verM(b.v)}${b.c ? `\n${nomCmp}: ${verM(b.c)} (${pct(v)})` : ''}</title>
-        <rect x="${izq + paso * i}" y="0" width="${paso}" height="${H}" fill="transparent"/>
-        <rect x="${x}" y="${Y(b.v)}" width="${ancho}" height="${Math.max(0, H - bot - Y(b.v))}" rx="4" fill="${on ? '#5eead4' : b.parcial ? 'rgba(45,212,191,.45)' : 'rgba(45,212,191,.8)'}" ${on ? 'stroke="#fff" stroke-width="1.5"' : ''}/>
-        ${b.c ? `<line x1="${x - 4}" x2="${x + ancho + 4}" y1="${Y(b.c)}" y2="${Y(b.c)}" stroke="#fcd34d" stroke-width="2.5"/>` : ''}
-        <text x="${x + ancho / 2}" y="${Y(Math.max(b.v, b.c || 0)) - 6}" text-anchor="middle" font-size="11" font-weight="600" fill="#e2e8f0">${verM(b.v)}</text>
-        <text x="${x + ancho / 2}" y="${H - bot + 15}" text-anchor="middle" font-size="11" font-weight="700" fill="${on ? '#5eead4' : '#cbd5e1'}">Sem ${semISO(b.l)}${b.parcial ? '*' : ''}</text>
-        <text x="${x + ancho / 2}" y="${H - bot + 28}" text-anchor="middle" font-size="9.5" fill="#94a3b8">${fc(b.l)}–${fc(mas(b.l, 6))}${v == null ? '' : ' · '}<tspan fill="${v >= 0 ? '#6ee7b7' : '#fda4af'}">${v == null ? '' : pct(v)}</tspan></text></g>`
-    }).join('')
-  $('graf').querySelectorAll('g[data-s]').forEach(g => g.onclick = () => { alternar(sel.sem, g.dataset.s); render() })
+  $('graf').innerHTML = `<defs><linearGradient id="gArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#34d399" stop-opacity=".45"/><stop offset="1" stop-color="#34d399" stop-opacity="0"/></linearGradient></defs>`
+    + [0, .25, .5, .75, 1].map(f => `<line x1="${izq}" x2="${W - der}" y1="${Y(mx / 1.12 * f)}" y2="${Y(mx / 1.12 * f)}" stroke="rgba(255,255,255,.07)"/><text x="${izq - 6}" y="${Y(mx / 1.12 * f) + 3}" text-anchor="end" font-size="10" fill="#64748b">${verEje(mx / 1.12 * f)}</text>`).join('')
+    + puntos.map((p, i) => (i % cada === 0 || i === n - 1) ? `<line x1="${X(i)}" x2="${X(i)}" y1="${top}" y2="${H - bot}" stroke="rgba(255,255,255,.06)" stroke-dasharray="3 4"/><text x="${X(i)}" y="${H - bot + 16}" text-anchor="middle" font-size="10" fill="${p.on ? '#5eead4' : p.finde ? '#a5b4fc' : '#94a3b8'}" font-weight="${p.on ? 700 : 400}">${p.eje}</text>` : '').join('')
+    // franjas de lo tildado
+    + puntos.map((p, i) => p.on ? `<rect x="${X(i) - (n > 1 ? (W - izq - der) / (n - 1) / 2 : 20)}" y="${top}" width="${n > 1 ? (W - izq - der) / (n - 1) : 40}" height="${H - top - bot}" fill="rgba(94,234,212,.10)"/>` : '').join('')
+    + (pv.length > 1 ? `<path d="${curva(pv)} L${pv[pv.length - 1][0]},${H - bot} L${pv[0][0]},${H - bot} Z" fill="url(#gArea)"/>` : '')
+    + (pc.length > 1 ? `<path d="${curva(pc)}" fill="none" stroke="#fbbf24" stroke-width="2"/>` : '')
+    + `<path d="${curva(pv)}" fill="none" stroke="#34d399" stroke-width="2.5"/>`
+    + puntos.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="${p.on ? 5.5 : n > 40 ? 0 : 3}" fill="${p.on ? '#5eead4' : '#34d399'}" stroke="#0b1020" stroke-width="1.5" opacity="${hayTild && !p.on ? .4 : 1}"/>`).join('')
+    + `<line id="guia" y1="${top}" y2="${H - bot}" stroke="rgba(255,255,255,.35)" visibility="hidden"/><circle id="punto" r="6" fill="#0b1020" stroke="#34d399" stroke-width="2.5" visibility="hidden"/>`
+    + `<rect id="zona" x="${izq}" y="0" width="${W - izq - der}" height="${H}" fill="transparent" style="cursor:pointer"/>`
+  const cerca = e => { const b = $('graf').getBoundingClientRect(), x = (e.clientX - b.left) * W / b.width; return Math.max(0, Math.min(n - 1, Math.round(n === 1 ? 0 : (x - izq) / ((W - izq - der) / (n - 1))))) }
+  const zona = $('graf').querySelector('#zona'), tip = $('tip')
+  zona.onmousemove = e => {
+    const i = cerca(e), p = puntos[i], b = $('graf').getBoundingClientRect(), esc = b.width / W
+    $('graf').querySelector('#guia').setAttribute('x1', X(i)); $('graf').querySelector('#guia').setAttribute('x2', X(i)); $('graf').querySelector('#guia').setAttribute('visibility', 'visible')
+    const pt = $('graf').querySelector('#punto'); pt.setAttribute('cx', X(i)); pt.setAttribute('cy', Y(p.v)); pt.setAttribute('visibility', 'visible')
+    const v = vs(p.v, p.c)
+    tip.innerHTML = `<p class="text-slate-400">${p.tit}</p><p class="mt-1"><span class="text-emerald-300">●</span> ${nomMet}: <b class="num">${verM(p.v)}</b></p>`
+      + (p.c != null ? `<p><span class="text-amber-300">●</span> ${nomCmp}: <b class="num">${verM(p.c)}</b></p><p class="${v >= 0 ? 'text-emerald-300' : 'text-rose-300'} num">${pct(v)}</p>` : '')
+      + `<p class="mt-1 text-[10px] text-slate-500">${p.on ? 'Tocá para destildar' : 'Tocá para tildar'}</p>`
+    tip.classList.remove('hidden')
+    const tx = X(i) * esc
+    tip.style.left = (tx + 14 + tip.offsetWidth > b.width ? tx - tip.offsetWidth - 14 : tx + 14) + 'px'; tip.style.top = '8px'
+  }
+  zona.onmouseleave = () => { tip.classList.add('hidden'); $('graf').querySelector('#guia').setAttribute('visibility', 'hidden'); $('graf').querySelector('#punto').setAttribute('visibility', 'hidden') }
+  zona.onclick = e => { const p = puntos[cerca(e)]; alternar(GRAN === 'sem' ? sel.sem : sel.dia, p.key); render() }
 
   // ---------- cuadros por tienda ----------
-  $('cuadrosSub').innerHTML = sel.sem.size ? `Semana${sel.sem.size > 1 ? 's' : ''} tildada${sel.sem.size > 1 ? 's' : ''}: <b class="text-teal-300">${[...sel.sem].map(s => 'Sem ' + semISO(deISO(s))).join(', ')}</b>` : `${fc(st.desde)} al ${fc(st.hasta)} · todo el período`
+  const tildT = [...[...sel.sem].map(s => 'Sem ' + semISO(deISO(s))), ...[...sel.dia].sort().map(s => `${DIAS[dow(deISO(s))]} ${fc(deISO(s))}`)]
+  $('cuadrosSub').innerHTML = tildT.length ? `Solo lo tildado: <b class="text-teal-300">${tildT.join(', ')}</b>` : `${fc(st.desde)} al ${fc(st.hasta)} · todo el período`
   // por tienda, cada cuadro ignora su propia dimensión (la muestra entera, con lo tildado resaltado)
   function porTienda(ign) {
     return elegidos().filter(l => ign === 'loc' || !sel.loc.size || sel.loc.has(l[0])).map(l => {
