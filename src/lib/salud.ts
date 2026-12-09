@@ -33,7 +33,9 @@ export function estadoDe(p: ProcesoSalud, ahora = Date.now()): EstadoSalud {
   if (!p.ultimo_fin) return 'sin_datos'
   if (p.ok === false && p.errores_seguidos >= Math.max(1, p.errores_para_aviso)) return 'falla'
   const ultimoOk = p.ultimo_ok_at ? Date.parse(p.ultimo_ok_at) : 0
-  if (!ultimoOk || ahora - ultimoOk > p.max_sin_ok_min * 60_000) return 'atrasado'
+  // Nunca anduvo: se espera al umbral de errores (arriba) en vez de avisar al primero
+  if (!ultimoOk) return p.ok === false ? 'error_suelto' : 'sin_datos'
+  if (ahora - ultimoOk > p.max_sin_ok_min * 60_000) return 'atrasado'
   if (p.ok === false) return 'error_suelto'
   return 'ok'
 }

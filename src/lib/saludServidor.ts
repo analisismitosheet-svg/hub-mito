@@ -67,7 +67,15 @@ async function probarExternos(procesos: ProcesoSalud[]) {
   ).catch(() => []))[0] ?? {}
   const principal = conexion.logicapp_url?.trim() || process.env.SQL_LOGICAPP_URL?.trim() || ''
   const respaldo = conexion.respaldo_url?.trim() || ''
-  const agentes = (conexion.agentes_url?.trim() || AGENTES_DEFECTO).replace(/\/$/, '')
+  // Los agentes salen solo por el Funnel (el túnel de Cloudflare pasa únicamente el puente):
+  // mismo host que la salida principal; agentes_url puede quedar con un túnel viejo.
+  let agentes = AGENTES_DEFECTO
+  try {
+    if (/\.ts\.net/.test(principal)) agentes = new URL(principal).origin
+    else if (/\.ts\.net/.test(conexion.agentes_url ?? '')) agentes = new URL(conexion.agentes_url!).origin
+  } catch {
+    /* queda el de siempre */
+  }
   const de = (id: string) => procesos.find((p) => p.proceso === id)
 
   const pruebas: Array<[string, string]> = []
