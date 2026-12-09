@@ -11,6 +11,7 @@
   .glass { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(14px); }
   .num { font-variant-numeric: tabular-nums; }
   th, td { white-space: nowrap; }
+  #t2 th, #t3 th { white-space: normal; line-height: 1.15; vertical-align: bottom; }
   input { color-scheme: dark; }
   .dia { transition: outline-color .15s; outline: 2px solid transparent; outline-offset: -2px; }
   .dia:hover { outline-color: rgba(255,255,255,.45); }
@@ -96,32 +97,48 @@
     </div>
   </section>
 
-  <!-- ---------- locales × semana ---------- -->
+  <!-- ---------- cuadros por tienda (como el Power BI) ---------- -->
   <section class="glass mt-4 rounded-2xl p-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-sm font-bold">Locales × semana</h2>
-      <p class="text-[11px] text-slate-400">Tocá un local para ver solo su calendario · ordená tocando el encabezado</p>
+      <h2 class="text-sm font-bold">Por tienda</h2>
+      <p class="text-[11px] text-slate-400">Tocá una tienda para ver su calendario · ordená tocando el encabezado · color: verde lo más alto de cada columna, rojo lo más bajo</p>
     </div>
-    <div class="mt-2 overflow-x-auto">
-      <table class="num w-full text-xs">
-        <thead id="locHead" class="text-slate-400"></thead>
-        <tbody id="locBody"></tbody>
-        <tfoot id="locFoot" class="font-bold"></tfoot>
-      </table>
+    <p id="cuadrosSub" class="mt-1 text-[11px] text-slate-400"></p>
+    <div class="mt-3 grid items-start gap-4 xl:grid-cols-[minmax(280px,330px)_1fr]">
+      <div class="overflow-x-auto rounded-xl border border-white/10 bg-black/30">
+        <p class="px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Promos y venta</p>
+        <table id="t1" class="num w-full text-xs"></table>
+      </div>
+      <div class="overflow-x-auto rounded-xl border border-white/10 bg-black/30">
+        <p class="px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Unidades por material</p>
+        <table id="t2" class="num w-full text-xs"></table>
+      </div>
+    </div>
+    <div class="mt-4 overflow-x-auto rounded-xl border border-white/10 bg-black/30">
+      <p class="px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Promos por tipo</p>
+      <table id="t3" class="num w-full text-xs"></table>
     </div>
   </section>
 </main>
 
 <script>
 // ---------- datos de ejemplo (deterministas) ----------
-const LOCALES = [
-  ['9JUL', '9 de Julio', 1.25, 'MARCAS'], ['FLORIDA', 'Florida', 1.1, 'MARCAS'], ['SFE', 'Santa Fe', .95, 'MARCAS'],
-  ['CABILDO', 'Cabildo', .9, 'MARCAS'], ['QUILMES', 'Quilmes', .8, 'MARCAS'], ['LOMAS', 'Lomas', .75, 'MARCAS'],
-  ['MORENO', 'Moreno', .6, 'MARCAS'], ['CFD', 'CF Dot', .7, 'MITO'], ['CFPO', 'CF Portal', .55, 'MITO'],
-  ['CFR4', 'CF Ruta 4', .5, 'MITO'], ['CFR9', 'CF Ruta 9', .45, 'MITO'], ['CFRA', 'CF Ramos', .4, 'MITO'],
-  ['WEB', 'WEB', .85, 'MARCAS'],
+const LOCALES = [ // códigos de tienda como en el Power BI; peso = venta relativa
+  ['NVOCED', 'NVOCED', 1.6, 'MARCAS'], ['BUSTOD', 'BUSTOD', 1.0, 'MARCAS'], ['9DEJULIO', '9DEJULIO', .95, 'MARCAS'],
+  ['ESPINOD', 'ESPINOD', .9, 'MARCAS'], ['MUNOZ', 'MUNOZ', .88, 'MARCAS'], ['GRALPAZ', 'GRALPAZ', .64, 'MARCAS'],
+  ['LIBERD', 'LIBERD', .6, 'MARCAS'], ['VCPD', 'VCPD', .58, 'MARCAS'], ['RIVERAD', 'RIVERAD', .53, 'MARCAS'],
+  ['DINOD', 'DINOD', .48, 'MARCAS'], ['RUTA9D2', 'RUTA9D2', .45, 'MARCAS'], ['WALMARTD', 'WALMARTD', .42, 'MARCAS'],
+  ['CFPO', 'CFPO', .37, 'MITO'], ['CFR4', 'CFR4', .22, 'MITO'], ['CFRA', 'CFRA', .21, 'MITO'],
+  ['CFR9', 'CFR9', .13, 'MITO'], ['CFD', 'CFD', .07, 'MITO'],
 ]
-const MAYOR = [['MAYOR', 'Mayorista', 2.2, 'MARCAS'], ['DEPO', 'Depósito Indo', .3, 'MARCAS']]
+const MAYOR = [['MAYOR', 'MAYORISTA', 2.2, 'MARCAS'], ['DEPO', 'DEPOSITO', .3, 'MARCAS']]
+const MATERIALES = ['0 ACCESORIOS', '1 CALZADO', '2 PANTALONES', '3 BERMUDAS', '4 BOARDSHORTS-BIKINIS', '5 REMERAS', '6 BUZOS', '7 CAMISAS', '9 CAMPERAS', 'B DISCONTINUO - A FABRICA']
+const PROMOS = ['2DA REMERA', '2DO BUZO', '2DO JEAN', '3RA REMERA', '50% JEANS', 'BERMUDA', 'BOXER', 'B-SHORT', 'CAMISAS', 'CIN + PANT', 'CORDON + ZAPA', 'GORRA', 'MEDIAS', 'OJOTAS', 'OTROS', 'ZAPAS']
+const pesosMat = c => c.startsWith('CF') ? [.12, .02, .04, .12, .18, .38, .02, .04, .005, 0] : c === 'GRALPAZ' ? [.17, .11, .04, .03, .19, .43, .01, .013, 0, 0] : [.3, .17, .02, .05, .08, .3, .005, .02, .003, .001]
+const pesosPromo = c => c === 'GRALPAZ' ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, .01, 0, 0, 0, .99, 0] : [.24, .008, .01, .02, .005, .03, .19, .07, .015, .008, .015, .015, .11, .01, .09, .005]
+const ORDEN = { t1: 't1:venta', t2: 't2:total', t3: 't3:total' }
+// semáforo como el Power BI: rojo (bajo) → amarillo → verde (alto) según el máximo de la columna
+const semaforo = t => t >= .66 ? '#4ade80' : t >= .4 ? '#d6a64b' : '#f87171'
 const AYER = new Date(2026, 11, 8)
 const PESO_DIA = [.75, .78, .85, .9, 1.15, 1.6, .95] // lun..dom
 const ESTAC = [1.05, .8, .85, .9, .95, 1.0, 1.2, 1.0, .95, 1.0, 1.05, 1.45] // ene..dic
@@ -150,7 +167,7 @@ function rango(r) {
   if (r === 'anio') return [new Date(a.getFullYear(), 0, 1), a]
   return [mas(new Date(a.getFullYear() - 1, a.getMonth(), a.getDate()), 1), a]
 }
-const st = { rap: 'mes', desde: null, hasta: null, cmp: 'anio', ori: '', min: 'si', met: 'pesos', locSel: new Set(), semSel: null, orden: 'total' }
+const st = { rap: 'mes', desde: null, hasta: null, cmp: 'anio', ori: '', min: 'si', met: 'pesos', locSel: new Set(), semSel: null }
 ;[st.desde, st.hasta] = rango('mes')
 const FILTROS_ART = [['Proveedor', 'Todos', ['ID · Indonesia', 'MOCF · Captain Fin', 'CONV · Converse', 'VANS · Vans']], ['Material', 'Todas', ['1 · Calzado', '2 · Indumentaria', '3 · Accesorios']], ['Temporada', 'Todas', ['Continuo', 'PV 26', 'OI 26']], ['Año', 'Todas', ['2026', '2025', '2024']], ['Línea', 'Todas', ['Urbano', 'Deportivo', 'Playa']], ['Familia', 'Todas', ['Zapatillas', 'Remeras', 'Buzos', 'Gorras']], ['Género', 'Todas', ['Hombre', 'Mujer', 'Unisex', 'Niño']], ['Grupo', 'Todas', ['A', 'B', 'C']]]
 
@@ -245,7 +262,7 @@ function render() {
   const mejor = cerr.length ? cerr.reduce((a, b) => b[1].pesos > a[1].pesos ? b : a) : null
   const mejorDow = porDow.map((r, k) => [k, r.pesos]).sort((a, b) => b[1] - a[1])[0]
   BASE = varia(tot, cmp) ?? 0
-  $('leyenda').innerHTML = st.cmp === 'nada' ? 'Sin comparación: las celdas no se pintan.' : `Verde: creció más que el promedio del período (<b>${pct(BASE)}</b>) · rojo: creció menos o cayó. El % de cada día es contra el mismo día de la semana (sábado con sábado). Tocá una semana para marcarla abajo.`
+  $('leyenda').innerHTML = st.cmp === 'nada' ? 'Sin comparación: las celdas no se pintan.' : `Verde: creció más que el promedio del período (<b>${pct(BASE)}</b>) · rojo: creció menos o cayó. El % de cada día es contra el mismo día de la semana (sábado con sábado). Tocá una semana para ver los cuadros de abajo solo de esa semana.`
   $('escala').textContent = st.cmp === 'nada' ? '' : `${pct(BASE - .15)} · ${pct(BASE)} · ${pct(BASE + .15)}`
   const nomCmp = st.cmp === 'anio' ? 'mismo período 2025' : 'período anterior'
   const kp = [
@@ -278,26 +295,55 @@ function render() {
       <td class="rounded-lg p-1.5 text-right align-top" style="background:${color(v)}"><div class="text-[13px] font-bold">${ver(met(t))}</div><div class="text-[10px] text-slate-300/80">${v == null ? '' : pct(v)}${parcial ? ' · parcial' : ''}</div></td></tr>`
   }).join('')
     + `<tr><td class="pt-2 text-[11px] font-bold text-slate-400">Período</td>${porDow.map(r => `<td class="pt-2 text-center text-[11px] text-slate-400">${r.tick ? ver(met(r)) : ''}</td>`).join('')}<td class="pt-2 text-right text-sm font-bold">${ver(met(tot))}</td></tr>`
-  for (const tr of $('calBody').querySelectorAll('tr[data-i]')) tr.onclick = () => { st.semSel = st.semSel === +tr.dataset.i ? null : +tr.dataset.i; render(); $('locHead').scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+  for (const tr of $('calBody').querySelectorAll('tr[data-i]')) tr.onclick = () => { st.semSel = st.semSel === +tr.dataset.i ? null : +tr.dataset.i; render(); $('cuadrosSub').scrollIntoView({ behavior: 'smooth', block: 'center' }) }
 
-  // locales × semana
-  const todos = universo()
-  const filas = todos.map(l => {
-    const cel = sems.map(s => { const t = vacio(), c = vacio(); for (let k = 0; k < 7; k++) { const d = mas(s, k); if (enRango(d)) { suma(t, dia(l[0], l[2], d)); suma(c, d > AYER ? null : dia(l[0], l[2], mas(d, D))) } } return [t, c] })
-    const t = cel.reduce((a, [x]) => suma(a, x), vacio()), c = cel.reduce((a, [, x]) => suma(a, x), vacio())
-    return { l, cel, t, c }
-  }).sort((a, b) => st.orden === 'total' ? met(b.t) - met(a.t) : st.orden === 'var' ? (varia(b.t, b.c) ?? 0) - (varia(a.t, a.c) ?? 0) : met(b.cel[+st.orden][0]) - met(a.cel[+st.orden][0]))
-  const thSem = (s, i) => `<th data-o="${i}" class="cursor-pointer px-2 py-1.5 text-right ${st.semSel === i ? 'text-teal-300' : ''}"><div>Sem ${semISO(s)}${st.orden == i ? ' ▾' : ''}</div><div class="text-[10px] font-normal">${fc(s)}–${fc(mas(s, 6))}</div></th>`
-  $('locHead').innerHTML = `<tr><th class="sticky left-0 bg-[#121a2e] px-2 py-1.5 text-left">Local</th>${sems.map(thSem).join('')}<th data-o="total" class="cursor-pointer px-2 py-1.5 text-right">Total${st.orden === 'total' ? ' ▾' : ''}</th><th data-o="var" class="cursor-pointer px-2 py-1.5 text-right">vs comp.${st.orden === 'var' ? ' ▾' : ''}</th></tr>`
-  $('locBody').innerHTML = filas.map(({ l, cel, t, c }) => {
-    const sel = st.locSel.has(l[0]), v = varia(t, c)
-    return `<tr data-l="${l[0]}" class="cursor-pointer border-t border-white/5 ${sel ? 'fila-sel' : ''}"><td class="sticky left-0 bg-[#121a2e] px-2 py-1.5 font-semibold">${sel ? '● ' : ''}${l[1]}</td>${cel.map(([x, y], i) => { const vv = varia(x, y); return `<td class="px-2 py-1.5 text-right" style="background:${x.tick ? color(vv) : 'transparent'};${st.semSel === i ? 'outline:1px solid rgba(94,234,212,.6);outline-offset:-1px' : ''}">${x.tick ? ver(met(x)) : '—'}<div class="text-[10px] text-slate-300/80">${vv == null ? '' : pct(vv)}</div></td>` }).join('')}
-      <td class="px-2 py-1.5 text-right font-semibold">${ver(met(t))}</td><td class="px-2 py-1.5 text-right ${v == null ? '' : v >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${v == null ? '—' : pct(v)}</td></tr>`
-  }).join('')
-  const totLocs = todos.reduce((a, l) => { for (let d = new Date(st.desde); d <= st.hasta && d <= AYER; d = mas(d, 1)) suma(a, dia(l[0], l[2], d)); return a }, vacio())
-  $('locFoot').innerHTML = `<tr class="border-t border-white/20"><td class="sticky left-0 bg-[#121a2e] px-2 py-1.5">Total</td>${sems.map((s, i) => { const t = vacio(); for (const f of filas) suma(t, f.cel[i][0]); return `<td class="px-2 py-1.5 text-right">${ver(met(t))}</td>` }).join('')}<td class="px-2 py-1.5 text-right">${ver(met(totLocs))}</td><td></td></tr>`
-  for (const tr of $('locBody').children) tr.onclick = () => { const c = tr.dataset.l; st.locSel.has(c) ? st.locSel.delete(c) : (st.locSel.clear(), st.locSel.add(c)); render(); window.scrollTo({ top: $('calTit').getBoundingClientRect().top + scrollY - 20, behavior: 'smooth' }) }
-  for (const th of $('locHead').querySelectorAll('th[data-o]')) th.onclick = () => { st.orden = th.dataset.o; render() }
+  // ---------- cuadros por tienda (período o semana marcada en el calendario) ----------
+  const per = st.semSel == null ? [st.desde, st.hasta] : [sems[st.semSel] < st.desde ? st.desde : sems[st.semSel], mas(sems[st.semSel], 6) > st.hasta ? st.hasta : mas(sems[st.semSel], 6)]
+  $('cuadrosSub').innerHTML = st.semSel == null
+    ? `${fc(per[0])} al ${fc(per[1])} · todo el período. Tocá una semana del calendario para ver solo esa semana.`
+    : `<b class="text-teal-300">Semana ${semISO(sems[st.semSel])}</b> · ${fc(per[0])} al ${fc(per[1])} · <button id="verTodo" class="text-sky-400 underline">ver todo el período</button>`
+  const tiendas = universo().map(l => {
+    const r = { l, pesos: 0, promos: 0, mat: MATERIALES.map(() => 0), pro: PROMOS.map(() => 0) }
+    for (let d = new Date(per[0]); d <= per[1] && d <= AYER; d = mas(d, 1)) {
+      const x = dia(l[0], l[2], d); r.pesos += x.pesos
+      const pm = pesosMat(l[0]); MATERIALES.forEach((_, k) => { r.mat[k] += x.unid * pm[k] * (.6 + hash(l[0] + k + iso(d)) * .8) })
+      const pp = pesosPromo(l[0]); PROMOS.forEach((_, k) => { r.pro[k] += x.tick * .45 * pp[k] * (.5 + hash(iso(d) + k + l[0])) })
+    }
+    r.mat = r.mat.map(Math.round); r.pro = r.pro.map(v => Math.round(v)); r.promos = r.pro.reduce((a, b) => a + b, 0)
+    return r
+  })
+  const sel = c => st.locSel.has(c) ? 'fila-sel' : ''
+  const td = (v, mx, extra = '') => `<td class="px-2 py-1 text-center ${extra}" style="color:${v ? semaforo(v / mx) : ''}">${v ? v.toLocaleString('es-AR') : ''}</td>`
+  const cab = (id, txt, al = 'text-center') => `<th data-o="${id}" class="cursor-pointer border-b-2 border-red-700/70 px-2 py-1.5 ${al} font-semibold">${txt}${ORDEN[id.split(':')[0]] === id ? ' ▾' : ''}</th>`
+  const ordenar = (tabla, val) => [...tiendas].sort((a, b) => val(b, ORDEN[tabla]) - val(a, ORDEN[tabla]))
+
+  // 1) tienda · promos · venta
+  const f1 = ordenar('t1', (r, o) => o === 't1:promos' ? r.promos : r.pesos)
+  const mxV = Math.max(...tiendas.map(r => r.pesos)), mxP = Math.max(...tiendas.map(r => r.promos))
+  $('t1').innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th>${cab('t1:promos', 'PROMOS', 'text-right')}${cab('t1:venta', 'VENTA', 'text-right')}</tr></thead>
+    <tbody>${f1.map((r, i) => `<tr data-l="${r.l[0]}" class="cursor-pointer ${i % 2 ? 'bg-white/[.03]' : ''} ${sel(r.l[0])}"><td class="px-2 py-1 font-semibold">${r.l[1]}</td><td class="px-2 py-1 text-right">${r.promos}</td><td class="px-2 py-1 text-right" style="color:${semaforo(r.pesos / mxV)}">${money(r.pesos)}</td></tr>`).join('')}</tbody>
+    <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td><td class="px-2 py-1 text-right">${f1.reduce((a, r) => a + r.promos, 0)}</td><td class="px-2 py-1 text-right">${money(f1.reduce((a, r) => a + r.pesos, 0))}</td></tr></tfoot>`
+
+  // 2) unidades por material
+  const totM = r => r.mat.reduce((a, b) => a + b, 0)
+  const f2 = ordenar('t2', (r, o) => o === 't2:total' ? totM(r) : r.mat[+o.split(':')[1]])
+  const mxM = MATERIALES.map((_, k) => Math.max(1, ...tiendas.map(r => r.mat[k]))), mxTM = Math.max(...tiendas.map(totM))
+  $('t2').innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th>${MATERIALES.map((m, k) => cab('t2:' + k, m)).join('')}${cab('t2:total', 'Total')}</tr></thead>
+    <tbody>${f2.map((r, i) => `<tr data-l="${r.l[0]}" class="cursor-pointer ${i % 2 ? 'bg-white/[.03]' : ''} ${sel(r.l[0])}"><td class="px-2 py-1 font-semibold">${r.l[1]}</td>${r.mat.map((v, k) => td(v, mxM[k], 'border-l border-red-900/40')).join('')}${td(totM(r), mxTM, 'border-l border-red-900/40 font-bold')}</tr>`).join('')}</tbody>
+    <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td>${MATERIALES.map((_, k) => `<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + r.mat[k], 0).toLocaleString('es-AR')}</td>`).join('')}<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + totM(r), 0).toLocaleString('es-AR')}</td></tr></tfoot>`
+
+  // 3) promos por tipo
+  const f3 = ordenar('t3', (r, o) => o === 't3:total' ? r.promos : r.pro[+o.split(':')[1]])
+  const mxPr = PROMOS.map((_, k) => Math.max(1, ...tiendas.map(r => r.pro[k])))
+  $('t3').innerHTML = `<thead class="text-slate-200"><tr><th class="border-b-2 border-red-700/70 px-2 py-1.5 text-left">TIENDA</th>${PROMOS.map((m, k) => cab('t3:' + k, m)).join('')}${cab('t3:total', 'Total')}</tr></thead>
+    <tbody>${f3.map((r, i) => `<tr data-l="${r.l[0]}" class="cursor-pointer ${i % 2 ? 'bg-white/[.03]' : ''} ${sel(r.l[0])}"><td class="px-2 py-1 font-semibold">${r.l[1]}</td>${r.pro.map((v, k) => td(v, mxPr[k], 'border-l border-red-900/40')).join('')}${td(r.promos, mxP, 'border-l border-red-900/40 font-bold')}</tr>`).join('')}</tbody>
+    <tfoot class="font-bold"><tr class="border-t border-white/20"><td class="px-2 py-1">Total</td>${PROMOS.map((_, k) => `<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + r.pro[k], 0)}</td>`).join('')}<td class="px-2 py-1 text-center">${tiendas.reduce((a, r) => a + r.promos, 0)}</td></tr></tfoot>`
+
+  for (const t of ['t1', 't2', 't3']) {
+    for (const tr of $(t).querySelectorAll('tr[data-l]')) tr.onclick = () => { const c = tr.dataset.l; st.locSel.has(c) ? st.locSel.delete(c) : (st.locSel.clear(), st.locSel.add(c)); render(); window.scrollTo({ top: $('calTit').getBoundingClientRect().top + scrollY - 20, behavior: 'smooth' }) }
+    for (const th of $(t).querySelectorAll('th[data-o]')) th.onclick = () => { ORDEN[t] = th.dataset.o; render() }
+  }
+  if ($('verTodo')) $('verTodo').onclick = () => { st.semSel = null; render() }
 }
 render()
 </script>
