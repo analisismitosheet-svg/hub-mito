@@ -93,7 +93,7 @@
           <div class="ml-auto text-right">
             <p class="text-[11px] text-slate-400">Comprobante</p>
             <p class="text-2xl font-black" id="letra">Factura B</p>
-            <p class="text-[11px] text-slate-500">PV 0005 · Lista MINORISTA</p>
+            <p class="text-[11px] text-slate-500">PV 0066 · LISTA1</p>
           </div>
         </div>
       </section>
@@ -268,13 +268,13 @@ document.getElementById('scan').onkeydown = (e) => { if (e.key === 'Enter') { do
 document.querySelectorAll('.tc').forEach((b) => b.onclick = () => { tipo = b.dataset.t; document.querySelectorAll('.tc').forEach((x) => x.classList.toggle('seg-on', x === b)); document.getElementById('boxDoc').classList.toggle('hidden', tipo !== 'id'); pintar() })
 document.querySelector('.tc').classList.add('seg-on')
 
-const ULT = [['B 0005-00001286', '11:42', 64998, 'Consumidor final'], ['A 0005-00000213', '10:15', 231500, 'LA ESQUINA DEL SUR S.R.L.'], ['B 0005-00001285', '09:58', 18999, 'Consumidor final']]
+const ULT = [['B 0066-00001286', '11:42', 64998, 'Consumidor final'], ['A 0066-00000213', '10:15', 231500, 'LA ESQUINA DEL SUR S.R.L.'], ['B 0066-00001285', '09:58', 18999, 'Consumidor final']]
 function pintarUlt() {
   document.getElementById('ultimas').innerHTML = ULT.map(([n, h, t, c]) => `<li class="flex items-center justify-between py-2"><div><p class="font-semibold">${n}</p><p class="text-slate-500">${h} · ${c}</p></div><div class="text-right"><p class="num font-semibold">${fmt(t)}</p><p class="text-[10px] text-emerald-300">CAE ✓</p></div></li>`).join('')
 }
 document.getElementById('emitir').onclick = () => {
   const t = totales(); nro++
-  const num = (tipo === 'id' ? 'A 0005-00000214' : 'B 0005-0000' + nro)
+  const num = (tipo === 'id' ? 'A 0066-00000214' : 'B 0066-0000' + nro)
   document.getElementById('mNum').textContent = (tipo === 'id' ? 'Factura ' : 'Factura ') + num
   document.getElementById('mCae').textContent = '7649' + Math.floor(1e9 + Math.random() * 9e9)
   document.getElementById('mTot').textContent = fmt(t.tot)

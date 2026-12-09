@@ -36,3 +36,4 @@ sql/ordenes_compra_import_contactos.sql
 # Lo genera tsc desde vite.config.ts; Vite lo prefiere al .ts y quedaria desactualizado
 vite.config.js
 vite.config.d.ts
+mockups/_vista/
