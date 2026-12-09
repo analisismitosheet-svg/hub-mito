@@ -13,6 +13,18 @@ const ID = (process.env.DRAGON_API_IDCLIENTE || '').trim().toUpperCase()
 const TOKEN = (process.env.DRAGON_API_TOKEN || '').trim()
 const BASE = process.env.DRAGON_BASE || 'MITO'
 
+// BLINDAJE: este cliente es el de PRODUCCIÓN de MITO (pedidos de franquicias, cancelaciones, OC, tienda).
+// Solo habla con el servicio de M1T0O1 (puerto 8015) y con el cliente de API MITO. Los servicios REST de
+// los locales (9 de Julio, Nuevo Centro…) usan sus propias variables DRAGON_<LOCAL>_* y nunca pasan por acá.
+const URL_MITO = 'http://192.168.0.222:8015/api.Dragonfish'
+const ID_MITO = 'MITO'
+function exigirMito() {
+  if (!ID || !TOKEN) throw new Error('Faltan DRAGON_API_IDCLIENTE / DRAGON_API_TOKEN en puente-sql/.env')
+  if (URL_API !== URL_MITO || ID !== ID_MITO) {
+    throw new Error(`Blindaje Dragon: DRAGON_API_URL / DRAGON_API_IDCLIENTE no son los de MITO (${URL_MITO}, ${ID_MITO}); no se llama a la API`)
+  }
+}
+
 /**
  * Da de alta un pedido de venta. items: [{ art, color, talle, cantidad }]. El precio no se manda:
  * Dragon pone el del artículo en la lista indicada.
@@ -25,7 +37,7 @@ function fechaWcf(iso) {
 }
 
 async function crearPedido({ cliente, lista = 'LISTA2', obs = '', items, fecha, motivo = '', soloArmar = false }) {
-  if (!soloArmar && (!ID || !TOKEN)) throw new Error('Faltan DRAGON_API_IDCLIENTE / DRAGON_API_TOKEN en puente-sql/.env')
+  if (!soloArmar) exigirMito()
   const cuerpo = {
     Cliente: cliente,
     ListaDePrecios: lista,
@@ -68,7 +80,7 @@ async function crearPedido({ cliente, lista = 'LISTA2', obs = '', items, fecha, 
  * descuento = % general del pedido (PorcentajeDescuento). Probado 05/11/2026 con X-0164-99001.
  */
 async function crearPedidoCompra({ base = 'INDOD', numero, proveedor, motivo, condicion, lista = 'LISTA0', fecha, fechaEntrega, obs = '', items, descuento = 0 }) {
-  if (!ID || !TOKEN) throw new Error('Faltan DRAGON_API_IDCLIENTE / DRAGON_API_TOKEN en puente-sql/.env')
+  exigirMito()
   const cuerpo = {
     Letra: 'X',
     PuntoDeVenta: 164,
@@ -121,6 +133,7 @@ const LISTAS_ALTA = new Set(['LISTA2', 'LISTA3', 'EXPOR', 'LISTA1'])
 const CLASIF_ALTA = ['Temporada', 'Linea', 'Material', 'Grupo', 'Familia', 'CategoriaDeArticulo', 'Clasificacion', 'TipodeArticulo', 'Proveedor']
 
 async function llamarIndod(metodo, ruta, cuerpo) {
+  exigirMito()
   const r = await fetch(`${URL_API}/${ruta}`, {
     method: metodo,
     headers: { 'Content-Type': 'application/json', IdCliente: ID, Authorization: TOKEN, BaseDeDatos: BASE_ALTA },
@@ -145,7 +158,7 @@ const codigoOk = (v, max) => typeof v === 'string' && new RegExp(`^[A-Z0-9]{1,${
  * colores/talles = SOLO los nuevos que hay que crear. Devuelve { ok, codigo, pasos: [{ paso, ok, detalle }] }.
  */
 async function crearArticulo(a) {
-  if (!ID || !TOKEN) throw new Error('Faltan DRAGON_API_IDCLIENTE / DRAGON_API_TOKEN en puente-sql/.env')
+  exigirMito()
   const codigo = String(a?.codigo ?? '').trim().toUpperCase()
   if (!codigoOk(codigo, 15)) throw new Error('Código inválido (letras y números, hasta 15)')
   const descripcion = String(a?.descripcion ?? '').trim().toUpperCase()
@@ -218,6 +231,7 @@ async function crearArticulo(a) {
  * vendedor, transportista y clasificación ya resueltos (esas tablas se guardan 10 minutos).
  * ------------------------------------------------------------------------- */
 async function llamarMito(ruta) {
+  exigirMito()
   const r = await fetch(`${URL_API}/${ruta}`, { headers: { IdCliente: ID, Authorization: TOKEN, BaseDeDatos: BASE }, signal: AbortSignal.timeout(20_000) })
   const texto = await r.text()
   let json = null
@@ -240,7 +254,7 @@ async function nombres(tabla) {
 }
 
 async function leerCliente(codigo) {
-  if (!ID || !TOKEN) throw new Error('Faltan DRAGON_API_IDCLIENTE / DRAGON_API_TOKEN en puente-sql/.env')
+  exigirMito()
   const cod = String(codigo ?? '').trim()
   if (!/^[A-Za-z0-9]{1,10}$/.test(cod)) throw new Error('Código de cliente inválido')
   const r = await llamarMito(`Cliente/${encodeURIComponent(cod)}/`)
