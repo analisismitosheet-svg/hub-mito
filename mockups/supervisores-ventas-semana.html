@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supervisores · Ventas por semana</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+  body { background: #0b1020; font-family: system-ui, sans-serif; }
+  .glow { position: fixed; border-radius: 9999px; filter: blur(90px); opacity: .35; pointer-events: none; }
+  .glass { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(14px); }
+  .seg-on { background: rgba(255,255,255,.16); color: #fff; }
+  .num { font-variant-numeric: tabular-nums; }
+  th, td { white-space: nowrap; }
+  .celda { cursor: pointer; transition: outline-color .15s; outline: 2px solid transparent; outline-offset: -2px; }
+  .celda:hover { outline-color: rgba(255,255,255,.5); }
+  .fila-sel td { background: rgba(45,212,191,.10); }
+  input, select { color-scheme: dark; }
+  select { background-color: rgba(15,23,42,.6); }
+  select option { background: #0f172a; color: #e2e8f0; }
+</style>
+</head>
+<body class="min-h-screen text-slate-100">
+<div class="glow" style="width:420px;height:420px;background:#0d9488;top:-120px;left:-120px"></div>
+<div class="glow" style="width:380px;height:380px;background:#6366f1;bottom:-140px;right:-100px"></div>
+
+<main class="relative w-full p-4">
+  <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Maqueta · datos de ejemplo · hoy miércoles 09/12/2026</p>
+
+  <div class="mt-3 flex items-center gap-2 text-xs text-slate-400"><span>Locales</span><span>›</span><span>Supervisores</span><span>›</span><span class="text-slate-200">Semanas</span></div>
+  <div class="mt-2 flex flex-wrap items-center gap-3">
+    <div class="grid h-11 w-11 place-items-center rounded-2xl bg-teal-500/20 text-teal-300">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
+    </div>
+    <div>
+      <h1 class="text-xl font-bold">Supervisores</h1>
+      <p class="text-xs text-slate-400">Venta de Dragon por local, de lunes a domingo</p>
+    </div>
+  </div>
+
+  <!-- pestañas: la nueva es "Semanas" -->
+  <div class="mt-4 glass inline-flex flex-wrap rounded-xl p-0.5 text-xs font-semibold text-slate-300">
+    <button class="rounded-lg px-3 py-1.5">Vendedores</button>
+    <button class="rounded-lg px-3 py-1.5">Zapas CF</button>
+    <button class="rounded-lg px-3 py-1.5">Zapas Converse</button>
+    <button class="rounded-lg px-3 py-1.5">CF Vendedores</button>
+    <button class="rounded-lg px-3 py-1.5">SR</button>
+    <button class="seg-on rounded-lg px-3 py-1.5">Semanas <span class="ml-1 rounded bg-teal-400/30 px-1 text-[10px] text-teal-200">nuevo</span></button>
+  </div>
+
+  <!-- filtros -->
+  <div class="mt-3 flex flex-wrap items-end gap-3 text-xs">
+    <div>
+      <p class="mb-1 text-slate-400">Semanas</p>
+      <div id="fSem" class="glass inline-flex rounded-xl p-0.5 font-semibold">
+        <button data-v="6" class="rounded-lg px-3 py-1.5">Últimas 6</button>
+        <button data-v="8" class="rounded-lg px-3 py-1.5">Últimas 8</button>
+        <button data-v="12" class="rounded-lg px-3 py-1.5">Últimas 12</button>
+      </div>
+    </div>
+    <div>
+      <p class="mb-1 text-slate-400">Medida</p>
+      <div id="fMed" class="glass inline-flex rounded-xl p-0.5 font-semibold">
+        <button data-v="pesos" class="rounded-lg px-3 py-1.5">$ venta</button>
+        <button data-v="unid" class="rounded-lg px-3 py-1.5">Unidades</button>
+        <button data-v="tick" class="rounded-lg px-3 py-1.5">Tickets</button>
+        <button data-v="prom" class="rounded-lg px-3 py-1.5">Ticket prom.</button>
+      </div>
+    </div>
+    <div>
+      <p class="mb-1 text-slate-400">Color de las celdas</p>
+      <div id="fCmp" class="glass inline-flex rounded-xl p-0.5 font-semibold">
+        <button data-v="ant" class="rounded-lg px-3 py-1.5">vs semana anterior</button>
+        <button data-v="anio" class="rounded-lg px-3 py-1.5">vs misma semana 2025</button>
+        <button data-v="obj" class="rounded-lg px-3 py-1.5">vs objetivo</button>
+      </div>
+    </div>
+    <div>
+      <p class="mb-1 text-slate-400">Locales</p>
+      <div id="fGrp" class="glass inline-flex rounded-xl p-0.5 font-semibold">
+        <button data-v="todos" class="rounded-lg px-3 py-1.5">Todos</button>
+        <button data-v="indo" class="rounded-lg px-3 py-1.5">Indonesia</button>
+        <button data-v="cf" class="rounded-lg px-3 py-1.5">Captain Fin</button>
+        <button data-v="web" class="rounded-lg px-3 py-1.5">WEB</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- KPIs -->
+  <div id="kpis" class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"></div>
+
+  <div class="mt-4 grid gap-4 xl:grid-cols-[1fr_380px]">
+    <!-- matriz local × semana -->
+    <section class="glass rounded-2xl p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-bold">Local × semana</h2>
+        <p class="text-[11px] text-slate-400">Tocá un local para ver su detalle · la semana en curso va hasta ayer y se compara contra los mismos días</p>
+      </div>
+      <div class="mt-2 overflow-x-auto">
+        <table class="num w-full text-xs">
+          <thead id="thead" class="text-slate-400"></thead>
+          <tbody id="tbody"></tbody>
+          <tfoot id="tfoot" class="font-bold"></tfoot>
+        </table>
+      </div>
+      <div class="mt-2 flex items-center gap-2 text-[11px] text-slate-400">
+        <span>−20 %</span>
+        <span class="h-2 w-40 rounded" style="background:linear-gradient(90deg,#dc2626,#334155,#16a34a)"></span>
+        <span>+20 %</span>
+      </div>
+    </section>
+
+    <!-- detalle del local -->
+    <section class="glass rounded-2xl p-3">
+      <div class="flex items-center justify-between">
+        <h2 id="detTit" class="text-sm font-bold"></h2>
+        <span id="detSub" class="text-[11px] text-slate-400"></span>
+      </div>
+      <svg id="graf" viewBox="0 0 360 170" class="mt-2 w-full"></svg>
+      <div class="mt-1 flex gap-3 text-[11px] text-slate-400">
+        <span class="flex items-center gap-1"><span class="h-0.5 w-4 bg-teal-300"></span>2026</span>
+        <span class="flex items-center gap-1"><span class="h-0.5 w-4 border-t border-dashed border-slate-400"></span>2025</span>
+        <span class="flex items-center gap-1"><span class="h-0.5 w-4 bg-amber-400"></span>Objetivo</span>
+      </div>
+      <h3 class="mt-4 text-xs font-bold text-slate-300">Semana elegida por día</h3>
+      <div id="dias" class="mt-2 space-y-1.5"></div>
+      <h3 class="mt-4 text-xs font-bold text-slate-300">Top vendedores de la semana</h3>
+      <div id="vend" class="mt-2 space-y-1 text-xs"></div>
+    </section>
+  </div>
+
+  <!-- ranking semana elegida -->
+  <section class="glass mt-4 rounded-2xl p-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="rankTit" class="text-sm font-bold"></h2>
+      <p class="text-[11px] text-slate-400">Barra = venta · número de la derecha = variación del color elegido</p>
+    </div>
+    <div id="rank" class="mt-3 grid gap-x-6 gap-y-1.5 md:grid-cols-2"></div>
+  </section>
+</main>
+
+<script>
+// ---------- datos de ejemplo ----------
+let seed = 7
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+const LOCALES = [
+  ['9JUL', '9 de Julio', 'indo', 1.25], ['FLORIDA', 'Florida', 'indo', 1.1], ['SFE', 'Santa Fe', 'indo', .95],
+  ['CABILDO', 'Cabildo', 'indo', .9], ['QUILMES', 'Quilmes', 'indo', .8], ['LOMAS', 'Lomas', 'indo', .75],
+  ['MORENO', 'Moreno', 'indo', .6], ['CFD', 'CF Dot', 'cf', .7], ['CFPO', 'CF Portal', 'cf', .55],
+  ['CFR4', 'CF Ruta 4', 'cf', .5], ['CFR9', 'CF Ruta 9', 'cf', .45], ['CFRA', 'CF Ramos', 'cf', .4],
+  ['WEB', 'WEB', 'web', .85],
+]
+const N = 12
+// semanas ISO, la última es la 50 (07/12 al 13/12) en curso: lunes y martes cargados
+const lunes = n => { const d = new Date(2026, 11, 7); d.setDate(d.getDate() - 7 * (N - 1 - n)); return d }
+const fmt = d => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`
+const SEMANAS = Array.from({ length: N }, (_, i) => {
+  const l = lunes(i), dom = new Date(l); dom.setDate(l.getDate() + 6)
+  return { n: 39 + i, desde: fmt(l), hasta: fmt(dom), parcial: i === N - 1 }
+})
+const ESTAC = [1, .97, 1.02, 1.05, .98, 1.08, 1.12, 1.2, 1.1, 1.18, 1.32, 1.4] // sube hacia diciembre
+const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
+const PESO_DIA = [.11, .11, .12, .13, .17, .23, .13]
+const datos = {}
+for (const [cod, , , peso] of LOCALES) {
+  datos[cod] = SEMANAS.map((s, i) => {
+    const base = 9_500_000 * peso * ESTAC[i] * (.88 + rnd() * .24)
+    const frac = s.parcial ? PESO_DIA[0] + PESO_DIA[1] : 1
+    const pesos = base * frac
+    const tick = Math.round(pesos / (31000 + rnd() * 9000))
+    const unid = Math.round(tick * (1.5 + rnd() * .5))
+    const anio = base * frac * (.78 + rnd() * .3) / 1.35 * 1.35 // misma semana 2025 llevada a la misma escala
+    const obj = base * (1.0 + rnd() * .12) * frac
+    return { pesos, tick, unid, anio, obj }
+  })
+}
+
+// ---------- estado ----------
+const st = { sem: 8, med: 'pesos', cmp: 'ant', grp: 'todos', local: '9JUL', semSel: N - 1 }
+const $ = id => document.getElementById(id)
+const money = v => '$ ' + Math.round(v).toLocaleString('es-AR')
+const mill = v => '$ ' + (v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' M'
+const val = (r, m = st.med) => m === 'prom' ? r.pesos / r.tick : r[m]
+const show = (v, m = st.med) => m === 'pesos' ? mill(v) : m === 'prom' ? money(v) : Math.round(v).toLocaleString('es-AR')
+const pct = v => (v >= 0 ? '+' : '') + (v * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' %'
+const locVis = () => LOCALES.filter(l => st.grp === 'todos' || l[2] === st.grp)
+const sumar = (cods, i) => {
+  const t = { pesos: 0, tick: 0, unid: 0, anio: 0, obj: 0 }
+  for (const c of cods) for (const k in t) t[k] += datos[c][i][k]
+  return t
+}
+// variación según "Color de las celdas"; la semana en curso se compara con los mismos días (lun–mar)
+function vari(serie, i) {
+  const r = serie[i]
+  if (st.cmp === 'obj') return r.pesos / r.obj - 1
+  if (st.cmp === 'anio') return st.med === 'pesos' || st.med === 'prom' ? r.pesos / r.anio - 1 : (r.pesos / r.anio - 1) * .8
+  if (i === 0) return null
+  const p = serie[i - 1], ajuste = r === serie[N - 1] ? PESO_DIA[0] + PESO_DIA[1] : 1
+  const prev = val(p) * (st.med === 'prom' ? 1 : ajuste)
+  return val(r) / prev - 1
+}
+function color(v) {
+  if (v == null) return 'transparent'
+  const t = Math.max(-1, Math.min(1, v / .2))
+  return t >= 0 ? `rgba(22,163,74,${.12 + t * .55})` : `rgba(220,38,38,${.12 - t * .55})`
+}
+
+// ---------- render ----------
+function seg(id, key) {
+  for (const b of $(id).children) {
+    b.classList.toggle('seg-on', b.dataset.v == st[key])
+    b.onclick = () => { st[key] = key === 'sem' ? +b.dataset.v : b.dataset.v; if (key === 'grp' && !locVis().some(l => l[0] === st.local)) st.local = locVis()[0][0]; render() }
+  }
+}
+function render() {
+  seg('fSem', 'sem'); seg('fMed', 'med'); seg('fCmp', 'cmp'); seg('fGrp', 'grp')
+  const idx = Array.from({ length: st.sem }, (_, k) => N - st.sem + k)
+  if (!idx.includes(st.semSel)) st.semSel = N - 1
+  const locs = locVis(), cods = locs.map(l => l[0])
+  const tot = SEMANAS.map((_, i) => sumar(cods, i))
+
+  // KPIs: semana en curso (parcial) y última cerrada
+  const ult = N - 2, cur = N - 1
+  const mejor = locs.map(l => [l[1], datos[l[0]][ult].pesos / datos[l[0]][ult - 1].pesos - 1]).sort((a, b) => b[1] - a[1])[0]
+  const kp = [
+    ['Semana ' + SEMANAS[cur].n + ' (en curso)', show(val(tot[cur])), `lun y mar · ${pct(tot[cur].pesos / (tot[cur - 1].pesos * (PESO_DIA[0] + PESO_DIA[1])) - 1)} vs lun–mar sem. ${SEMANAS[cur - 1].n}`, 'text-teal-300'],
+    ['Semana ' + SEMANAS[ult].n + ' (cerrada)', show(val(tot[ult])), `${pct(tot[ult].pesos / tot[ult - 1].pesos - 1)} vs semana anterior`, 'text-sky-300'],
+    ['vs misma semana 2025', pct(tot[ult].pesos / tot[ult].anio - 1), `sem. ${SEMANAS[ult].n} · 2025: ${mill(tot[ult].anio)}`, 'text-violet-300'],
+    ['Más creció (sem. ' + SEMANAS[ult].n + ')', mejor[0], pct(mejor[1]) + ' vs semana anterior', 'text-amber-300'],
+  ]
+  $('kpis').innerHTML = kp.map(([t, v, s, c]) => `<div class="glass rounded-2xl p-3"><p class="text-[11px] text-slate-400">${t}</p><p class="num mt-1 text-2xl font-bold ${c}">${v}</p><p class="num text-[11px] text-slate-400">${s}</p></div>`).join('')
+
+  // matriz
+  $('thead').innerHTML = `<tr><th class="sticky left-0 bg-[#121a2e] px-2 py-1.5 text-left">Local</th>${idx.map(i => `<th class="px-2 py-1.5 text-right ${i === st.semSel ? 'text-teal-300' : ''}"><div>Sem ${SEMANAS[i].n}${SEMANAS[i].parcial ? '*' : ''}</div><div class="text-[10px] font-normal">${SEMANAS[i].desde}–${SEMANAS[i].hasta}</div></th>`).join('')}<th class="px-2 py-1.5 text-right">Total</th><th class="px-2 py-1.5 text-right">Tend.</th></tr>`
+  $('tbody').innerHTML = locs.map(([cod, nom]) => {
+    const s = datos[cod]
+    const total = st.med === 'prom' ? idx.reduce((a, i) => a + s[i].pesos, 0) / idx.reduce((a, i) => a + s[i].tick, 0) : idx.reduce((a, i) => a + val(s[i]), 0)
+    const spark = idx.slice(0, -1).map(i => s[i].pesos), mx = Math.max(...spark), mn = Math.min(...spark)
+    const pts = spark.map((v, k) => `${k * 50 / (spark.length - 1)},${16 - (v - mn) / (mx - mn || 1) * 14}`).join(' ')
+    return `<tr data-l="${cod}" class="border-t border-white/5 ${cod === st.local ? 'fila-sel' : ''}"><td class="sticky left-0 bg-[#121a2e] px-2 py-1.5 font-semibold">${nom}</td>${idx.map(i => {
+      const v = vari(s, i)
+      return `<td class="celda px-2 py-1.5 text-right" data-i="${i}" style="background:${color(v)}" title="${v == null ? '' : pct(v)}">${show(val(s[i]))}<div class="text-[10px] text-slate-300/80">${v == null ? '—' : pct(v)}</div></td>`
+    }).join('')}<td class="px-2 py-1.5 text-right font-semibold">${show(total)}</td><td class="px-2"><svg width="52" height="18"><polyline points="${pts}" fill="none" stroke="#5eead4" stroke-width="1.5"/></svg></td></tr>`
+  }).join('')
+  $('tfoot').innerHTML = `<tr class="border-t border-white/20"><td class="sticky left-0 bg-[#121a2e] px-2 py-1.5">Total</td>${idx.map(i => { const v = vari(tot, i); return `<td class="px-2 py-1.5 text-right" style="background:${color(v)}">${show(val(tot[i]))}<div class="text-[10px] font-normal text-slate-300/80">${v == null ? '—' : pct(v)}</div></td>` }).join('')}<td></td><td></td></tr>`
+  for (const tr of $('tbody').children) tr.onclick = e => { st.local = tr.dataset.l; const td = e.target.closest('td[data-i]'); if (td) st.semSel = +td.dataset.i; render() }
+
+  // detalle del local
+  const [cod, nom] = locs.find(l => l[0] === st.local)
+  const s = datos[cod], S = SEMANAS[st.semSel]
+  $('detTit').textContent = nom
+  $('detSub').textContent = `Sem ${S.n} · ${S.desde} al ${S.hasta}`
+  const cerr = idx.filter(i => !SEMANAS[i].parcial)
+  const ys = cerr.flatMap(i => [s[i].pesos, s[i].anio, s[i].obj]), ymx = Math.max(...ys) * 1.08, ymn = Math.min(...ys) * .9
+  const X = k => 30 + k * 320 / (cerr.length - 1), Y = v => 150 - (v - ymn) / (ymx - ymn) * 135
+  const linea = (k, st2) => `<polyline points="${cerr.map((i, j) => `${X(j)},${Y(s[i][k])}`).join(' ')}" fill="none" ${st2}/>`
+  $('graf').innerHTML = [0, .5, 1].map(f => { const v = ymn + (ymx - ymn) * f; return `<line x1="30" x2="350" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(255,255,255,.07)"/><text x="0" y="${Y(v) + 3}" font-size="9" fill="#94a3b8">${(v / 1e6).toFixed(1)}M</text>` }).join('')
+    + linea('anio', 'stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1.5"') + linea('obj', 'stroke="#fbbf24" stroke-width="1.2" opacity=".8"') + linea('pesos', 'stroke="#5eead4" stroke-width="2.5"')
+    + cerr.map((i, j) => `<circle cx="${X(j)}" cy="${Y(s[i].pesos)}" r="${i === st.semSel ? 4.5 : 2.5}" fill="#5eead4"/><text x="${X(j)}" y="165" font-size="9" fill="#94a3b8" text-anchor="middle">${SEMANAS[i].n}</text>`).join('')
+
+  const sem = s[st.semSel], dias = S.parcial ? 2 : 7
+  const porDia = PESO_DIA.slice(0, dias).map(p => sem.pesos / (S.parcial ? PESO_DIA[0] + PESO_DIA[1] : 1) * p * (.9 + rnd() * .2))
+  const prevDia = PESO_DIA.slice(0, dias).map(p => s[st.semSel - 1].pesos * p * (.9 + rnd() * .2))
+  const dmx = Math.max(...porDia, ...prevDia)
+  $('dias').innerHTML = porDia.map((v, d) => `<div class="grid grid-cols-[34px_1fr_70px_56px] items-center gap-2 text-xs"><span class="text-slate-400">${DIAS[d]}</span><div class="relative h-3 rounded bg-white/5"><div class="absolute h-3 rounded bg-teal-400/70" style="width:${v / dmx * 100}%"></div><div class="absolute top-[-2px] h-4 w-0.5 bg-slate-300" style="left:${prevDia[d] / dmx * 100}%" title="semana anterior"></div></div><span class="num text-right">${mill(v)}</span><span class="num text-right ${v >= prevDia[d] ? 'text-emerald-300' : 'text-rose-300'}">${pct(v / prevDia[d] - 1)}</span></div>`).join('')
+    + (S.parcial ? '<p class="text-[11px] text-slate-500">Semana en curso: de miércoles en adelante todavía no hay venta.</p>' : '') + '<p class="text-[11px] text-slate-500">La rayita es el mismo día de la semana anterior.</p>'
+  const nombres = ['Gómez L.', 'Pereyra M.', 'Sosa A.', 'Ruiz C.', 'Díaz F.']
+  let resto = 1
+  $('vend').innerHTML = nombres.map((n, k) => { const f = k === 4 ? resto * .5 : resto * (.3 + rnd() * .1); resto -= f; return `<div class="flex justify-between border-b border-white/5 py-1"><span>${k + 1}. ${n}</span><span class="num">${mill(sem.pesos * f)} · ${Math.round(sem.tick * f)} tickets</span></div>` }).join('')
+
+  // ranking
+  $('rankTit').textContent = `Ranking semana ${S.n}${S.parcial ? ' (en curso, lun–mar)' : ''} · ${S.desde} al ${S.hasta}`
+  const filas = locs.map(([c, n]) => [n, val(datos[c][st.semSel]), vari(datos[c], st.semSel)]).sort((a, b) => b[1] - a[1])
+  const rmx = filas[0][1]
+  $('rank').innerHTML = filas.map(([n, v, d], k) => `<div class="grid grid-cols-[18px_96px_1fr_92px_64px] items-center gap-2 text-xs"><span class="text-slate-500">${k + 1}</span><span class="truncate font-semibold">${n}</span><div class="h-3 rounded bg-white/5"><div class="h-3 rounded bg-indigo-400/70" style="width:${v / rmx * 100}%"></div></div><span class="num text-right">${show(v)}</span><span class="num text-right ${d == null ? '' : d >= 0 ? 'text-emerald-300' : 'text-rose-300'}">${d == null ? '—' : pct(d)}</span></div>`).join('')
+}
+render()
+</script>
+</body>
+</html>
