@@ -75,6 +75,16 @@
         <div id="lotes" class="mt-1 grid gap-2 sm:grid-cols-2 2xl:grid-cols-4"></div>
       </div>
     </div>
+
+    <div id="obsBox" class="mt-3 rounded-xl border p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-semibold text-slate-200">Observación del remito en Dragon <span class="font-normal text-slate-400">· se copia de la transferencia</span>
+          <span id="obsUrg" class="ml-2 hidden rounded-md bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white">URGENTE · CLIENTE</span></span>
+        <span class="flex items-center gap-3"><button id="obsAuto" class="hidden text-orange-300 hover:underline">Volver a la de la transferencia</button><span id="obsCont" class="num text-slate-500"></span></span>
+      </div>
+      <input id="obs" maxlength="200" class="mt-1.5 block w-full rounded-lg border border-white/10 bg-slate-950/50 px-3 py-2.5 text-sm font-bold uppercase tracking-wide focus:outline-none focus:ring-2 focus:ring-orange-400/50">
+      <p class="mt-1 text-[11px] text-slate-500">Va tal cual en el campo Observación del remito. Si tildás varias transferencias se juntan con « / » (las urgentes primero). La firma del hub (quién lo hizo) va aparte, al final.</p>
+    </div>
   </section>
 
   <!-- 2. Lo que pidieron -->
@@ -196,14 +206,18 @@
 <script>
 const LOCALES = { NCEND2: 'Nuevo Centro', VCPD: 'Villa Carlos Paz', RIVERAD: 'Rivera' }
 const LOTES = [
-  { id: 1, dest: 'NCEND2', nom: '261209 - VENTA DIARIA', fecha: '09/12 07:10', por: 'Automático' },
-  { id: 2, dest: 'NCEND2', nom: '261208 - CASCADA 08-12', fecha: '08/12 21:00', por: 'Automático' },
-  { id: 3, dest: 'NCEND2', nom: '261205 - CYBER ZAPAS', fecha: '05/12 16:42', por: 'Sofía (Compras)' },
-  { id: 4, dest: 'VCPD', nom: '261209 - VENTA DIARIA', fecha: '09/12 07:10', por: 'Automático' },
-  { id: 5, dest: 'RIVERAD', nom: '261207 - CASCADA 07-12', fecha: '07/12 21:00', por: 'Automático' },
+  { id: 6, dest: 'NCEND2', nom: '261209 - REPARTO MANUAL', fecha: '09/12 10:25', por: 'Mayorista', obs: 'MERCADERIA URGENTE PARA CLIENTE 01140 ARGENTINA S.R.L.' },
+  { id: 1, dest: 'NCEND2', nom: '261209 - VENTA DIARIA', fecha: '09/12 07:10', por: 'Automático', obs: 'REPO DIARIA (08/12)' },
+  { id: 2, dest: 'NCEND2', nom: '261208 - CASCADA 08-12', fecha: '08/12 21:00', por: 'Automático', obs: 'CASCADA 08-12' },
+  { id: 3, dest: 'NCEND2', nom: '261205 - CYBER ZAPAS', fecha: '05/12 16:42', por: 'Sofía (Compras)', obs: '' },
+  { id: 4, dest: 'VCPD', nom: '261209 - VENTA DIARIA', fecha: '09/12 07:10', por: 'Automático', obs: 'REPO DIARIA (08/12)' },
+  { id: 5, dest: 'RIVERAD', nom: '261207 - CASCADA 07-12', fecha: '07/12 21:00', por: 'Automático', obs: 'CASCADA 07-12' },
 ]
+const urgente = (o) => /URGENTE|CLIENTE/i.test(o || '')
 // lote, art, descripción, color, talle, pedido, stock en 9 de Julio
 const ITEMS = [
+  [6, 'CAM0921', 'CAMPERA ROMPEVIENTO', 'NEGRO', 'XL', 3, 5],
+  [6, 'BUZ0789', 'BUZO CANGURO FRISA', 'GRIS MELANGE', 'XL', 2, 3],
   [1, 'REM0110', 'REMERA BÁSICA ALGODÓN', 'AZUL', 'M', 4, 14],
   [1, 'REM0110', 'REMERA BÁSICA ALGODÓN', 'AZUL', 'L', 3, 9],
   [1, 'BUZ0789', 'BUZO CANGURO FRISA', 'GRIS MELANGE', 'L', 2, 6],
@@ -222,7 +236,7 @@ const ITEMS = [
 ]
 const NO_PEDIDOS = [['MED0007', 'MEDIAS SOQUETE X3', 'BLANCO', 'U'], ['CIN0101', 'CINTO CUERO', 'MARRÓN', '95']]
 
-let dest = 'NCEND2', sel = new Set([1, 2]), pick = {}, log = [], filtro = 'todos', flashKey = null, flashMal = false, rechazos = 0
+let dest = 'NCEND2', sel = new Set([6, 1]), obsEditada = null, pick = {}, log = [], filtro = 'todos', flashKey = null, flashMal = false, rechazos = 0
 const $ = (id) => document.getElementById(id)
 const sku = (a, c, t) => `${a}|${c}|${t}`
 
@@ -250,8 +264,27 @@ function pintarSel() {
         <span class="grid h-5 w-5 shrink-0 place-items-center rounded-md border ${on ? 'border-orange-400 bg-orange-500 text-white' : 'border-white/30'}">${on ? '✓' : ''}</span>
       </div>
       <p class="mt-1 text-[11px] text-slate-400">${l.fecha} · ${l.por}</p>
+      ${l.obs ? `<p class="mt-1.5 rounded-md px-2 py-1 text-[11px] font-semibold ${urgente(l.obs) ? 'bg-rose-500/20 text-rose-200' : 'bg-white/5 text-slate-300'}">${urgente(l.obs) ? '⚡ ' : ''}${l.obs}</p>` : '<p class="mt-1.5 text-[11px] italic text-slate-500">Sin observación</p>'}
       <p class="mt-1 text-xs"><b class="num">${u}</b> unid. · ${its.length} renglones</p></button>`
   }).join('')
+  pintarObs()
+}
+
+// La observación del remito en Dragon = la de las transferencias tildadas (urgentes primero)
+const MAX_OBS = 200
+function obsAuto() {
+  const ls = LOTES.filter((l) => l.dest === dest && sel.has(l.id) && l.obs).sort((a, b) => urgente(b.obs) - urgente(a.obs))
+  return [...new Set(ls.map((l) => l.obs))].join(' / ')
+}
+const obsRemito = () => (obsEditada ?? obsAuto()).slice(0, MAX_OBS)
+function pintarObs() {
+  const v = obsRemito(), el = $('obs')
+  if (document.activeElement !== el) el.value = v
+  $('obsCont').textContent = `${v.length}/${MAX_OBS}`
+  $('obsAuto').classList.toggle('hidden', obsEditada === null)
+  const u = urgente(v)
+  $('obsBox').className = `mt-3 rounded-xl border p-3 ${u ? 'border-rose-400/50 bg-rose-500/10' : 'border-white/10 bg-white/5'}`
+  $('obsUrg').classList.toggle('hidden', !u)
 }
 
 function pintar() {
@@ -295,7 +328,8 @@ function pintar() {
   $('kPick').textContent = pk; $('kPed').textContent = ped; $('kComp').textContent = `${comp}/${rs.length}`
   $('kFalta').textContent = ped - pk; $('kMal').textContent = rechazos
   $('pieUni').textContent = pk
-  $('pieDest').textContent = `9 de Julio → ${LOCALES[dest]} · ${[...sel].filter((id) => LOTES.find((l) => l.id === id).dest === dest).length} transferencia(s)`
+  $('pieDest').innerHTML = `9 de Julio → ${LOCALES[dest]} · ${[...sel].filter((id) => LOTES.find((l) => l.id === id).dest === dest).length} transferencia(s)` +
+    (obsRemito() ? ` · <span class="${urgente(obsRemito()) ? 'font-bold text-rose-300' : ''}">${obsRemito()}</span>` : '')
   $('pieEstado').innerHTML = !ped ? '' : pk === ped ? '<span class="text-emerald-300">✓ completo</span>' : `<span class="text-amber-300">faltan ${ped - pk}</span>`
   $('cerrar').disabled = pk === 0
 
@@ -363,7 +397,9 @@ $('log').onclick = (e) => {
   const b = e.target.closest('[data-u]'); if (!b) return
   const x = log[+b.dataset.u]; pick[x.k] = Math.max(0, (pick[x.k] || 0) - 1); log.splice(+b.dataset.u, 1); pintar()
 }
-$('dest').onchange = (e) => { dest = e.target.value; sel = new Set(LOTES.filter((l) => l.dest === dest).map((l) => l.id)); pintarSel(); pintar() }
+$('obs').oninput = (e) => { obsEditada = e.target.value.toUpperCase(); pintarObs() }
+$('obsAuto').onclick = () => { obsEditada = null; $('obs').blur(); pintarObs() }
+$('dest').onchange = (e) => { dest = e.target.value; obsEditada = null; sel = new Set(LOTES.filter((l) => l.dest === dest).map((l) => l.id)); pintarSel(); pintar() }
 $('lotes').onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; const id = +b.dataset.l; sel.has(id) ? sel.delete(id) : sel.add(id); pintarSel(); pintar() }
 $('filtros').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { filtro = b.dataset.f; pintar() } }
 $('buscar').oninput = pintar
@@ -374,6 +410,10 @@ $('cerrar').onclick = () => {
   $('mCuerpo').innerHTML = `
     <p class="text-lg font-bold">Cruce antes de remitir</p>
     <p class="text-xs text-slate-400">9 de Julio → ${LOCALES[dest]}</p>
+    <div class="mt-3 rounded-xl border px-3 py-2 ${urgente(obsRemito()) ? 'border-rose-400/50 bg-rose-500/15' : 'border-white/10 bg-white/5'}">
+      <p class="text-[10px] uppercase tracking-wide text-slate-400">Observación en Dragon</p>
+      <p class="text-sm font-bold">${obsRemito() || '<span class="font-normal italic text-slate-500">(sin observación)</span>'}</p>
+    </div>
     <div class="mt-4 grid grid-cols-3 gap-2 text-center">
       <div class="rounded-xl bg-white/5 p-3"><p class="num text-2xl font-black">${rs.reduce((s, r) => s + r.ped, 0)}</p><p class="text-[11px] text-slate-400">pedidas</p></div>
       <div class="rounded-xl bg-emerald-500/10 p-3"><p class="num text-2xl font-black text-emerald-300">${pk}</p><p class="text-[11px] text-slate-400">van en el remito</p></div>
@@ -398,6 +438,7 @@ $('cerrar').onclick = () => {
       <div class="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-500/20 text-2xl text-emerald-300">✓</div>
       <p class="mt-2 text-xl font-bold">R 0065-00011365</p>
       <p class="text-sm text-slate-400">9 de Julio → ${LOCALES[dest]} · ${pk} unid.</p>
+      ${obsRemito() ? `<p class="mx-auto mt-2 inline-block rounded-md bg-white/10 px-2 py-1 text-xs font-semibold">Obs.: ${obsRemito()}</p>` : ''}
       <p class="mx-auto mt-3 max-w-md text-xs text-slate-400">Las transferencias quedaron marcadas: ✓ ${rs.filter((r) => r.pk >= r.ped).length} renglones hechos${faltan.length ? `, ✕ ${faltan.length} con faltante` : ''}. ${LOCALES[dest]} lo ve en Remitos entre locales.</p>
       <div class="mt-4 grid grid-cols-2 gap-2 text-sm font-semibold"><button class="glass rounded-xl py-3">🖨 Imprimir remito y etiquetas</button><button onclick="location.reload()" class="rounded-xl bg-orange-500/90 py-3 text-white">Nuevo remito</button></div></div>`
   }
