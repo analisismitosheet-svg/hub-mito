@@ -36,16 +36,16 @@ http
     try {
       const body = JSON.parse(cuerpo || '{}')
       const pedido = { ...body, accion: 'factura_local', local: body.local || '9DEJULIO', usuario: 'mock' }
-      if (body.op === 'emitir') pedido.seco = true
+      if (body.op === 'emitir' || body.op === 'remitir') pedido.seco = true
       const r = await fetch(PUENTE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Puente-Token': token },
         body: JSON.stringify(pedido),
       })
       const j = await r.json().catch(() => null)
-      if (body.op === 'emitir' && j?.seco) {
+      if ((body.op === 'emitir' || body.op === 'remitir') && j?.seco) {
         res.statusCode = 200
-        return res.end(JSON.stringify({ ok: false, error: `Modo prueba: NO se emitió. Dragon hubiera recibido ${j.cuerpo.FacturaDetalle.length} renglón(es) y ${j.cuerpo.ValoresDetalle.length} pago(s).` }))
+        return res.end(JSON.stringify({ ok: false, error: `Modo prueba: NO se emitió. Dragon hubiera recibido ${j.cuerpo.FacturaDetalle.length} renglón(es)${j.cuerpo.ValoresDetalle ? ` y ${j.cuerpo.ValoresDetalle.length} pago(s)` : ` para ${j.cuerpo.Cliente} (PV ${j.cuerpo.PuntoDeVenta})`}.` }))
       }
       res.statusCode = r.ok ? 200 : r.status === 400 ? 400 : 502
       res.end(JSON.stringify(j))

@@ -8,6 +8,8 @@
  *   POST /api/sql/factura-local { op: 'buscar', local?, texto }          -> artículos por código / descripción (mientras escriben)
  *   POST /api/sql/factura-local { op: 'facturas', local?, desde, hasta } -> facturas y NC electrónicas del local
  *   POST /api/sql/factura-local { op: 'factura', local?, codigo }        -> una factura emitida (para el PDF)
+ *   Remitos a otros locales (permiso locales.remitos.view): op 'remito_datos' | 'remitos' (desde, hasta) |
+ *   'remito_detalle' (codigo) | 'remitir' (clave, remito). 'buscar' y 'articulo' sirven a las dos pantallas.
  *
  * El local lo decide el servidor: un usuario de local usa SIEMPRE el suyo (usuarios.local); solo el admin elige.
  * Acción propia del Puente: { accion: 'factura_local' } → puente-sql/facturacion-locales.js.
@@ -28,7 +30,11 @@ type Res = {
 }
 
 const PERMISO = 'locales.facturacion.view'
-const OPS = new Set(['datos', 'articulo', 'cliente', 'emitir', 'buscar', 'facturas', 'factura'])
+const PERMISO_REMITOS = 'locales.remitos.view'
+const OPS = new Set(['datos', 'articulo', 'cliente', 'emitir', 'buscar', 'facturas', 'factura', 'caja', 'remito_datos', 'remitos', 'remito_detalle', 'remitir'])
+const OPS_REMITO = new Set(['remito_datos', 'remitos', 'remito_detalle', 'remitir'])
+/** buscar y articulo los usan las dos pantallas */
+const OPS_COMUNES = new Set(['buscar', 'articulo'])
 
 async function urlDestino(): Promise<string> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL
@@ -75,15 +81,17 @@ export default async function handler(req: Req, res: Res) {
   res.setHeader('Cache-Control', 'no-store')
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
 
+  const b = (typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}) as Record<string, unknown>
+  const op = typeof b.op === 'string' ? b.op : ''
+  if (!OPS.has(op)) return res.status(400).json({ error: 'Operación desconocida' })
+  const permisos = OPS_COMUNES.has(op) ? [PERMISO, PERMISO_REMITOS] : OPS_REMITO.has(op) ? [PERMISO_REMITOS] : [PERMISO]
+
   const token = tokenDe(req.headers.authorization as string | undefined)
-  if (!token || !(await autorizado(token, [PERMISO]))) return res.status(401).json({ error: 'No autorizado' })
+  if (!token || !(await autorizado(token, permisos))) return res.status(401).json({ error: 'No autorizado' })
   const perfil = await perfilDe(token)
   if (!perfil) return res.status(401).json({ error: 'No autorizado' })
   const esAdmin = perfil.es_admin === true || perfil.rol === 'administrador' || (perfil.roles ?? []).includes('administrador')
 
-  const b = (typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body ?? {}) as Record<string, unknown>
-  const op = typeof b.op === 'string' ? b.op : ''
-  if (!OPS.has(op)) return res.status(400).json({ error: 'Operación desconocida' })
   const pedido = typeof b.local === 'string' ? b.local.trim().toUpperCase() : ''
   const local = esAdmin ? pedido : (perfil.local ?? '').toUpperCase()
   if (!local) return res.status(400).json({ error: esAdmin ? 'Elegí el local' : 'Tu usuario no tiene local asignado' })
@@ -97,9 +105,14 @@ export default async function handler(req: Req, res: Res) {
   if (op === 'articulo') cuerpo.codigo = typeof b.codigo === 'string' ? b.codigo.slice(0, 60) : ''
   if (op === 'cliente') cuerpo.cuit = typeof b.cuit === 'string' ? b.cuit.slice(0, 20) : ''
   if (op === 'buscar') cuerpo.texto = typeof b.texto === 'string' ? b.texto.slice(0, 40) : ''
-  if (op === 'facturas') {
+  if (op === 'facturas' || op === 'remitos' || op === 'caja') {
     cuerpo.desde = typeof b.desde === 'string' ? b.desde.slice(0, 10) : ''
     cuerpo.hasta = typeof b.hasta === 'string' ? b.hasta.slice(0, 10) : ''
+  }
+  if (op === 'remito_detalle') cuerpo.codigo = typeof b.codigo === 'string' ? b.codigo.slice(0, 40) : ''
+  if (op === 'remitir') {
+    cuerpo.clave = typeof b.clave === 'string' ? b.clave.slice(0, 64) : ''
+    cuerpo.remito = b.remito && typeof b.remito === 'object' ? b.remito : {}
   }
   if (op === 'factura') cuerpo.codigo = typeof b.codigo === 'string' ? b.codigo.slice(0, 40) : ''
   if (op === 'emitir') {
@@ -110,15 +123,16 @@ export default async function handler(req: Req, res: Res) {
   const r0 = await postAlPuente(
     destino,
     { headers: { 'Content-Type': 'application/json', 'X-Puente-Token': tokenPuente }, body: JSON.stringify(cuerpo) },
-    { timeoutMs: op === 'emitir' ? 75_000 : 30_000, intentos: 1 },
+    { timeoutMs: op === 'emitir' || op === 'remitir' ? 75_000 : 30_000, intentos: 1 },
   )
   if (!r0.ok) {
-    if (op === 'emitir') {
+    if (op === 'emitir' || op === 'remitir') {
+      const que = op === 'emitir' ? 'la factura' : 'el remito'
       return res.status(502).json({
         error:
           r0.motivo === 'timeout'
-            ? 'Dragon tardó demasiado en contestar. NO la vuelvas a emitir: fijate en Dragon si la factura salió.'
-            : 'No se pudo contactar la PC del SQL (¿está prendida?). La factura no se emitió.',
+            ? `Dragon tardó demasiado en contestar. NO lo vuelvas a mandar: fijate en Dragon si ${que} salió.`
+            : `No se pudo contactar la PC del SQL (¿está prendida?). ${op === 'emitir' ? 'La factura no se emitió' : 'El remito no se generó'}.`,
         dudosa: r0.motivo === 'timeout',
       })
     }

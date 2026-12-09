@@ -8,6 +8,8 @@
 //   POST / { accion: 'factura_local', op: 'buscar',   local, texto }     -> artículos por código / descripción / desc. adicional
 //   POST / { accion: 'factura_local', op: 'facturas', local, desde, hasta } -> facturas y NC electrónicas del local
 //   POST / { accion: 'factura_local', op: 'factura',  local, codigo }    -> una factura en vivo de la API (para el PDF)
+//   Remitos a otros locales (mismo permiso de pantalla aparte, locales.remitos.view):
+//   op 'remito_datos' (destinos, motivos, vendedores) · 'remitos' (desde, hasta) · 'remito_detalle' (codigo) · 'remitir' (clave, remito)
 //
 // Lectura: base del local en las réplicas de esta PC (SOLO LECTURA). Escritura: SOLO por la API REST del local
 // (scripts/dragon-local.js), nunca por SQL y nunca contra el servicio de MITO.
@@ -18,7 +20,7 @@ const LOCALES = {
   // pv: punto de venta de factura electrónica del LOCAL. El servicio REST de 9 de Julio es el de Tiendanube y su sugerido
   // es el 39 (web): sin pedirlo, la factura sale por el 39 y se mezcla con la web (Objetivos y el contador excluyen el 39).
   // pvRemito: talonario de remitos a otros locales.
-  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1', pv: 66, pvRemito: 65 },
+  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1', pv: 66, pvRemito: 65, propio: '9DEJU2' },
 }
 
 const local = (cod) => {
@@ -408,7 +410,7 @@ function crear(deps) {
               CASE WHEN CAST(c.FOBS AS varchar(10)) LIKE 'Hub%' THEN 1 ELSE 0 END AS hub,
               (SELECT SUM(d.FCANT) FROM ${db}.[COMPROBANTEVDET] d WHERE d.CODIGO = c.CODIGO) AS unidades
          FROM ${db}.[COMPROBANTEV] c
-         LEFT JOIN ${db}.[CLI] k ON k.CLCOD = c.FCLIENTE
+         LEFT JOIN ${db}.[CLI] k ON k.CLCOD = c.FPERSON
          LEFT JOIN ${db}.[VEN] v ON v.CLCOD = c.FVEN
         WHERE c.FACTTIPO IN (27, 28) AND c.FFCH >= @d AND c.FFCH <= @h
         ORDER BY c.FFCH DESC, c.HALTAFW DESC`,
@@ -468,6 +470,226 @@ function crear(deps) {
     }
   }
 
+
+  /* ------------------------------ Remitos a otros locales ------------------------------ */
+
+  /** Destinos (los clientes a los que el local remitió en 180 días), motivos (los más usados primero) y vendedores. */
+  async function remitoDatos(body) {
+    const L = local(body.local)
+    const srv = await pool()
+    const db = `[${L.base}].[ZooLogic]`
+    precios(L).catch(() => undefined)
+    const [dest, mot, ven] = await Promise.all([
+      srv.pool.request().input('pv', srv.sql.Int, L.pvRemito).query(
+        `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+         SELECT RTRIM(c.FPERSON) AS cod, RTRIM(MAX(ISNULL(NULLIF(k.CLNOM, ''), c.FCLIENTE))) AS nom, COUNT(*) AS n
+           FROM ${db}.[COMPROBANTEV] c LEFT JOIN ${db}.[CLI] k ON k.CLCOD = c.FPERSON
+          WHERE c.FACTTIPO = 11 AND c.FPTOVEN = @pv AND c.FFCH >= DATEADD(day, -180, GETDATE()) AND RTRIM(c.FPERSON) <> ''
+          GROUP BY c.FPERSON ORDER BY COUNT(*) DESC`,
+      ),
+      srv.pool.request().input('pv', srv.sql.Int, L.pvRemito).query(
+        `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+         SELECT RTRIM(m.MOTCOD) AS cod, RTRIM(m.MOTDES) AS nom, ISNULL(u.n, 0) AS usos
+           FROM ${db}.[MOTIVO] m
+           LEFT JOIN (SELECT MOTIVO, COUNT(*) n FROM ${db}.[COMPROBANTEV] WHERE FACTTIPO = 11 AND FPTOVEN = @pv AND FFCH >= DATEADD(day, -180, GETDATE()) GROUP BY MOTIVO) u
+             ON u.MOTIVO = m.MOTCOD
+          WHERE RTRIM(m.MOTDES) <> '' AND m.MOTDES NOT LIKE 'NO USAR%'
+          ORDER BY ISNULL(u.n, 0) DESC, m.MOTCOD`,
+      ),
+      srv.pool.request().query(
+        `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+         SELECT RTRIM(v.CLCOD) AS cod, RTRIM(v.CLNOM) AS nom
+           FROM ${db}.[COMPROBANTEV] c JOIN ${db}.[VEN] v ON v.CLCOD = c.FVEN
+          WHERE c.FFCH >= DATEADD(day, -60, GETDATE()) AND RTRIM(v.CLCOD) <> '999'
+          GROUP BY v.CLCOD, v.CLNOM ORDER BY v.CLNOM`,
+      ),
+    ])
+    return {
+      local: body.local,
+      nombre: L.nombre,
+      pv: L.pvRemito,
+      destinos: (dest.recordset ?? []).filter((d) => d.cod !== L.propio).map((d) => ({ cod: d.cod, nom: d.nom, usos: Number(d.n) || 0 })),
+      motivos: (mot.recordset ?? []).map((m) => ({ cod: m.cod, nom: m.nom, usos: Number(m.usos) || 0 })),
+      vendedores: (ven.recordset ?? []).map((v) => ({ cod: v.cod, nom: v.nom })),
+    }
+  }
+
+  /** Remitos del local a otros locales entre dos fechas (réplica). */
+  async function remitos(body) {
+    const L = local(body.local)
+    const esFecha = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+    const desde = esFecha(body.desde) ? body.desde : fechaHoy()
+    const hasta = esFecha(body.hasta) ? body.hasta : desde
+    if (hasta < desde) throw new Error('La fecha «hasta» es anterior a «desde»')
+    if ((Date.parse(hasta) - Date.parse(desde)) / 86_400_000 > 93) throw new Error('Elegí un rango de hasta 3 meses')
+    const srv = await pool()
+    const db = `[${L.base}].[ZooLogic]`
+    const r = await srv.pool.request().input('d', srv.sql.Date, desde).input('h', srv.sql.Date, hasta).input('pv', srv.sql.Int, L.pvRemito).query(
+      `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+       SELECT RTRIM(c.CODIGO) AS codigo, c.FPTOVEN AS pv, c.FNUMCOMP AS numero, CONVERT(char(10), c.FFCH, 23) AS fecha, RTRIM(c.HALTAFW) AS hora,
+              RTRIM(c.FPERSON) AS destino, RTRIM(ISNULL(NULLIF(k.CLNOM, ''), c.FCLIENTE)) AS destinoNom, RTRIM(c.MOTIVO) AS motivo, RTRIM(ISNULL(m.MOTDES, '')) AS motivoNom,
+              RTRIM(c.FVEN) AS vendedor, RTRIM(ISNULL(v.CLNOM, '')) AS vendedorNom, c.ANULADO AS anulado, CAST(c.FOBS AS varchar(200)) AS obs,
+              (SELECT SUM(d.FCANT) FROM ${db}.[COMPROBANTEVDET] d WHERE d.CODIGO = c.CODIGO) AS unidades
+         FROM ${db}.[COMPROBANTEV] c
+         LEFT JOIN ${db}.[CLI] k ON k.CLCOD = c.FPERSON
+         LEFT JOIN ${db}.[VEN] v ON v.CLCOD = c.FVEN
+         LEFT JOIN ${db}.[MOTIVO] m ON m.MOTCOD = c.MOTIVO
+        WHERE c.FACTTIPO = 11 AND c.FPTOVEN = @pv AND c.FFCH >= @d AND c.FFCH <= @h
+        ORDER BY c.FFCH DESC, c.HALTAFW DESC`,
+    )
+    return {
+      desde,
+      hasta,
+      remitos: (r.recordset ?? []).map((f) => ({
+        codigo: f.codigo,
+        pv: Number(f.pv),
+        numero: Number(f.numero),
+        fecha: f.fecha,
+        hora: f.hora,
+        destino: f.destino,
+        destinoNom: f.destinoNom,
+        motivo: f.motivo,
+        motivoNom: f.motivoNom,
+        vendedor: f.vendedor,
+        vendedorNom: f.vendedorNom,
+        anulado: f.anulado === true || f.anulado === 1,
+        hub: String(f.obs || '').startsWith('Hub'),
+        obs: String(f.obs || '').trim(),
+        unidades: Number(f.unidades) || 0,
+      })),
+    }
+  }
+
+  /** Renglones de un remito (réplica), para verlo desde la lista. */
+  async function remitoDetalle(body) {
+    const L = local(body.local)
+    const codigo = String(body.codigo || '').trim()
+    if (!/^[0-9A-F]{20,40}$/i.test(codigo)) throw new Error('Código de comprobante inválido')
+    const srv = await pool()
+    const db = `[${L.base}].[ZooLogic]`
+    const r = await srv.pool.request().input('c', srv.sql.VarChar(40), codigo).query(
+      `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+       SELECT RTRIM(d.FART) AS art, RTRIM(d.FTXT) AS des, RTRIM(d.CCOLOR) AS color, RTRIM(d.TALLE) AS talle, d.FCANT AS cantidad
+         FROM ${db}.[COMPROBANTEVDET] d WHERE d.CODIGO = @c ORDER BY d.NROITEM`,
+    )
+    return { items: (r.recordset ?? []).map((x) => ({ ...x, cantidad: Number(x.cantidad) || 0 })) }
+  }
+
+
+  /**
+   * Caja: lo cobrado por forma de pago entre dos fechas, separando lo facturado desde el hub (FOBS «Hub…»)
+   * del total del local en Dragon (tickets del controlador fiscal, facturas electrónicas y sus NC; sin la web).
+   */
+  async function caja(body) {
+    const L = local(body.local)
+    const esFecha = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+    const desde = esFecha(body.desde) ? body.desde : fechaHoy()
+    const hasta = esFecha(body.hasta) ? body.hasta : desde
+    if (hasta < desde) throw new Error('La fecha «hasta» es anterior a «desde»')
+    if ((Date.parse(hasta) - Date.parse(desde)) / 86_400_000 > 93) throw new Error('Elegí un rango de hasta 3 meses')
+    const srv = await pool()
+    const db = `[${L.base}].[ZooLogic]`
+    const r = await srv.pool.request().input('d', srv.sql.Date, desde).input('h', srv.sql.Date, hasta).query(
+      `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+       WITH c AS (
+         SELECT CODIGO, SIGNOMOV, CASE WHEN CAST(FOBS AS varchar(10)) LIKE 'Hub%' THEN 1 ELSE 0 END AS hub
+           FROM ${db}.[COMPROBANTEV]
+          WHERE FFCH >= @d AND FFCH <= @h AND ANULADO = 0 AND FACTTIPO IN (1, 2, 3, 4, 5, 6, 27, 28)
+            AND (RTRIM(FVEN) <> '999' OR CAST(FOBS AS varchar(10)) LIKE 'Hub%')
+       )
+       SELECT RTRIM(v.JJCO) AS cod, RTRIM(ISNULL(MAX(x.CLNOM), MAX(v.JJDE))) AS nom, c.hub,
+              SUM(c.SIGNOMOV * CASE WHEN v.ESVUELTO = 1 THEN -1 ELSE 1 END * v.PESOS) AS monto,
+              COUNT(DISTINCT c.CODIGO) AS comprobantes
+         FROM c JOIN ${db}.[VAL] v ON v.JJNUM = c.CODIGO
+         LEFT JOIN ${db}.[XVAL] x ON x.CLCOD = v.JJCO
+        GROUP BY v.JJCO, c.hub`,
+    )
+    const t = await srv.pool.request().input('d', srv.sql.Date, desde).input('h', srv.sql.Date, hasta).query(
+      `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+       SELECT CASE WHEN CAST(FOBS AS varchar(10)) LIKE 'Hub%' THEN 1 ELSE 0 END AS hub, COUNT(*) AS n, SUM(SIGNOMOV * FTOTAL) AS total
+         FROM ${db}.[COMPROBANTEV]
+        WHERE FFCH >= @d AND FFCH <= @h AND ANULADO = 0 AND FACTTIPO IN (1, 2, 3, 4, 5, 6, 27, 28)
+          AND (RTRIM(FVEN) <> '999' OR CAST(FOBS AS varchar(10)) LIKE 'Hub%')
+        GROUP BY CASE WHEN CAST(FOBS AS varchar(10)) LIKE 'Hub%' THEN 1 ELSE 0 END`,
+    )
+    const formas = new Map()
+    for (const x of r.recordset ?? []) {
+      const f = formas.get(x.cod) ?? { cod: x.cod, nom: x.nom, hub: 0, total: 0 }
+      const m = Math.round((Number(x.monto) || 0) * 100) / 100
+      f.total += m
+      if (x.hub) f.hub += m
+      formas.set(x.cod, f)
+    }
+    const tot = { hub: { comprobantes: 0, total: 0 }, dragon: { comprobantes: 0, total: 0 } }
+    for (const x of t.recordset ?? []) {
+      const n = Number(x.n) || 0
+      const m = Number(x.total) || 0
+      tot.dragon.comprobantes += n
+      tot.dragon.total += m
+      if (x.hub) { tot.hub.comprobantes += n; tot.hub.total += m }
+    }
+    return { desde, hasta, ...tot, formas: [...formas.values()].sort((a, b) => b.hub - a.hub || b.total - a.total) }
+  }
+
+  const remitidos = new Map() // idempotencia de remitos (clave -> respuesta)
+
+  async function remitir(body) {
+    const L = local(body.local)
+    const clave = txt(body.clave, 64)
+    if (!clave) throw new Error('Falta la clave del remito')
+    if (remitidos.has(clave)) return remitidos.get(clave)
+    const r0 = body.remito || {}
+    const destino = txt(r0.destino, 20)
+    if (!destino) throw new Error('Falta el local destino')
+    if (destino === L.propio) throw new Error('No se puede remitir al mismo local')
+    const items = Array.isArray(r0.items) ? r0.items : []
+    if (!items.length || items.length > 200) throw new Error('El remito no tiene artículos')
+    const cuerpo = {
+      Fecha: dragonLocal.fechaWcf(fechaHoy()),
+      Letra: 'R',
+      PuntoDeVenta: L.pvRemito,
+      Cliente: destino,
+      Vendedor: txt(r0.vendedor, 10),
+      ListaDePrecios: L.lista,
+      MonedaComprobante: 'PESOS',
+      Motivo: txt(r0.motivo, 10),
+      Obs: txt(r0.obs, 200),
+      FacturaDetalle: items.map((it, i) => {
+        const cant = Math.round(Number(it.cantidad))
+        if (!(cant > 0 && cant <= 999)) throw new Error(`Cantidad inválida en ${it.articulo}`)
+        return { NroItem: i + 1, Articulo: txt(it.articulo, 40), Color: txt(it.color, 10), Talle: txt(it.talle, 10), Cantidad: cant }
+      }),
+    }
+    if (!cuerpo.Vendedor) throw new Error('Falta quién remite (vendedor)')
+    if (!cuerpo.Motivo) throw new Error('Falta el motivo')
+    if (body.seco === true || process.env.PUENTE_DRAGON_EN_SECO === '1') return { seco: true, cuerpo }
+    remitidos.set(clave, { ok: false, error: 'El remito ya se está generando: esperá y revisá en Dragon antes de reintentar', dudosa: true })
+    let r
+    try {
+      r = await dragonLocal.llamar(L.rest, 'POST', 'Remito/', cuerpo)
+    } catch (e) {
+      remitidos.set(clave, { ok: false, error: `No se pudo hablar con Dragon del local (${e.message}). Revisá en Dragon si el remito salió antes de reintentar.`, dudosa: true })
+      return remitidos.get(clave)
+    }
+    const f = r.json || {}
+    const info = String(r.info || '').split('\\r\\n')[0].slice(0, 400)
+    console.log(`[puente] remito local ${L.rest} ${body.usuario || ''}: ${r.status} R ${f.PuntoDeVenta || ''}-${f.Numero || ''} a ${destino} ${r.ok ? '' : info}`)
+    const res = r.ok
+      ? {
+          ok: true,
+          puntoDeVenta: f.PuntoDeVenta,
+          numero: f.Numero,
+          codigo: f.Codigo || null,
+          destino,
+          unidades: cuerpo.FacturaDetalle.reduce((a, x) => a + x.Cantidad, 0),
+          avisoPv: Number(f.PuntoDeVenta) !== L.pvRemito ? `Dragon lo generó por el punto de venta ${f.PuntoDeVenta} y no por el ${L.pvRemito}: revisalo en Dragon.` : undefined,
+        }
+      : { ok: false, status: r.status, error: info || (r.texto || '').slice(0, 400) || `Dragon respondió ${r.status}` }
+    remitidos.set(clave, res)
+    if (remitidos.size > 500) remitidos.delete(remitidos.keys().next().value)
+    return res
+  }
+
   const emitidas = new Map() // idempotencia: clave del hub -> respuesta (para no facturar dos veces por un reintento)
 
   async function emitir(body) {
@@ -510,6 +732,11 @@ function crear(deps) {
       case 'buscar': return buscar(body)
       case 'facturas': return facturas(body)
       case 'factura': return factura(body)
+      case 'caja': return caja(body)
+      case 'remito_datos': return remitoDatos(body)
+      case 'remitos': return remitos(body)
+      case 'remito_detalle': return remitoDetalle(body)
+      case 'remitir': return remitir(body)
       default: throw new Error('Operación desconocida')
     }
   }

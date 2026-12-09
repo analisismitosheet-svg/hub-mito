@@ -100,6 +100,14 @@ export const buscarCliente = (local: string, cuit: string) => pedir<ClienteDrago
 export const sugerirArticulos = (local: string, texto: string) => pedir<{ resultados: Sugerencia[] }>({ op: 'buscar', local, texto })
 export const listarFacturas = (local: string, desde: string, hasta: string) =>
   pedir<{ desde: string; hasta: string; facturas: FacturaListada[] }>({ op: 'facturas', local, desde, hasta })
+export interface Caja {
+  desde: string
+  hasta: string
+  hub: { comprobantes: number; total: number }
+  dragon: { comprobantes: number; total: number }
+  formas: { cod: string; nom: string; hub: number; total: number }[]
+}
+export const leerCaja = (local: string, desde: string, hasta: string) => pedir<Caja>({ op: 'caja', local, desde, hasta })
 export const leerFactura = (local: string, codigo: string) => pedir<Emitida>({ op: 'factura', local, codigo })
 export const emitirFactura = (local: string, clave: string, factura: FacturaEnvio) => pedir<ResultadoEmision>({ op: 'emitir', local, clave, factura })
 
@@ -351,3 +359,35 @@ export async function pdfFactura(
   linea('Comprobante autorizado por ARCA', 7, 'normal', 'center')
   return doc.output('blob')
 }
+
+/* ------------------------------ Remitos a otros locales ------------------------------ */
+
+export interface DatosRemito {
+  local: string
+  nombre: string
+  pv: number
+  destinos: { cod: string; nom: string; usos: number }[]
+  motivos: { cod: string; nom: string; usos: number }[]
+  vendedores: Vendedor[]
+}
+export interface RemitoListado {
+  codigo: string; pv: number; numero: number; fecha: string; hora: string; destino: string; destinoNom: string
+  motivo: string; motivoNom: string; vendedor: string; vendedorNom: string; anulado: boolean; hub: boolean; obs: string; unidades: number
+}
+export interface RemitoEnvio {
+  destino: string
+  motivo: string
+  vendedor: string
+  obs: string
+  items: { articulo: string; color: string; talle: string; cantidad: number }[]
+}
+export type ResultadoRemito =
+  | { ok: true; puntoDeVenta: number; numero: number; codigo: string | null; destino: string; unidades: number; avisoPv?: string }
+  | { ok: false; error: string; dudosa?: boolean; status?: number }
+
+export const pedirDatosRemito = (local: string) => pedir<DatosRemito>({ op: 'remito_datos', local })
+export const listarRemitos = (local: string, desde: string, hasta: string) => pedir<{ remitos: RemitoListado[] }>({ op: 'remitos', local, desde, hasta })
+export const detalleRemito = (local: string, codigo: string) =>
+  pedir<{ items: { art: string; des: string; color: string; talle: string; cantidad: number }[] }>({ op: 'remito_detalle', local, codigo })
+export const generarRemito = (local: string, clave: string, remito: RemitoEnvio) => pedir<ResultadoRemito>({ op: 'remitir', local, clave, remito })
+export const nombreRemito = (pv: number, numero: number) => `Remito R ${pad(pv, 4)}-${pad(numero, 8)}`

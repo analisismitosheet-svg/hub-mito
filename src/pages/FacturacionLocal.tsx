@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle, CalendarDays, Camera, CheckCircle2, CreditCard, Download, FileText, Loader2, Mail, Minus, Percent, Plus, ReceiptText, RefreshCw, ScanBarcode,
+  AlertTriangle, CalendarDays, Wallet, Camera, CheckCircle2, CreditCard, Download, FileText, Loader2, Mail, Minus, Percent, Plus, ReceiptText, RefreshCw, ScanBarcode,
   Share2, Trash2, X,
 } from 'lucide-react'
 import Layout from '@/components/Layout'
@@ -9,8 +9,8 @@ import EscanerZxing from '@/components/EscanerZxing'
 import { useAuth } from '@/context/AuthContext'
 import {
   LOCALES_FACTURA, buscarArticulo, buscarCliente, calcularPromos, emitirFactura, escribirPesos, esTarjeta, leerPesos, nombreComprobante,
-  leerFactura, listarFacturas, pdfFactura, pedirDatos, pesos, qrPng, renglonesDragon, sugerirArticulos, urlQrArca,
-  type Articulo, type ClienteDragon, type DatosLocal, type Emisor, type Emitida, type FacturaListada, type Linea, type Sugerencia, type Valor,
+  leerCaja, leerFactura, listarFacturas, pdfFactura, pedirDatos, pesos, qrPng, renglonesDragon, sugerirArticulos, urlQrArca,
+  type Articulo, type Caja, type ClienteDragon, type DatosLocal, type Emisor, type Emitida, type FacturaListada, type Linea, type Sugerencia, type Valor,
 } from '@/lib/facturaLocal'
 
 /* ------------------------------------------------------------------ */
@@ -65,7 +65,7 @@ export default function FacturacionLocal() {
   const habilitado = LOCALES_FACTURA.some((l) => l.codigo === local)
   const nombreLocal = LOCALES_FACTURA.find((l) => l.codigo === local)?.nombre ?? local
 
-  const [pestana, setPestana] = useState<'nueva' | 'emitidas'>('nueva')
+  const [pestana, setPestana] = useState<'nueva' | 'emitidas' | 'caja'>('nueva')
   const [datos, setDatos] = useState<DatosLocal | null>(null)
   const [errDatos, setErrDatos] = useState<string | null>(null)
 
@@ -115,6 +115,7 @@ export default function FacturacionLocal() {
     const t = codigo.trim()
     if (t.length < 2 || /[!%]/.test(t) || /^\d{12,14}$/.test(t) || !habilitado) {
       setSugerencias([])
+      setSugiriendo(false)
       return
     }
     let vivo = true
@@ -128,6 +129,7 @@ export default function FacturacionLocal() {
     return () => {
       vivo = false
       clearTimeout(id)
+      setSugiriendo(false)
     }
   }, [codigo, local, habilitado])
 
@@ -347,8 +349,8 @@ export default function FacturacionLocal() {
           <span>En prueba. Cada factura que emitís es <b>real, con CAE de ARCA</b>: para anularla hace falta una nota de crédito en Dragon.</span>
         </div>
 
-        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface2 p-1" role="tablist">
-          {([['nueva', 'Nueva factura', ReceiptText], ['emitidas', 'Facturas emitidas', FileText]] as const).map(([id, txt, Icono]) => (
+        <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface2 p-1" role="tablist">
+          {([['nueva', 'Nueva', ReceiptText], ['emitidas', 'Emitidas', FileText], ['caja', 'Caja', Wallet]] as const).map(([id, txt, Icono]) => (
             <button key={id} type="button" role="tab" aria-selected={pestana === id} onClick={() => setPestana(id)}
               className={`btn-press flex h-10 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold ${pestana === id ? 'bg-surface text-ink shadow-sm' : 'text-sub'}`}>
               <Icono size={16} aria-hidden /> {txt}
@@ -358,6 +360,8 @@ export default function FacturacionLocal() {
 
         {pestana === 'emitidas' ? (
           <FacturasEmitidas local={local} nombreLocal={nombreLocal} emisor={datos?.emisor} />
+        ) : pestana === 'caja' ? (
+          <CajaHub local={local} nombreLocal={nombreLocal} />
         ) : (<>
         {errDatos && <p className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">{errDatos}</p>}
         {!datos && !errDatos && <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Leyendo Dragon de {nombreLocal}…</p>}
@@ -790,6 +794,111 @@ function FacturasEmitidas({ local, nombreLocal, emisor }: { local: string; nombr
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Pestaña «Caja»: lo cobrado desde el hub por forma de pago, al lado  */
+/*  del total del local en Dragon (controlador fiscal + electrónica,    */
+/*  sin la web), para no mezclar las dos cajas.                         */
+/* ------------------------------------------------------------------ */
+
+function CajaHub({ local, nombreLocal }: { local: string; nombreLocal: string }) {
+  const [periodo, setPeriodo] = useState<'hoy' | 'semana' | 'mes' | 'fechas'>('hoy')
+  const [desde, setDesde] = useState(hoyAr)
+  const [hasta, setHasta] = useState(hoyAr)
+  const [caja, setCaja] = useState<Caja | null>(null)
+  const [cargando, setCargando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [verTodas, setVerTodas] = useState(false)
+
+  const elegir = (p: 'hoy' | 'semana' | 'mes' | 'fechas') => {
+    setPeriodo(p)
+    if (p !== 'fechas') {
+      const [d, h] = rango(p)
+      setDesde(d)
+      setHasta(h)
+    }
+  }
+
+  const cargar = useCallback(() => {
+    if (!desde || !hasta) return
+    setCargando(true)
+    setError(null)
+    leerCaja(local, desde, hasta)
+      .then(setCaja)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setCargando(false))
+  }, [local, desde, hasta])
+  useEffect(cargar, [cargar])
+
+  const formas = (caja?.formas ?? []).filter((f) => verTodas || Math.abs(f.hub) >= 0.01)
+  const resto = caja ? caja.dragon.total - caja.hub.total : 0
+
+  return (
+    <section className="min-w-0 space-y-3">
+      <div className="rounded-2xl border border-line bg-surface p-3">
+        <div className="grid grid-cols-4 gap-1">
+          {([['hoy', 'Hoy'], ['semana', 'Semana'], ['mes', 'Mes'], ['fechas', 'Fechas']] as const).map(([id, txt]) => (
+            <button key={id} type="button" onClick={() => elegir(id)}
+              className={`btn-press h-10 rounded-xl border text-sm font-semibold ${periodo === id ? 'border-teal-500 bg-teal-500/15 text-teal-700 dark:text-teal-300' : 'border-line bg-surface2 text-sub'}`}>
+              {txt}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 flex items-center gap-1.5">
+          <CalendarDays size={16} className="hidden shrink-0 text-sub sm:block" aria-hidden />
+          <input type="date" value={desde} max={hasta} onChange={(e) => { setPeriodo('fechas'); setDesde(e.target.value) }} aria-label="Desde" className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface2 px-2 text-sm text-ink" />
+          <span className="text-sm text-sub">a</span>
+          <input type="date" value={hasta} min={desde} max={hoyAr()} onChange={(e) => { setPeriodo('fechas'); setHasta(e.target.value) }} aria-label="Hasta" className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-surface2 px-2 text-sm text-ink" />
+          <button type="button" onClick={cargar} aria-label="Actualizar" className="btn-press grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-surface2 text-ink">
+            <RefreshCw size={16} className={cargando ? 'animate-spin' : ''} />
+          </button>
+        </div>
+      </div>
+
+      {error && <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">{error}</p>}
+      {cargando && !caja && <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Leyendo Dragon de {nombreLocal}…</p>}
+
+      {caja && (<>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-2xl border border-teal-500/50 bg-teal-500/10 p-3">
+            <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">Caja hub</p>
+            <p className="text-xl font-bold text-ink">{pesos(caja.hub.total)}</p>
+            <p className="text-xs text-sub">{caja.hub.comprobantes} comprobante(s)</p>
+          </div>
+          <div className="rounded-2xl border border-line bg-surface p-3">
+            <p className="text-xs text-sub">Total en Dragon</p>
+            <p className="text-xl font-bold text-ink">{pesos(caja.dragon.total)}</p>
+            <p className="text-xs text-sub">{caja.dragon.comprobantes} comprobante(s)</p>
+          </div>
+        </div>
+        <p className="px-1 text-xs text-sub">
+          Caja del local (controlador fiscal y lo facturado fuera del hub): <b className="text-ink">{pesos(resto)}</b>. La web no entra en ninguna de las dos.
+        </p>
+
+        <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+          <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-line px-4 py-2 text-xs font-semibold text-sub">
+            <span>Forma de pago</span><span className="w-24 text-right">Hub</span><span className="w-24 text-right">Dragon</span>
+          </div>
+          {!formas.length && <p className="px-4 py-5 text-center text-sm text-sub">Desde el hub no se cobró nada en esas fechas.</p>}
+          <ul className="divide-y divide-line">
+            {formas.map((f) => (
+              <li key={f.cod} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-4 py-2 text-sm">
+                <span className="min-w-0 truncate text-ink">{f.cod} - {titulo(f.nom)}</span>
+                <span className={`w-24 text-right font-semibold ${f.hub ? 'text-teal-700 dark:text-teal-300' : 'text-sub'}`}>{f.hub ? pesos(f.hub) : '—'}</span>
+                <span className="w-24 text-right text-sub">{pesos(f.total)}</span>
+              </li>
+            ))}
+          </ul>
+          {(caja.formas.length > formas.length || verTodas) && (
+            <button type="button" onClick={() => setVerTodas((v) => !v)} className="btn-press w-full border-t border-line px-4 py-2 text-sm font-semibold text-blue-600">
+              {verTodas ? 'Ver solo las del hub' : `Ver todas las formas de pago de Dragon (${caja.formas.length})`}
+            </button>
+          )}
+        </div>
+      </>)}
     </section>
   )
 }

@@ -30,3 +30,11 @@ Locales → **Facturación electrónica** (`/locales/facturacion`, `src/pages/Fa
 1. Servicio REST de Dragon en el local + cliente de API → variables `DRAGON_<L>_*` en `puente-sql/.env` y el local en `LOCALES` de `scripts/dragon-local.js`.
 2. Entrada en `LOCALES` de `puente-sql/facturacion-locales.js` (código del hub → `rest`, `base` replicada, lista) y en `LOCALES_FACTURA` de `src/lib/facturaLocal.ts`.
 3. Permiso `locales.facturacion.view` al usuario del local.
+
+## Caja (pestaña de Facturación)
+- Op `caja` (desde, hasta): pagos de `VAL` (`JJNUM` = `COMPROBANTEV.CODIGO`, monto `PESOS`, vuelto con `ESVUELTO`) × `SIGNOMOV`, de `FACTTIPO` 1-6 (controlador fiscal, PV 77/78 en 9 de Julio) y 27/28 (electrónica), sin la web (vendedor 999). **Caja hub** = `FOBS` empieza con «Hub»; el resto es la caja del local. La suma de pagos cuadra con `FTOTAL`.
+
+## Remitir mercadería (/locales/remitos, permiso `locales.remitos.view`)
+- Mismo Puente y misma ruta de Vercel (`api/sql/factura-local`), ops `remito_datos`, `remitos`, `remito_detalle`, `remitir` (`POST /Remito/`, letra R, `PuntoDeVenta` = `pvRemito` del local: 9 de Julio **65**, el 1 es el de la web).
+- Destinos = `FPERSON` de los remitos del PV 65 en 180 días (sin el propio, `propio: '9DEJU2'`); motivos de `MOTIVO` (más usados primero, sin «NO USAR»). Solo deja mandar lo que hay en stock.
+- `buscar` y `articulo` sirven con cualquiera de los dos permisos. SQL: `sql/remitos_locales.sql`.

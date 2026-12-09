@@ -65,6 +65,7 @@ import CambiosHorario from '@/pages/CambiosHorario'
 import ArqueosLocales from '@/pages/ArqueosLocales'
 import MisArqueos from '@/pages/MisArqueos'
 import FacturacionLocal from '@/pages/FacturacionLocal'
+import RemitosLocal from '@/pages/RemitosLocal'
 import RequerimientoNuevo from '@/pages/RequerimientoNuevo'
 import RequerimientosBandeja from '@/pages/RequerimientosBandeja'
 import RequerimientosRubros from '@/pages/RequerimientosRubros'
@@ -1194,6 +1195,14 @@ export default function App() {
             element={
               <PermissionRoute permiso="locales.facturacion.view">
                 <FacturacionLocal />
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/locales/remitos"
+            element={
+              <PermissionRoute permiso="locales.remitos.view">
+                <RemitosLocal />
               </PermissionRoute>
             }
           />

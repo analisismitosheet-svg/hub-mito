@@ -322,6 +322,10 @@ export const GRUPOS_PERMISOS: GrupoPermisos[] = [
     icon: ReceiptText, color: '#14b8a6', acciones: { ver: 'locales.facturacion.view' }, etiquetas: { ver: 'Facturar' },
   },
   {
+    id: 'remitos-local', areaId: 'locales', titulo: 'Remitir mercadería', descripcion: 'Remito a otro local por la API de Dragon (hoy solo 9 de Julio)',
+    icon: Truck, color: '#c2410c', acciones: { ver: 'locales.remitos.view' }, etiquetas: { ver: 'Remitir' },
+  },
+  {
     id: 'opiniones', areaId: 'locales', titulo: 'Opiniones', descripcion: 'Encuestas de los clientes',
     icon: Star, color: '#f59e0b', acciones: { ver: 'opiniones.view', borrar: 'opiniones.borrar' },
   },

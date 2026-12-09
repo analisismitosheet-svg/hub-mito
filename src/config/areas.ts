@@ -211,6 +211,18 @@ export const APPS: AppDef[] = [
     permiso: 'locales.facturacion.view',
   },
   {
+    // Remito R a otro local por la API REST de Dragon del local (hoy solo 9 de Julio)
+    id: 'remitos-local',
+    areaId: 'locales',
+    title: 'Remitir mercadería',
+    description: 'Mandá prendas a otro local desde el celular: escaneás, elegís el destino y sale el remito en Dragon.',
+    icon: Truck,
+    kind: 'internal',
+    target: '/locales/remitos',
+    color: '#c2410c',
+    permiso: 'locales.remitos.view',
+  },
+  {
     id: 'manuales',
     areaId: 'locales',
     title: 'Manuales',
