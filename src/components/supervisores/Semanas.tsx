@@ -23,6 +23,7 @@ type Met = 'monto' | 'unid' | 'prom'
 type Gran = 'sem' | 'dia'
 interface Tild { loc: Set<string>; mat: Set<string>; pro: Set<string>; t: Set<string> }
 type Ign = 'loc' | 'mat' | 'pro' | 't' | null
+const SIN_PROMO = '(sin promo)'
 
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 const fecha = (iso: string) => new Date(`${iso}T12:00:00`)
@@ -51,6 +52,8 @@ export default function Semanas() {
   const [comparar, setComparar] = useState<Comparar>('anio')
   const [origen, setOrigen] = useState<Origen>('')
   const [locSel, setLocSel] = useState<Set<string>>(new Set())
+  // promociones: se filtra en la pantalla (el puente manda todas); SIN_PROMO = renglones sin promo
+  const [promoSel, setPromoSel] = useState<Set<string>>(new Set())
   const [sel, setSel] = useState<Record<DimFiltro, Set<string>>>(() => Object.fromEntries(FILTROS.map((f) => [f.k, new Set<string>()])) as Record<DimFiltro, Set<string>>)
   const [art, setArt] = useState('')
   const [artD, setArtD] = useState('')
@@ -96,9 +99,10 @@ export default function Semanas() {
   /* ---------------- filtro cruzado ---------------- */
   // fecha real de cada fila y la clave de tiempo (lunes de la semana o el día)
   const conFecha = (d: { desde: string; filas: FilaSup[] } | null, mover = 0) =>
-    (d?.filas ?? []).map((f) => ({ f, dia: sumarDias(d!.desde, f[I.sem] - mover) }))
-  const filas = useMemo(() => conFecha(datos), [datos])
-  const filasCmp = useMemo(() => conFecha(cmpDatos, corrido), [cmpDatos, corrido]) // llevadas a la fecha del período
+    (d?.filas ?? []).filter((f) => !promoSel.size || promoSel.has(f[I.promo] || SIN_PROMO))
+      .map((f) => ({ f, dia: sumarDias(d!.desde, f[I.sem] - mover) }))
+  const filas = useMemo(() => conFecha(datos), [datos, promoSel]) // eslint-disable-line react-hooks/exhaustive-deps
+  const filasCmp = useMemo(() => conFecha(cmpDatos, corrido), [cmpDatos, corrido, promoSel]) // eslint-disable-line react-hooks/exhaustive-deps
   const claveT = (dia: string) => (gran === 'sem' ? lunesDe(dia) : dia)
   const pasa = (x: { f: FilaSup; dia: string }, ign: Ign) =>
     (ign === 'loc' || !tild.loc.size || tild.loc.has(x.f[I.loc])) &&
@@ -171,7 +175,11 @@ export default function Semanas() {
     .filter((o) => k !== 'prov' || !origen || (origen === 'MITO') === o.cod.startsWith('MO'))
     .map((o) => ({ id: o.cod, label: o.nom ? `${o.cod} ${o.nom}` : o.cod }))
   const localesOpc = useMemo(() => [...new Set((datos?.filas ?? []).map((f) => f[I.loc]).concat([...locSel]))].sort().map((l) => ({ id: l, label: l })), [datos, locSel])
-  const hayFiltros = FILTROS.some((f) => sel[f.k].size) || locSel.size > 0 || !!origen || !!art
+  const promosOpc = useMemo(() => {
+    const cods = [...new Set((datos?.filas ?? []).map((f) => f[I.promo]).concat([...promoSel].filter((p) => p !== SIN_PROMO)))].filter(Boolean)
+    return [{ id: SIN_PROMO, label: '(sin promo)' }, ...cods.map((c) => ({ id: c, label: `${nomPromo(c)} · ${c}` })).sort((a, b) => a.label.localeCompare(b.label))]
+  }, [datos, promoSel]) // eslint-disable-line react-hooks/exhaustive-deps
+  const hayFiltros = FILTROS.some((f) => sel[f.k].size) || locSel.size > 0 || promoSel.size > 0 || !!origen || !!art
   const chips: [string, () => void][] = [
     ...[...tild.t].sort().map((k): [string, () => void] => [gran === 'sem' ? `Sem ${semISO(k)}` : `${DIAS[fecha(k).getDay()].slice(0, 3)} ${dm(k)}`, () => alternar('t', k)]),
     ...[...tild.loc].map((k): [string, () => void] => [k, () => alternar('loc', k)]),
@@ -214,7 +222,7 @@ export default function Semanas() {
           </label>
           {hayFiltros && (
             <button type="button" className="h-9 text-xs text-sky-400" onClick={() => {
-              setLocSel(new Set()); setOrigen(''); setArt('')
+              setLocSel(new Set()); setPromoSel(new Set()); setOrigen(''); setArt('')
               setSel(Object.fromEntries(FILTROS.map((f) => [f.k, new Set<string>()])) as Record<DimFiltro, Set<string>>)
             }}>Limpiar filtros</button>
           )}
@@ -225,6 +233,7 @@ export default function Semanas() {
             <FiltroDesplegable key={f.k} titulo={f.k === 'prov' ? 'Proveedor' : f.titulo} opciones={opcionesDe(f.k)} valor={sel[f.k]}
               onChange={(s) => setSel((p) => ({ ...p, [f.k]: s }))} todos={f.k === 'prov' ? 'Todos' : 'Todas'} />
           ))}
+          <FiltroDesplegable titulo="Promociones" todos="Todas" opciones={promosOpc} valor={promoSel} onChange={setPromoSel} />
         </div>
       </section>
 
