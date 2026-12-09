@@ -193,6 +193,8 @@ export type Supervisores =
       nombres: Record<string, string>
       /** con nivel 'sku': nombre de cada color */
       colores?: Record<string, string>
+      /** 'dia' si el puente agrupó por día (pedido con por: 'dia'); un puente sin reiniciar no lo manda */
+      por?: 'dia' | 'sem'
       fallidas: { base: string; error: string }[]
       opciones?: Record<DimFiltro, OpcionFiltro[]> | null
     }

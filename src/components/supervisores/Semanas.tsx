@@ -84,9 +84,11 @@ export default function Semanas() {
     : { desde: sumarDias(desde, corrido), hasta: sumarDias(hasta, corrido), nivel: 'mat', web: 'fuera', por: 'dia', filtros }, [comparar, desde, hasta, corrido, filtros])
   const act = useSupervisores(pedido)
   const cmp = useSupervisores(pedidoCmp)
-  const datos = act.datos
+  // un puente sin reiniciar ignora por: 'dia' y agrupa por semana: no se muestra (los días quedarían mal)
+  const viejo = !!act.datos && act.datos.por !== 'dia'
+  const datos = viejo ? null : act.datos
   useEffect(() => { if (datos?.opciones && !opciones) setOpciones(datos.opciones as Record<string, OpcionFiltro[]>) }, [datos, opciones])
-  const cmpDatos = comparar === 'nada' ? null : cmp.datos
+  const cmpDatos = comparar === 'nada' || cmp.datos?.por !== 'dia' ? null : cmp.datos
 
   const nomMat = (cod: string) => { const n = opciones?.mat?.find((o) => o.cod === cod)?.nom; return n ? `${cod} ${n}` : cod || '(sin material)' }
   const nomPromo = (p: string) => (datos?.promos[p] || p).toUpperCase()
@@ -177,7 +179,7 @@ export default function Semanas() {
     ...[...tild.pro].map((k): [string, () => void] => [nomPromo(k), () => alternar('pro', k)]),
   ]
   const cargando = act.cargando || act.calculando || (comparar !== 'nada' && (cmp.cargando || cmp.calculando))
-  const error = act.error || (comparar !== 'nada' ? cmp.error : null)
+  const error = viejo ? 'El Puente SQL todavía no tiene la venta por día de Supervisores: hay que reiniciarlo.' : act.error || (comparar !== 'nada' ? cmp.error : null)
 
   return (
     <div>
