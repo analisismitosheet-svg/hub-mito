@@ -21,7 +21,7 @@
 <div class="glow" style="width:420px;height:420px;background:#2563eb;top:-120px;left:-120px"></div>
 <div class="glow" style="width:380px;height:380px;background:#db2777;bottom:-140px;right:-100px"></div>
 
-<main class="relative w-full p-4">
+<main class="relative w-full overflow-x-hidden p-4 pb-32 md:pb-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Maqueta · datos de ejemplo</p>
     <div class="glass inline-flex rounded-xl p-0.5 text-xs font-semibold" id="verComo">
@@ -102,12 +102,14 @@
       <section class="glass overflow-hidden rounded-2xl">
         <div class="flex flex-wrap items-center gap-2 border-b border-white/10 p-3">
           <div class="relative grow">
-            <input id="scan" placeholder="Escaneá o escribí el código (artículo, color y talle)…" class="glass w-full rounded-xl py-2.5 pl-10 pr-3 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-400/50">
+            <input id="scan" placeholder="Escaneá o escribí el código…" class="glass w-full rounded-xl py-2.5 pl-10 pr-3 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-400/50">
             <svg class="absolute left-3 top-2.5 text-slate-400" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5v14M7 5v14M11 5v14M14 5v14M18 5v14M21 5v14"/></svg>
           </div>
-          <button id="btnAgregar" class="rounded-xl bg-blue-500/90 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-500">+ Agregar</button>
+          <button id="btnCam" title="Escanear con la cámara" class="grid h-10 w-11 place-items-center rounded-xl bg-blue-500/90 text-white hover:bg-blue-500 md:hidden"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg></button>
+          <button id="btnAgregar" class="hidden rounded-xl bg-blue-500/90 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-500 md:block">+ Agregar</button>
         </div>
-        <table class="w-full text-sm">
+        <div id="itemsCel" class="divide-y divide-white/5 md:hidden"></div>
+        <table class="hidden w-full text-sm md:table">
           <thead class="text-left text-[11px] uppercase tracking-wide text-slate-400">
             <tr><th class="px-3 py-2">Artículo</th><th class="px-2 py-2">Color</th><th class="px-2 py-2">Talle</th><th class="px-2 py-2 text-right">Stock local</th><th class="px-2 py-2 text-center">Cant.</th><th class="px-2 py-2 text-right">Precio</th><th class="px-3 py-2 text-right">Subtotal</th><th></th></tr>
           </thead>
@@ -140,7 +142,7 @@
           <span class="text-sm text-slate-300">Total</span>
           <span id="tTot" class="num text-3xl font-black">$ 0</span>
         </div>
-        <button id="emitir" class="mt-4 w-full rounded-xl bg-emerald-500/90 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40">Emitir factura</button>
+        <button id="emitir" class="mt-4 hidden w-full md:block rounded-xl bg-emerald-500/90 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40">Emitir factura</button>
         <p class="mt-2 text-center text-[11px] text-slate-500">Dragon pide el CAE a ARCA y la guarda en la base del local.</p>
       </section>
 
@@ -148,6 +150,14 @@
         <p class="text-sm font-semibold">Emitidas hoy desde el hub</p>
         <ul id="ultimas" class="mt-2 divide-y divide-white/5 text-xs"></ul>
       </section>
+    </div>
+  </div>
+
+  <!-- Barra fija abajo (celular): total y emitir siempre a mano -->
+  <div class="fixed inset-x-0 bottom-0 z-[5] border-t border-white/10 px-4 pb-4 pt-3 md:hidden" style="background:rgba(11,16,32,.92);backdrop-filter:blur(14px)">
+    <div class="flex items-center justify-between">
+      <div><p class="text-[11px] text-slate-400"><span id="uniCel">0</span> unid. · <span id="pagoCel"></span></p><p id="tTotCel" class="num text-2xl font-black">$ 0</p></div>
+      <button id="emitirCel" class="rounded-xl bg-emerald-500/90 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">Emitir factura</button>
     </div>
   </div>
 
@@ -227,6 +237,21 @@ function pintar() {
       <td class="num px-3 py-2 text-right font-semibold">${fmt(pre * x.c)}</td>
       <td class="pr-3"><button data-x="${k}" class="text-slate-500 hover:text-rose-300">✕</button></td></tr>`
   }).join('')
+  document.getElementById('itemsCel').innerHTML = items.map((x, k) => {
+    const [cod, des, col, tal, pre, st] = CATALOGO[x.i]
+    const sinStock = x.c > st
+    return `<div class="flex items-center gap-3 p-3">
+      <div class="min-w-0 grow">
+        <p class="text-sm font-semibold">${cod} <span class="text-[11px] font-normal text-slate-400">${col} · ${tal}</span></p>
+        <p class="truncate text-[11px] text-slate-400">${des}</p>
+        <p class="text-[11px] ${sinStock ? 'font-bold text-rose-300' : 'text-slate-500'}">Stock ${st}${sinStock ? ' ⚠' : ''} · ${fmt(pre)} c/u</p>
+      </div>
+      <div class="shrink-0 text-right">
+        <p class="num text-sm font-bold">${fmt(pre * x.c)}</p>
+        <div class="glass mt-1 inline-flex items-center rounded-lg text-sm"><button data-m="${k}" data-d="-1" class="px-3 py-1.5">−</button><span class="num w-6 text-center">${x.c}</span><button data-m="${k}" data-d="1" class="px-3 py-1.5">+</button></div>
+      </div>
+      <button data-x="${k}" class="shrink-0 p-1 text-slate-500">✕</button></div>`
+  }).join('')
   document.getElementById('vacio').classList.toggle('hidden', items.length > 0)
   const t = totales()
   if (pagos.length === 1) pagos[0].m = Math.round(t.tot)
@@ -247,7 +272,14 @@ function pintar() {
   document.getElementById('filaIva').style.display = tipo === 'id' ? 'flex' : 'none'
   document.getElementById('letra').textContent = tipo === 'id' ? 'Factura A' : 'Factura B'
   document.getElementById('emitir').disabled = !items.length || dif > 0
+  document.getElementById('emitirCel').disabled = !items.length || dif > 0
+  document.getElementById('tTotCel').textContent = fmt(t.tot)
+  document.getElementById('uniCel').textContent = t.uni
+  const pc = document.getElementById('pagoCel')
+  pc.textContent = dif === 0 ? 'pagos ✓' : dif > 0 ? `faltan ${fmt(dif)}` : `vuelto ${fmt(-dif)}`
+  pc.className = dif > 0 ? 'text-amber-300' : 'text-emerald-300'
 }
+document.getElementById('itemsCel').onclick = (e) => document.getElementById('items').onclick(e)
 document.getElementById('items').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return
   if (b.dataset.x) items.splice(+b.dataset.x, 1)
@@ -263,6 +295,8 @@ function pintarMsgSolo() { const f = document.activeElement; const k = f.dataset
 document.getElementById('pagos').onclick = (e) => { const b = e.target.closest('[data-px]'); if (b) { pagos.splice(+b.dataset.px, 1); pintar() } }
 document.getElementById('addPago').onclick = () => { pagos.push({ f: 'Efectivo', m: 0 }); pagos[0].m = 0; pintar() }
 document.getElementById('desc').oninput = pintar
+document.getElementById('btnCam').onclick = () => document.getElementById('btnAgregar').click()
+document.getElementById('emitirCel').onclick = () => document.getElementById('emitir').onclick()
 document.getElementById('btnAgregar').onclick = () => { items.push({ i: prox % CATALOGO.length, c: 1 }); prox++; pintar() }
 document.getElementById('scan').onkeydown = (e) => { if (e.key === 'Enter') { document.getElementById('btnAgregar').click(); e.target.value = '' } }
 document.querySelectorAll('.tc').forEach((b) => b.onclick = () => { tipo = b.dataset.t; document.querySelectorAll('.tc').forEach((x) => x.classList.toggle('seg-on', x === b)); document.getElementById('boxDoc').classList.toggle('hidden', tipo !== 'id'); pintar() })
