@@ -24,6 +24,7 @@ interface Pago { id: number; valor: string; monto: number; ultimos: string; cupo
 
 const nuevaClave = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 const CLAVE_VENDEDOR = 'facturacion.vendedor'
+const claveCaja = (local: string) => `facturacion.caja.${local}`
 const titulo = (s: string) => s.toLowerCase().replace(/(^|\s)(\S)/g, (_, a: string, b: string) => a + b.toUpperCase())
 const inputCls = 'h-11 w-full min-w-0 rounded-xl border border-line bg-surface2 px-3 text-[15px] text-ink placeholder:text-sub/70'
 
@@ -77,6 +78,7 @@ export default function FacturacionLocal() {
   const [errCli, setErrCli] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [vendedor, setVendedor] = useState(() => localStorage.getItem(CLAVE_VENDEDOR) ?? '')
+  const [caja, setCaja] = useState(0)
   const [lineas, setLineas] = useState<Linea[]>([])
   const [pagos, setPagos] = useState<Pago[]>([{ id: 1, valor: '0', monto: 0, ultimos: '', cupon: '', cuotas: '1' }])
   const [montoTocado, setMontoTocado] = useState(false)
@@ -109,6 +111,20 @@ export default function FacturacionLocal() {
   useEffect(() => {
     if (vendedor) localStorage.setItem(CLAVE_VENDEDOR, vendedor)
   }, [vendedor])
+
+  // Caja: la última que se usó en este equipo para el local, si sigue configurada; si no, la sugerida del Puente
+  const cajas = datos?.cajas ?? []
+  useEffect(() => {
+    if (!datos) return
+    const lista = datos.cajas ?? []
+    const guardada = Number(localStorage.getItem(claveCaja(local)))
+    setCaja(lista.some((c) => c.nro === guardada) ? guardada : datos.cajaSugerida ?? lista[0]?.nro ?? 0)
+  }, [datos, local])
+  const elegirCaja = (n: number) => {
+    setCaja(n)
+    localStorage.setItem(claveCaja(local), String(n))
+  }
+  const cajaWeb = cajas.find((c) => c.nro === caja)?.web === true
 
   // Sugerencias mientras escriben: código, descripción o descripción adicional
   useEffect(() => {
@@ -219,6 +235,7 @@ export default function FacturacionLocal() {
   const faltas: string[] = []
   if (!lineas.length) faltas.push('Escaneá al menos un artículo.')
   if (!vendedor) faltas.push('Elegí el vendedor.')
+  if (!cajas.some((c) => c.nro === caja)) faltas.push('Elegí la caja.')
   if (letra === 'A' && !cliente) faltas.push('Buscá el cliente por CUIT para la factura A.')
   for (const p of pagos) {
     const v = valorDe(p.valor)
@@ -244,6 +261,7 @@ export default function FacturacionLocal() {
     }).filter((p) => p.monto > 0)
     try {
       const r = await emitirFactura(local, clave, {
+        caja,
         letra,
         cliente: letra === 'A' ? cliente?.cod ?? '' : '',
         vendedor,
@@ -372,7 +390,7 @@ export default function FacturacionLocal() {
             <CheckCircle2 className="mx-auto text-emerald-500" size={40} aria-hidden />
             <h2 className="mt-2 font-display text-xl font-semibold text-ink">{nombreComprobante(emitida)}</h2>
             <p className="mt-1 text-3xl font-bold text-ink">{pesos(emitida.total)}</p>
-            <p className="mt-1 text-sm text-sub">CAE {emitida.cae ?? '—'}</p>
+            <p className="mt-1 text-sm text-sub">CAE {emitida.cae ?? '—'}{emitida.caja ? ` · Caja ${emitida.caja}` : ''}</p>
             {emitida.avisoPv && (
               <p className="mx-auto mt-3 max-w-sm rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-left text-xs text-red-600">{emitida.avisoPv}</p>
             )}
@@ -427,8 +445,19 @@ export default function FacturacionLocal() {
                   <option value="">Vendedor…</option>
                   {datos.vendedores.map((v) => <option key={v.cod} value={v.cod}>{v.cod} · {titulo(v.nom)}</option>)}
                 </select>
+                <select value={caja || ''} onChange={(e) => elegirCaja(Number(e.target.value))} aria-label="Caja" className={inputCls}>
+                  {!cajas.length && <option value="">Caja…</option>}
+                  {cajas.map((c) => <option key={c.nro} value={c.nro}>Caja {c.nro}{c.web ? ' (la de la web)' : ''}</option>)}
+                </select>
                 <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" inputMode="email" placeholder="Mail del cliente (opcional)" className={inputCls} />
               </div>
+              {cajaWeb && (
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                  {cajas.length > 1
+                    ? `La caja ${caja} es la misma que usa la web: lo que factures acá se mezcla con las ventas web.`
+                    : `Por ahora solo está la caja ${caja}, que es la misma de la web. Para facturar por otra caja hay que armar su servicio de Dragon en el local.`}
+                </p>
+              )}
             </section>
 
             {/* ---------------------------- artículos ---------------------------- */}
@@ -614,7 +643,7 @@ export default function FacturacionLocal() {
           <div className="w-full max-w-md rounded-t-2xl bg-surface p-5 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
             <h2 className="font-display text-lg font-semibold text-ink">¿Emitir la factura {letra}?</h2>
             <p className="mt-1 text-sm text-sub">
-              {letra === 'A' && cliente ? cliente.nom : 'Consumidor final'} · {unidades} unid. · {nombreLocal}
+              {letra === 'A' && cliente ? cliente.nom : 'Consumidor final'} · {unidades} unid. · {nombreLocal} · <b className="text-ink">Caja {caja}</b>
             </p>
             <p className="mt-3 text-3xl font-bold text-ink">{pesos(total)}</p>
             <p className="mt-2 text-xs text-sub">Sale con CAE de ARCA. Una vez emitida solo se anula con nota de crédito.</p>
@@ -778,7 +807,7 @@ function FacturasEmitidas({ local, nombreLocal, emisor }: { local: string; nombr
                 {f.anulado && <span className="ml-1.5 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-600">ANULADA</span>}
               </p>
               <p className="truncate text-xs text-sub">
-                {fechaCorta(f.fecha)} {f.hora.slice(0, 5)} · {f.cliente ? titulo(f.cliente) : 'Consumidor final'} · {f.unidades} unid.
+                {fechaCorta(f.fecha)} {f.hora.slice(0, 5)}{f.caja ? ` · Caja ${f.caja}` : ''} · {f.cliente ? titulo(f.cliente) : 'Consumidor final'} · {f.unidades} unid.
               </p>
               <p className="truncate text-xs text-sub">{f.vendedor} - {titulo(f.vendedorNom)}</p>
             </div>

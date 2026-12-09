@@ -21,6 +21,9 @@ export interface DatosLocal {
   promos: Promo[]
   promosNoSoportadas: string[]
   emisor?: Emisor | null
+  /** cajas con servicio de Dragon propio (web = la del servicio principal, compartida con la web) */
+  cajas?: { nro: number; web: boolean }[]
+  cajaSugerida?: number
 }
 export interface Variante { col: string; colDes: string; tal: string; stock: number }
 export interface Articulo {
@@ -53,6 +56,8 @@ export interface Emitida {
   /** solo al volver a leer una factura de la API */
   pagos?: { nom: string; monto: number }[]
   cliente?: string
+  /** caja por la que salió (la del servicio usado) */
+  caja?: number
 }
 export interface Sugerencia { art: string; des: string; desAdic: string; stock: number; precio: number }
 export interface FacturaListada {
@@ -71,6 +76,8 @@ export interface FacturaListada {
   anulado: boolean
   hub: boolean
   web: boolean
+  /** IDCAJA de Dragon */
+  caja?: number
   unidades: number
 }
 export type ResultadoEmision = Emitida | { ok: false; error: string; dudosa?: boolean; status?: number }
@@ -112,6 +119,8 @@ export const leerFactura = (local: string, codigo: string) => pedir<Emitida>({ o
 export const emitirFactura = (local: string, clave: string, factura: FacturaEnvio) => pedir<ResultadoEmision>({ op: 'emitir', local, clave, factura })
 
 export interface FacturaEnvio {
+  /** número de caja: el Puente manda la factura por el servicio de Dragon de esa caja */
+  caja: number
   letra: 'A' | 'B'
   cliente: string
   vendedor: string

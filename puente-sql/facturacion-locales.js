@@ -20,8 +20,16 @@ const LOCALES = {
   // pv: punto de venta de factura electrónica del LOCAL. El servicio REST de 9 de Julio es el de Tiendanube y su sugerido
   // es el 39 (web): sin pedirlo, la factura sale por el 39 y se mezcla con la web (Objetivos y el contador excluyen el 39).
   // pvRemito: talonario de remitos a otros locales.
-  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1', pv: 66, pvRemito: 65, propio: '9DEJU2' },
+  // caja: «caja activa» del servicio REST principal (la API no deja elegir caja por factura). La del 9DJ es la 9, la
+  // misma que la web (verificado en IDCAJA el 09/12/2026). Otra caja = otro servicio: DRAGON_9DJ_C<N>_URL (dragon-local.js).
+  '9DEJULIO': { rest: '9DJ', base: 'DRAGONFISH_9DEJUL2', nombre: '9 de Julio', lista: 'LISTA1', pv: 66, pvRemito: 65, propio: '9DEJU2', caja: 9 },
 }
+
+/** Cajas por las que el local puede facturar: [{ nro, rest, web }]. La primera extra (si hay) es la sugerida. */
+const cajasDe = (L) => [
+  { nro: L.caja, rest: L.rest, web: true },
+  ...dragonLocal.cajasExtra(L.rest).filter((n) => n !== L.caja).map((n) => ({ nro: n, rest: `${L.rest}_C${n}`, web: false })),
+]
 
 const local = (cod) => {
   const L = LOCALES[String(cod || '').toUpperCase()]
@@ -244,6 +252,8 @@ function crear(deps) {
       promos: pr.lista.map((p) => ({ codigo: p.codigo, descrip: p.descrip, menor: p.menor, recursiva: p.recursiva, pct: p.pct, auto: p.auto, partes: p.partes.map(({ id, benef, cuantos }) => ({ id, benef, cuantos })) })),
       promosNoSoportadas: pr.noSoportadas,
       emisor: dragonLocal.emisor(L.rest),
+      cajas: cajasDe(L).map(({ nro, web }) => ({ nro, web })),
+      cajaSugerida: (cajasDe(L).find((c) => !c.web) ?? cajasDe(L)[0]).nro,
     }
   }
 
@@ -407,7 +417,7 @@ function crear(deps) {
        SELECT RTRIM(c.CODIGO) AS codigo, c.FACTTIPO AS tipo, RTRIM(c.FLETRA) AS letra, c.FPTOVEN AS pv, c.FNUMCOMP AS numero,
               CONVERT(char(10), c.FFCH, 23) AS fecha, RTRIM(c.HALTAFW) AS hora, RTRIM(c.FCLIENTE) AS cliente, RTRIM(ISNULL(k.CLNOM, '')) AS clienteNom,
               RTRIM(c.FVEN) AS vendedor, RTRIM(ISNULL(v.CLNOM, '')) AS vendedorNom, c.FTOTAL AS total, c.SIGNOMOV AS signo, c.ANULADO AS anulado,
-              CASE WHEN CAST(c.FOBS AS varchar(10)) LIKE 'Hub%' THEN 1 ELSE 0 END AS hub,
+              CASE WHEN CAST(c.FOBS AS varchar(10)) LIKE 'Hub%' THEN 1 ELSE 0 END AS hub, c.IDCAJA AS caja,
               (SELECT SUM(d.FCANT) FROM ${db}.[COMPROBANTEVDET] d WHERE d.CODIGO = c.CODIGO) AS unidades
          FROM ${db}.[COMPROBANTEV] c
          LEFT JOIN ${db}.[CLI] k ON k.CLCOD = c.FPERSON
@@ -434,6 +444,7 @@ function crear(deps) {
         anulado: f.anulado === true || f.anulado === 1,
         hub: Number(f.hub) === 1,
         web: String(f.vendedor) === '999',
+        caja: Number(f.caja) || 0,
         unidades: Number(f.unidades) || 0,
       })),
     }
@@ -698,21 +709,25 @@ function crear(deps) {
     if (!clave) throw new Error('Falta la clave de la factura')
     if (emitidas.has(clave)) return emitidas.get(clave)
     const cuerpo = armar(L, body.factura || {})
+    // Cada caja tiene su servicio REST: la caja se elige mandando la factura por el servicio de esa caja
+    const nroCaja = Number(body.factura?.caja)
+    const caja = cajasDe(L).find((c) => c.nro === nroCaja)
+    if (!caja) throw new Error(`La caja ${body.factura?.caja ?? ''} no tiene servicio de Dragon configurado en ${L.nombre}`)
     // Copias de prueba del Puente (PUENTE_DRAGON_EN_SECO=1) nunca emiten
-    if (body.seco === true || process.env.PUENTE_DRAGON_EN_SECO === '1') return { seco: true, cuerpo }
+    if (body.seco === true || process.env.PUENTE_DRAGON_EN_SECO === '1') return { seco: true, caja: caja.nro, servicio: caja.rest, cuerpo }
     emitidas.set(clave, { enCurso: true, error: 'La factura ya se está emitiendo: esperá y revisá en Dragon antes de reintentar' })
     let r
     try {
-      r = await dragonLocal.llamar(L.rest, 'POST', 'Facturaelectronica/', cuerpo)
+      r = await dragonLocal.llamar(caja.rest, 'POST', 'Facturaelectronica/', cuerpo)
     } catch (e) {
       emitidas.set(clave, { ok: false, error: `No se pudo hablar con Dragon del local (${e.message}). Revisá en Dragon si la factura salió antes de reintentar.`, dudosa: true })
       return emitidas.get(clave)
     }
     const f = r.json || {}
     const info = String(r.info || '').split('\\r\\n')[0].slice(0, 400)
-    console.log(`[puente] factura local ${L.rest} ${body.usuario || ''}: ${r.status} ${f.Letra || ''} ${f.PuntoDeVenta || ''}-${f.Numero || ''} CAE ${f.CAE || '-'} total ${f.Total ?? '-'} ${r.ok ? '' : info}`)
+    console.log(`[puente] factura local ${caja.rest} caja ${caja.nro} ${body.usuario || ''}: ${r.status} ${f.Letra || ''} ${f.PuntoDeVenta || ''}-${f.Numero || ''} CAE ${f.CAE || '-'} total ${f.Total ?? '-'} ${r.ok ? '' : info}`)
     const res = r.ok
-      ? { ok: true, ...mapearFactura(f) }
+      ? { ok: true, ...mapearFactura(f), caja: caja.nro }
       : { ok: false, status: r.status, error: info || (r.texto || '').slice(0, 400) || `Dragon respondió ${r.status}` }
     if (res.ok && Number(res.puntoDeVenta) !== L.pv) {
       res.avisoPv = `Dragon la emitió por el punto de venta ${res.puntoDeVenta} y no por el ${L.pv}: revisalo en Dragon.`

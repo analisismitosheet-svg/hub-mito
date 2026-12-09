@@ -45,7 +45,7 @@ http
       const j = await r.json().catch(() => null)
       if ((body.op === 'emitir' || body.op === 'remitir') && j?.seco) {
         res.statusCode = 200
-        return res.end(JSON.stringify({ ok: false, error: `Modo prueba: NO se emitió. Dragon hubiera recibido ${j.cuerpo.FacturaDetalle.length} renglón(es)${j.cuerpo.ValoresDetalle ? ` y ${j.cuerpo.ValoresDetalle.length} pago(s)` : ` para ${j.cuerpo.Cliente} (PV ${j.cuerpo.PuntoDeVenta})`}.` }))
+        return res.end(JSON.stringify({ ok: false, error: `Modo prueba: NO se emitió. ${j.caja ? `Iba por la caja ${j.caja} (servicio ${j.servicio}). ` : ""}Dragon hubiera recibido ${j.cuerpo.FacturaDetalle.length} renglón(es)${j.cuerpo.ValoresDetalle ? ` y ${j.cuerpo.ValoresDetalle.length} pago(s)` : ` para ${j.cuerpo.Cliente} (PV ${j.cuerpo.PuntoDeVenta})`}.` }))
       }
       res.statusCode = r.ok ? 200 : r.status === 400 ? 400 : 502
       res.end(JSON.stringify(j))

@@ -9,6 +9,10 @@
 //   DRAGON_9DJ_PASSWORD   contraseña de ese usuario
 //   DRAGON_9DJ_BASE       base (9DEJUL2)
 //
+// Una caja = un servicio REST (la API no deja elegir la caja por factura: usa la «caja activa» del servicio).
+// Otra caja del mismo local: DRAGON_9DJ_C2_URL (obligatoria) y, si cambian, DRAGON_9DJ_C2_IDCLIENTE/_AUTH/_USUARIO/
+// _PASSWORD/_BASE; lo que falte se toma del servicio principal (DRAGON_9DJ_*). Se llama con local = '9DJ_C2'.
+//
 // Token (formato Zoo Logic): JWT HS256 firmado con la clave privada, payload
 // { usuario: USUARIO en mayúsculas, password: HMAC-SHA256(PASSWORD, CLAVE) en hex, ambos en mayúsculas, exp }.
 // POST /Autenticar lo valida (responde 200 sin cuerpo) y ese mismo JWT va en Authorization.
@@ -29,17 +33,26 @@ const LOCALES = {
   NC: { nombre: 'Nuevo Centro' },
 }
 
+/** '9DJ' -> { base: '9DJ' } · '9DJ_C2' -> { base: '9DJ', caja: 2 } */
+function partes(local) {
+  const m = /^([A-Z0-9]+?)(?:_C(\d{1,3}))?$/.exec(String(local || '').toUpperCase())
+  return m ? { base: m[1], caja: m[2] ? Number(m[2]) : null } : { base: '', caja: null }
+}
+
 function datos(local) {
   const L = String(local || '').toUpperCase()
-  if (!LOCALES[L]) throw new Error(`Local sin servicio REST: ${local}`)
+  const { base, caja } = partes(L)
+  if (!LOCALES[base]) throw new Error(`Local sin servicio REST: ${local}`)
+  // La URL de otra caja nunca se hereda: sin ella la factura saldría por la caja del servicio principal
+  const de = (k) => (caja ? cfg(`DRAGON_${L}_${k}`) || cfg(`DRAGON_${base}_${k}`) : cfg(`DRAGON_${L}_${k}`))
   const d = {
     local: L,
     url: cfg(`DRAGON_${L}_URL`).replace(/\/$/, ''),
-    id: cfg(`DRAGON_${L}_IDCLIENTE`).toUpperCase(),
-    clave: cfg(`DRAGON_${L}_AUTH`),
-    usuario: cfg(`DRAGON_${L}_USUARIO`).toUpperCase(),
-    pass: cfg(`DRAGON_${L}_PASSWORD`),
-    base: cfg(`DRAGON_${L}_BASE`),
+    id: de('IDCLIENTE').toUpperCase(),
+    clave: de('AUTH'),
+    usuario: de('USUARIO').toUpperCase(),
+    pass: de('PASSWORD'),
+    base: de('BASE'),
   }
   const faltan = ['url', 'id', 'clave', 'usuario', 'pass'].filter((k) => !d[k])
   if (faltan.length) throw new Error(`Faltan datos de ${L} en puente-sql/.env: ${faltan.join(', ')}`)
@@ -90,6 +103,18 @@ async function llamar(local, metodo, ruta, cuerpo) {
   return { ok: r.ok, status: r.status, json, texto, info: r.headers.get('InformacionAdicional') || '' }
 }
 
+/** Cajas extra con servicio propio configurado (DRAGON_<LOCAL>_C<N>_URL), de menor a mayor. */
+function cajasExtra(local) {
+  const L = String(local || '').toUpperCase()
+  const re = new RegExp(`^DRAGON_${L}_C(\\d{1,3})_URL$`)
+  const n = new Set()
+  for (const k of [...Object.keys(ENV), ...Object.keys(process.env)]) {
+    const m = re.exec(k)
+    if (m && cfg(k)) n.add(Number(m[1]))
+  }
+  return [...n].sort((a, b) => a - b)
+}
+
 /** '2026-12-09' -> '/Date(ms-0300)/' (medianoche de Argentina), formato de fecha de WCF */
 function fechaWcf(iso) {
   const [y, m, d] = iso.split('-').map(Number)
@@ -98,9 +123,9 @@ function fechaWcf(iso) {
 
 /** Datos fiscales del local para el PDF (opcionales, en .env: DRAGON_9DJ_RAZON, _CUIT, _DOMICILIO, _IVA, _IIBB, _INICIO). */
 function emisor(local) {
-  const L = String(local || '').toUpperCase()
+  const L = partes(String(local || '')).base
   const e = { razon: cfg(`DRAGON_${L}_RAZON`), cuit: cfg(`DRAGON_${L}_CUIT`), domicilio: cfg(`DRAGON_${L}_DOMICILIO`), iva: cfg(`DRAGON_${L}_IVA`), iibb: cfg(`DRAGON_${L}_IIBB`), inicio: cfg(`DRAGON_${L}_INICIO`) }
   return e.razon || e.cuit ? e : null
 }
 
-module.exports = { LOCALES, llamar, fechaWcf, emisor }
+module.exports = { LOCALES, llamar, fechaWcf, emisor, cajasExtra }
