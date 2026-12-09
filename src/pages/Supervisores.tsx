@@ -16,16 +16,15 @@ import ArticulosSR from '@/components/supervisores/ArticulosSR'
  * Locales > Supervisores (/supervisores, permiso supervisores.view): réplica del Power BI SUPERVISORES.
  * Pestañas (la hoja OBJETIVOS ya está en Locales > Objetivos):
  *   Vendedores     · promos y venta por vendedor, top 5, torta de promos, vendedor › material, total por promo
- *   Zapas CF       · calzado Captain Fin (MOCF) temporada Continuo: locales, semanas, artículo × local CF, vendedores
  *   Zapas Converse · calzado Converse (ID) temporada Continuo, en los locales Indonesia
- *   CF Vendedores  · vendedores de los Captain Fin con la comisión del legajo
+ * (Zapas CF y CF Vendedores se sacaron el 09/12/2026 a pedido; los componentes siguen y se pueden volver a sumar.)
  *   SR             · artículos que empiezan con SR (u otro comienzo): local › vendedor › SKU (color y talle)
  * Datos: Puente SQL, accion 'supervisores' (puente-sql/sql/supervisores.sql): venta de Dragon por local, vendedor
  * (FVEN = legajo), artículo y promo (PROMDET). Puesto, clasificación y comisión: legajo en RR. HH. (supervisores_legajos).
  */
 
-type Pestana = 'vendedores' | 'zapas_cf' | 'zapas_conv' | 'cf_vend' | 'sr'
-const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_cf', 'Zapas CF'], ['zapas_conv', 'Zapas Converse'], ['cf_vend', 'CF Vendedores'], ['sr', 'SR']]
+type Pestana = 'vendedores' | 'zapas_conv' | 'sr'
+const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_conv', 'Zapas Converse'], ['sr', 'SR']]
 const LOCALES_CF = ['CFD', 'CFPO', 'CFR4', 'CFR9', 'CFRA']
 // como los filtros de página del PBI: sin depósitos, mayorista, Polo 52 ni MITOSHD / GRALPAZ en las zapas
 const FUERA_ZAPAS = [...NO_MINORISTAS, 'MITOSHD', 'GRALPAZ']
@@ -47,7 +46,10 @@ const [cTit, cTop, cTorta, cTabla, cMat, cPromo, cLoc, cSem, cVen, cMatZ] = colo
 ])
 
 export default function Supervisores() {
-  const [pestana, setPestana] = useState<Pestana>(() => (sessionStorage.getItem('sup_pestana') as Pestana) || 'vendedores')
+  const [pestana, setPestana] = useState<Pestana>(() => {
+    const g = sessionStorage.getItem('sup_pestana') as Pestana
+    return PESTANAS.some(([p]) => p === g) ? g : 'vendedores'
+  })
   const [rapido, setRapido] = useState<Rapido>('mes')
   const [desde, setDesde] = useState(() => rango('mes')[0])
   const [hasta, setHasta] = useState(() => rango('mes')[1])
@@ -70,11 +72,9 @@ export default function Supervisores() {
   const pedido = useMemo<PedidoSupervisores | null>(() => {
     const base = { desde, hasta, opciones: !opciones }
     if (pestana === 'vendedores') return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } }
-    if (pestana === 'cf_vend') return { ...base, nivel: 'mat', web: 'fuera', filtros: { locales: LOCALES_CF } }
     if (pestana === 'sr') return preOk ? { ...base, nivel: 'sku', pre: preD, web: 'local', filtros: { excluir: NO_MINORISTAS } } : null
     if (!tempContinuo) return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } } // primero las opciones
     const zap = { mat: ['1'], temp: [tempContinuo] }
-    if (pestana === 'zapas_cf') return { ...base, nivel: 'art', web: 'local', filtros: { ...zap, prov: ['MOCF'], excluir: FUERA_ZAPAS } }
     return { ...base, nivel: 'art', web: 'local', filtros: { ...zap, prov: ['ID'], excluir: [...FUERA_ZAPAS, ...LOCALES_CF] } }
   }, [pestana, desde, hasta, opciones, tempContinuo, preD, preOk])
 
@@ -95,7 +95,6 @@ export default function Supervisores() {
     const n = opciones?.mat?.find((o) => o.cod === cod)?.nom
     return n ? `${cod} · ${n}` : cod
   }
-  const cfgCF: ConfigZapas = { titulo: 'Zapas CF', top: 3, exclusivos: LOCALES_CF, colores: { top: cTop, loc: cLoc, sem: cSem, mat: cMatZ, ven: cVen } }
   const cfgConv: ConfigZapas = { titulo: 'Zapas Converse', top: 5, exclusivos: [], colores: { top: cTop, loc: cLoc, sem: cSem, mat: cMatZ, ven: cVen } }
   const coloresVen = { top: cTop, torta: cTorta, tabla: cTabla, mat: cMat, promo: cPromo }
 
@@ -157,16 +156,14 @@ export default function Supervisores() {
             </div>
           )}
           {pestana === 'vendedores' && <Vendedores datos={filtrados} legajos={legajos} nombreMat={nombreMat} colores={coloresVen} />}
-          {pestana === 'cf_vend' && <Vendedores datos={filtrados} legajos={legajos} nombreMat={nombreMat} colores={coloresVen} comisiones />}
-          {pestana === 'zapas_cf' && <Zapas datos={filtrados} legajos={legajos} cfg={cfgCF} />}
           {pestana === 'zapas_conv' && <Zapas datos={filtrados} legajos={legajos} cfg={cfgConv} />}
           {pestana === 'sr' && <ArticulosSR datos={filtrados} legajos={legajos} pre={preD} colores={{ loc: cLoc, kpi: [cTop, cTabla, cLoc, cVen, cMat] }} />}
           <p className="mb-6 text-[11px] text-sub">
             Del {fechaCorta(filtrados.desde)} al {fechaCorta(filtrados.hasta)} · venta con IVA, devoluciones restando · leído a las{' '}
             {new Date(filtrados.calculado).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada 10 minutos).
-            {pestana.startsWith('zapas') && ' Calzado (material 1) de temporada Continuo; la web (punto de venta 39) cuenta como local WEB.'}
+            {pestana === 'zapas_conv' && ' Calzado (material 1) de temporada Continuo; la web (punto de venta 39) cuenta como local WEB.'}
             {pestana === 'sr' && ` Artículos cuyo código empieza con ${preD}, sin depósitos ni mayorista.`}
-            {(pestana === 'vendedores' || pestana === 'cf_vend') && ' Sin la web (punto de venta 39) ni el punto de venta 1, como el Power BI.'}
+            {pestana === 'vendedores' && ' Sin la web (punto de venta 39) ni el punto de venta 1, como el Power BI.'}
           </p>
         </>
       )}
