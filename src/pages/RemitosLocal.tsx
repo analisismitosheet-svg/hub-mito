@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CalendarDays, Camera, CheckCircle2, ChevronDown, FileText, Loader2, Minus, Plus, RefreshCw, ScanBarcode, Trash2, Truck } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, CalendarDays, Camera, CheckCircle2, ChevronDown, FileText, Loader2, Minus, Plus, RefreshCw, ScanBarcode, Trash2, Truck } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import EscanerZxing from '@/components/EscanerZxing'
+import RemitoTransferencias from '@/components/RemitoTransferencias'
 import { useAuth } from '@/context/AuthContext'
 import {
   LOCALES_FACTURA, buscarArticulo, detalleRemito, generarRemito, listarRemitos, nombreRemito, pedirDatosRemito, sugerirArticulos,
@@ -33,6 +34,7 @@ export default function RemitosLocal() {
   const nombreLocal = LOCALES_FACTURA.find((l) => l.codigo === local)?.nombre ?? local
 
   const [pestana, setPestana] = useState<'nuevo' | 'enviados'>('nuevo')
+  const [modo, setModo] = useState<'transfer' | 'libre'>('transfer')
   const [datos, setDatos] = useState<DatosRemito | null>(null)
   const [errDatos, setErrDatos] = useState<string | null>(null)
 
@@ -211,7 +213,7 @@ export default function RemitosLocal() {
 
   return (
     <Layout>
-      <div className="mx-auto max-w-3xl overflow-x-hidden pb-36 md:pb-10">
+      <div className="w-full overflow-x-hidden pb-36 md:pb-10">
         <BackButton />
         <header className="mb-3 mt-2 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -241,9 +243,24 @@ export default function RemitosLocal() {
           ))}
         </div>
 
+        {pestana === 'nuevo' && (
+          <div className="mb-3 inline-flex rounded-xl border border-line bg-surface2 p-1 text-sm font-semibold" role="tablist" aria-label="Qué vas a remitir">
+            {([['transfer', 'Transferencias que me pidieron', ArrowLeftRight], ['libre', 'Remito libre', ScanBarcode]] as const).map(([id, txt, Icono]) => (
+              <button key={id} type="button" role="tab" aria-selected={modo === id} onClick={() => setModo(id)}
+                className={`btn-press flex h-9 items-center gap-1.5 rounded-lg px-3 ${modo === id ? 'bg-surface text-ink shadow-sm' : 'text-sub'}`}>
+                <Icono size={15} aria-hidden /> {txt}
+              </button>
+            ))}
+          </div>
+        )}
+
         {pestana === 'enviados' ? (
           <RemitosEnviados local={local} nombreLocal={nombreLocal} />
-        ) : (<>
+        ) : modo === 'transfer' ? (<>
+          {errDatos && <p className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">{errDatos}</p>}
+          {!datos && !errDatos && <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Leyendo Dragon de {nombreLocal}…</p>}
+          {datos && <RemitoTransferencias key={local} local={local} nombreLocal={nombreLocal} datos={datos} email={perfil?.email ?? ''} />}
+        </>) : (<>
         {errDatos && <p className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">{errDatos}</p>}
         {!datos && !errDatos && <p className="flex items-center gap-2 py-6 text-sm text-sub"><Loader2 size={16} className="animate-spin" /> Leyendo Dragon de {nombreLocal}…</p>}
 
@@ -259,7 +276,7 @@ export default function RemitosLocal() {
             <button type="button" onClick={nuevo} className="btn-press mt-5 h-12 w-full rounded-xl bg-brand-600 font-semibold text-white">Nuevo remito</button>
           </section>
         ) : datos && (
-          <div className="grid grid-cols-1 gap-3">
+          <div className="mx-auto grid max-w-3xl grid-cols-1 gap-3">
             <section className="min-w-0 rounded-2xl border border-line bg-surface p-4">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <select value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Destino" className={inputCls}>
@@ -346,7 +363,7 @@ export default function RemitosLocal() {
         </>)}
       </div>
 
-      {pestana === 'nuevo' && datos && !hecho && (
+      {pestana === 'nuevo' && modo === 'libre' && datos && !hecho && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:hidden">
           <div className="min-w-0">
             <p className="truncate text-xs text-sub">{destino ? `A ${titulo(destinoNom)}` : 'Sin destino'}</p>
@@ -517,7 +534,7 @@ function RemitosEnviados({ local, nombreLocal }: { local: string; nombreLocal: s
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-ink">
                     R {String(r.pv).padStart(4, '0')}-{String(r.numero).padStart(8, '0')}
-                    {r.hub && <span className="ml-1.5 rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300">HUB</span>}
+                    {(r.hub || r.obs.includes('Hub ·')) && <span className="ml-1.5 rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300">HUB</span>}
                     {r.anulado && <span className="ml-1.5 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-600">ANULADO</span>}
                   </p>
                   <p className="truncate text-xs text-sub">{fechaCorta(r.fecha)} {r.hora.slice(0, 5)} · a {r.destino} - {titulo(r.destinoNom)}</p>
