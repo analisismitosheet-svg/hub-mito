@@ -16,6 +16,11 @@
  *   Stock al cierre de «fecha» = stock de hoy (COMB) − los movimientos anotados después (ADT_COMB,
  *   la auditoría de stock de cada base Dragon). Ver sql/stock-fecha.sql.
  *
+ *   accion 'analisis_cierres' body: { anio, gran: 'mes'|'sem', filtros, camino }
+ *   -> stock al cierre de cada mes/semana del año y la venta en unidades (cuadro «Stock a fecha vs venta»), con el
+ *   año anterior. Lee de una vez los movimientos desde PUENTE_ANALISIS_DESDE por artículo y tramo (sql/stock-cierres.sql).
+ *   La respuesta de 'analisis_ventas' trae además «anios» (venta por año, mes y semana ISO: «Evolución año contra año»).
+ *
  * De dónde sale: sql/analisis-ventas.sql lee COMPROBANTEV/DET de cada base Dragon (las mismas que
  * vw_FACT_VENTAS_STOCK y que la venta del Chat IA) agrupado por comprobante, artículo, color y talle.
  * Cada día cerrado queda guardado en D:\memoria ia\analisis\AAAA-MM-DD.json y no se vuelve a pedir al SQL.
@@ -104,6 +109,26 @@ function ordenTalle(a, b) {
   return a.localeCompare(b)
 }
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+
+/** Lunes de la semana ISO 1 de un año (la semana que tiene el 4 de enero). */
+function lunesSem1(y) {
+  const d = `${y}-01-04`
+  return sumarDia(d, -((fecha(d).getDay() + 6) % 7))
+}
+/** Semanas ISO de un año: [[lunes, domingo], ...] (52 o 53). */
+function semanasISO(y) {
+  const out = []
+  const fin = lunesSem1(y + 1)
+  for (let d = lunesSem1(y); d < fin; d = sumarDia(d, 7)) out.push([d, sumarDia(d, 6)])
+  return out
+}
+/** Meses de un año: [[1°, último día], ...]. */
+function mesesDe(y) {
+  return Array.from({ length: 12 }, (_, i) => {
+    const ini = `${y}-${String(i + 1).padStart(2, '0')}-01`
+    return [ini, sumarDia(sumarMeses(ini, 1), -1)]
+  })
+}
 
 function crear(deps) {
   /* ------------------------------ diccionarios ------------------------------ */
@@ -492,6 +517,58 @@ function crear(deps) {
     return null
   }
 
+  /**
+   * Cuadro «Evolución año contra año»: venta de cada año (desde DESDE_MIN hasta ayer) por mes y por semana ISO,
+   * con los filtros y la apertura de la pantalla pero sin importar el período. Cada valor: [monto, unid, tickets] o null
+   * (todavía no llegó). El último mes/semana del año actual es parcial: «ant» trae el mismo corte del año anterior.
+   */
+  function porAnio(artOk, locOk) {
+    const hasta = ayer()
+    // un recorrido por día: el resto se suma de acá
+    const dia = new Map()
+    for (const d of rango(DESDE_MIN, hasta)) {
+      if (!dias.has(d)) continue
+      dia.set(d, totales(d, d, artOk, locOk))
+    }
+    const suma = (a, b) => {
+      if (a < DESDE_MIN) a = DESDE_MIN
+      if (b > hasta) b = hasta
+      if (a > b) return null
+      const t = [0, 0, 0]
+      let alguno = false
+      for (const d of rango(a, b)) {
+        const x = dia.get(d)
+        if (!x) continue
+        alguno = true
+        t[0] += x.monto; t[1] += x.unid; t[2] += x.tickets
+      }
+      return alguno ? [Math.round(t[0]), t[1], t[2]] : null
+    }
+    const out = []
+    const yFin = Number(hasta.slice(0, 4))
+    for (let y = Number(DESDE_MIN.slice(0, 4)); y <= yFin; y++) {
+      const meses = mesesDe(y)
+      const sems = semanasISO(y)
+      const x = { anio: y, hasta: y === yFin ? hasta : `${y}-12-31`, mes: meses.map(([a, b]) => suma(a, b)), sem: sems.map(([a, b]) => suma(a, b)), ant: null }
+      if (y === yFin) {
+        // corte parcial: el mes y la semana de ayer contra los mismos días del año anterior
+        const im = Number(hasta.slice(5, 7)) - 1
+        const is = sems.findIndex(([a, b]) => a <= hasta && hasta <= b)
+        const mesParcial = hasta !== meses[im][1]
+        const semParcial = is >= 0 && hasta !== sems[is][1]
+        const semAnt = is >= 0 ? semanasISO(y - 1)[is] : null
+        x.ant = {
+          mes: mesParcial ? suma(sumarAnios(meses[im][0], -1), sumarAnios(hasta, -1)) : null,
+          sem: semParcial && semAnt ? suma(semAnt[0], sumarDia(semAnt[0], diasEntre(sems[is][0], hasta))) : null,
+        }
+        x.mes_parcial = mesParcial ? im : null
+        x.sem_parcial = semParcial ? is : null
+      }
+      out.push(x)
+    }
+    return out
+  }
+
   function claveDim(dim, r, i) {
     if (dim === 'local') return locales[r.l[i]]
     if (dim === 'art') return arts[r.a[i]]
@@ -689,6 +766,113 @@ function crear(deps) {
     }
   }
 
+  /* ------------------------------ stock al cierre de cada mes / semana vs venta ------------------------------ */
+
+  const SQL_CIERRES = path.join(__dirname, 'sql', 'stock-cierres.sql')
+  const CIERRES_MS = 3 * 3_600_000 // lo pasado no cambia: solo se mueve el stock de hoy
+  const cierres = new Map()
+
+  async function leerCierres(desde) {
+    const { filas, bases } = await leerPorBase(fs.readFileSync(SQL_CIERRES, 'utf8'), { desde }, STOCK_FUERA)
+    // tramos: índice de día desde «desde»; -1 = stock de hoy
+    const n = filas.length
+    const d = { desde, en: Date.now(), n, l: new Int16Array(n), a: new Int32Array(n), b: new Int32Array(n), q: new Int32Array(n), bases }
+    filas.forEach((f, i) => {
+      d.l[i] = idxLocal(localDe(f.Tienda)); d.a[i] = idxArt(txt(f.art))
+      const b = txt(f.b)
+      d.b[i] = esDia(b) ? diasEntre(desde, b) : -1
+      d.q[i] = Number(f.q) || 0
+    })
+    return d
+  }
+
+  /**
+   * accion 'analisis_cierres' body: { anio, gran: 'mes'|'sem', filtros, camino }
+   * -> { estado: 'listo', anio, gran, puntos: [{ lab, desde, hasta, cierre, stock, venta, ant: { stock, venta } | null }], ... }
+   *    | { estado: 'calculando' }
+   * Stock (unidades) al cierre de cada mes o domingo del año, y la venta en unidades de ese mes/semana. Con el año anterior.
+   */
+  async function accionCierres(body) {
+    await cargarDisco()
+    await asegurarMaestro()
+    const q = normalizar(body)
+    const hoy = hoyDia()
+    const yHoy = Number(hoy.slice(0, 4))
+    const yMin = Number(DESDE_MIN.slice(0, 4))
+    const anio = Math.min(yHoy, Math.max(yMin, Number(body?.anio) || yHoy))
+    const gran = body?.gran === 'sem' ? 'sem' : 'mes'
+    // una sola lectura desde el 1/1 del año anterior al más viejo que se puede pedir (sirve para todos los años)
+    const desde = `${yMin}-01-01`
+    const x = cacheLectura(cierres, desde, () => leerCierres(desde), CIERRES_MS)
+    const d = await esperar(x)
+    if (!d) return { estado: 'calculando', desde: new Date(x.en).toISOString() }
+
+    const artOk = pruebaArt(q)
+    const locOk = pruebaLocal(q)
+    // movimientos por tramo (filtrados) y stock de hoy
+    let stockHoy = 0
+    const porTramo = new Map()
+    for (let i = 0; i < d.n; i++) {
+      if (!locOk[d.l[i]] || !artOk(d.a[i])) continue
+      if (d.b[i] < 0) stockHoy += d.q[i]
+      else porTramo.set(d.b[i], (porTramo.get(d.b[i]) ?? 0) + d.q[i])
+    }
+    const tramos = [...porTramo.keys()].sort((a, b) => a - b)
+    // posterior[k] = Σ movimientos de los tramos k..fin
+    const posterior = new Float64Array(tramos.length + 1)
+    for (let k = tramos.length - 1; k >= 0; k--) posterior[k] = posterior[k + 1] + porTramo.get(tramos[k])
+    const stockAl = (dia) => {
+      if (dia >= hoy) return stockHoy
+      const idx = diasEntre(desde, dia)
+      // primer tramo que empieza después de «dia»
+      let lo = 0, hi = tramos.length
+      while (lo < hi) { const m = (lo + hi) >> 1; if (tramos[m] > idx) hi = m; else lo = m + 1 }
+      return stockHoy - posterior[lo]
+    }
+    const ventaDe = (a, b) => {
+      const h = ayer()
+      if (b > h) b = h
+      if (a < DESDE_MIN) a = DESDE_MIN
+      if (a > b) return null
+      let u = 0
+      recorrer(a, b, artOk, locOk, (r, i) => { u += r.c[i] })
+      return u
+    }
+    const periodos = (y) => (gran === 'mes' ? mesesDe(y) : semanasISO(y))
+    const punto = ([a, b]) => {
+      if (a > hoy) return null
+      const cierre = b >= hoy ? hoy : b
+      return { cierre, stock: stockAl(cierre), venta: ventaDe(a, b) }
+    }
+    const ant = anio - 1 >= yMin ? periodos(anio - 1) : null
+    const puntos = periodos(anio).map(([a, b], i) => {
+      const p = punto([a, b])
+      if (!p) return null
+      // año anterior: mismo mes / misma semana (cortado igual si este está a medias)
+      let pa = null
+      if (ant?.[i]) {
+        const [aa, ba] = ant[i]
+        pa = b >= hoy
+          ? { stock: stockAl(sumarDia(aa, diasEntre(a, hoy))), venta: ventaDe(aa, sumarDia(aa, diasEntre(a, ayer()))) }
+          : { stock: stockAl(ba), venta: ventaDe(aa, ba) }
+      }
+      return {
+        lab: gran === 'mes' ? MESES[i] : `S${i + 1}`, desde: a, hasta: b, ...p, parcial: b >= hoy, ant: pa,
+      }
+    })
+    const ok = d.bases.filter((b) => b.ok)
+    return {
+      estado: 'listo', anio, gran, calculado: new Date(d.en).toISOString(), desde_min: desde,
+      puntos,
+      fallidas: d.bases
+        .filter((b) => { const l = localDe(b.base); return !b.ok && (!q.locales || q.locales.has(l)) && !q.excluir.has(l) })
+        .map((b) => ({ base: localDe(b.base), error: b.error })),
+      sin_historial: ok
+        .filter((b) => { const l = localDe(b.base); return b.desde && (!q.locales || q.locales.has(l)) && !q.excluir.has(l) })
+        .map((b) => ({ base: localDe(b.base), desde: b.desde })),
+    }
+  }
+
   /* ------------------------------ participación, canal y local × material (Power BI INDONESIA) ------------------------------ */
 
   const DIMS_PART = ['local', 'mat', 'gen', 'temp', 'prov', 'col']
@@ -795,8 +979,8 @@ function crear(deps) {
               const r = await rq.input('bases', srv.sql.NVarChar(4000), b).query(sqlTxt)
               const [rs = [], est = []] = r.recordsets ?? []
               for (const f of rs) filas.push(f)
-              if (est.length) for (const e of est) bases.push({ base: txt(e.base), ok: !!e.ok, error: e.error ? txt(e.error) : null })
-              else bases.push({ base: b, ok: false, error: 'No está en este servidor' })
+              if (est.length) for (const e of est) bases.push({ base: txt(e.base), ok: !!e.ok, error: e.error ? txt(e.error) : null, desde: e.desde ? txt(e.desde) : null })
+              else bases.push({ base: b, ok: false, error: 'No está en este servidor', desde: null })
             } catch (e) {
               bases.push({ base: b, ok: false, error: e.message })
             }
@@ -1554,6 +1738,7 @@ function crear(deps) {
       comparado: cmp ? { desde: cmp[0], hasta: cmp[1] } : null,
       kpis: { actual: redondo(act), comp: redondo(ant) },
       serie,
+      anios: porAnio(artOk, locOk),
       dow: dow.map((w) => ({ monto: w.dias ? Math.round(w.monto / w.dias) : 0, tickets: w.dias ? Math.round(w.tickets / w.dias) : 0, unid: w.dias ? Math.round(w.unid / w.dias) : 0, dias: w.dias })),
       tabla: { dim: q.dim, filas: tabla(q, artOk, locOk, cmp), stock: !!deps.stock() && q.dim !== 'local' },
       anio: { desde: iniAnio, hasta: q.hasta, actual: redondo(anioAct), comp: anioAnt ? redondo(anioAnt) : null },
@@ -1749,7 +1934,7 @@ function crear(deps) {
   const nombreArticulo = (art) => maestro.mapa?.get(art) ?? null
   const nombreProveedor = async () => { await asegurarMaestro(); return maestro }
 
-  return { accion, accionStock, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, accionListado, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
+  return { accion, accionStock, accionCierres, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, accionListado, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
 }
 
 module.exports = { crear, localDe }

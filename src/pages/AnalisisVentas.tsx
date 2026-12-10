@@ -10,9 +10,11 @@ import StockFecha from '@/components/analisisVentas/StockFecha'
 import Participacion from '@/components/analisisVentas/Participacion'
 import RangoHorario from '@/components/analisisVentas/RangoHorario'
 import Comparativo from '@/components/analisisVentas/Comparativo'
+import EvolucionAnios from '@/components/analisisVentas/EvolucionAnios'
+import StockVsVenta from '@/components/analisisVentas/StockVsVenta'
 import {
   DIMS_TABLA, NO_MINORISTAS, RAPIDOS, SIGUIENTE, TITULO_DIM, pedirAnalisis, rangoRapido,
-  type Analisis, type Comparar, type Dim, type DimFiltro, type FilaTabla, type Gran, type OpcionesArts, type Origen, type PedidoAnalisis, type Rapido, type Totales,
+  type Analisis, type Comparar, type Dim, type DimFiltro, type FilaTabla, type Gran, type OpcionesArts, type Origen, type PedidoAnalisis, type Rapido,
 } from '@/lib/analisisVentas'
 
 /**
@@ -21,7 +23,9 @@ import {
  * línea, grupo, material, familia, temporada, año, género (las tipificaciones del Reparto manual),
  * local y artículo, contra el mismo período del año pasado o el anterior.
  * Todo lo calcula el Puente SQL (puente-sql/analisis-ventas.js) con la venta por ticket guardada por día.
- * Abajo: «Artículos vendidos» (artículo › color › talle) y «Stock a una fecha» (stock al cierre de un día pasado).
+ * Evolución: una línea por año, mes a mes o semana a semana (EvolucionAnios, mockups/analisis-ventas-lineas.html).
+ * Abajo: «Artículos vendidos» (artículo › color › talle), «Stock a una fecha» (stock al cierre de un día pasado)
+ * y «Stock a fecha vs venta» (stock al cierre de cada mes/semana contra la venta, StockVsVenta).
  * Del Power BI INDONESIA se sumaron: participación (tortas), Locales / Mayorista / Polo 52 por mes, local × material,
  * comparativo año contra año y rango horario.
  * Maquetas: mockups/analisis-ventas.html y mockups/analisis-ventas-articulos.html
@@ -37,11 +41,10 @@ const varPct = (a: number, b: number | null | undefined) => (b ? (a / b - 1) * 1
 const dec = (n: number, signo = false) => n.toLocaleString('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1, ...(signo ? { signDisplay: 'always' as const } : {}) })
 const fechaCorta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`
 const DIAS_SEM = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
-const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
-const [cVenta, cTickets, cUnid, cTkProm, cTkAnio, cUpt, cPrecio, cMarcas, cEvo, cDow, cTabla, cArts, cStock, cPart, cCanal, cLocMat, cComp, cHora] = coloresUnicos([
+const [cVenta, cTickets, cUnid, cTkProm, cTkAnio, cUpt, cPrecio, cMarcas, cEvo, cDow, cTabla, cArts, cStock, cPart, cCanal, cLocMat, cComp, cHora, cCierres] = coloresUnicos([
   '#84cc16', '#38bdf8', '#a78bfa', '#f59e0b', '#fb923c', '#f472b6', '#2dd4bf', '#eab308', '#22c55e', '#0ea5e9', '#c084fc', '#ef4444', '#6366f1',
-  '#d946ef', '#14b8a6', '#f43f5e', '#3b82f6', '#10b981',
+  '#d946ef', '#14b8a6', '#f43f5e', '#3b82f6', '#10b981', '#fde047',
 ])
 
 function Variacion({ v, sufijo = '%' }: { v: number | null; sufijo?: string }) {
@@ -84,75 +87,6 @@ function Sparkline({ valores, color }: { valores: number[]; color: string }) {
   )
 }
 
-type Metrica = 'monto' | 'tickets' | 'unid' | 'tprom'
-const valorDe = (t: Totales, m: Metrica) => (m === 'tprom' ? (t.tickets ? t.monto / t.tickets : 0) : t[m])
-const fmtMetrica = (v: number, m: Metrica) => (m === 'monto' ? millones(v) : m === 'tprom' ? plata(v) : num(v))
-
-/** Gráfico de barras (período) + línea punteada (comparado). */
-function GraficoEvolucion({ serie, metrica, gran }: { serie: Analisis['serie']; metrica: Metrica; gran: Gran }) {
-  const [sobre, setSobre] = useState<number | null>(null)
-  const W = 900, H = 260, P = { l: 58, r: 10, t: 14, b: 26 }
-  const vals = serie.flatMap((p) => [valorDe(p, metrica), p.comp ? valorDe(p.comp, metrica) : 0])
-  const mx = Math.max(1, ...vals) * 1.08
-  const ancho = (W - P.l - P.r) / Math.max(1, serie.length)
-  const x = (i: number) => P.l + (i + 0.5) * ancho
-  const y = (v: number) => H - P.b - (v / mx) * (H - P.t - P.b)
-  const bw = Math.min(40, ancho * 0.62)
-  const cadaEtiqueta = Math.max(1, Math.ceil(serie.length / 16))
-  const conComp = serie.some((p) => p.comp)
-  const p = sobre != null ? serie[sobre] : null
-  return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-64 w-full" preserveAspectRatio="none" onMouseLeave={() => setSobre(null)}>
-        {[0, 1, 2, 3, 4].map((k) => {
-          const v = (mx * k) / 4
-          return (
-            <g key={k}>
-              <line x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} stroke="currentColor" className="text-line" />
-              <text x={P.l - 6} y={y(v) + 4} fontSize="10" textAnchor="end" className="fill-sub">
-                {metrica === 'monto' ? `${(v / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 0 })}M` : num(v)}
-              </text>
-            </g>
-          )
-        })}
-        {serie.map((pt, i) => {
-          const v = valorDe(pt, metrica)
-          const finde = gran === 'dia' && (pt.dow === 0 || pt.dow === 6)
-          return (
-            <g key={pt.desde} onMouseEnter={() => setSobre(i)}>
-              <rect x={x(i) - ancho / 2} y={P.t} width={ancho} height={H - P.t - P.b} fill="transparent" />
-              <rect x={x(i) - bw / 2} y={y(v)} width={bw} height={Math.max(0, H - P.b - y(v))} rx="3"
-                fill={finde ? 'rgba(163,230,53,.95)' : 'rgba(132,204,22,.55)'} opacity={sobre == null || sobre === i ? 1 : 0.55} />
-              {i % cadaEtiqueta === 0 && (
-                <text x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" className="fill-sub">{pt.lab}</text>
-              )}
-            </g>
-          )
-        })}
-        {conComp && (
-          <polyline
-            points={serie.map((pt, i) => `${x(i)},${y(pt.comp ? valorDe(pt.comp, metrica) : 0)}`).join(' ')}
-            fill="none" stroke="#64748b" strokeWidth="2" strokeDasharray="4 3" pointerEvents="none"
-          />
-        )}
-      </svg>
-      {p && (
-        <div className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 rounded-lg border border-line bg-[var(--surface-solid)] px-3 py-2 text-xs shadow-xl">
-          <b className="text-ink">
-            {gran === 'dia' ? `${DIAS_CORTOS[p.dow ?? 0]} ${fechaCorta(p.desde)}` : p.desde === p.hasta ? fechaCorta(p.desde) : `${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}`}
-          </b>
-          <div className="text-ink">{millones(p.monto)} · {num(p.tickets)} tickets · {num(p.unid)} u. · ticket prom. {p.tickets ? plata(p.monto / p.tickets) : '—'}</div>
-          {p.comp && (
-            <div className="text-sub">
-              Comparado: {fmtMetrica(valorDe(p.comp, metrica), metrica)} <Variacion v={varPct(valorDe(p, metrica), valorDe(p.comp, metrica))} />
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 export default function AnalisisVentas() {
   /* ---------------- filtros ---------------- */
   const [rapido, setRapido] = useState<Rapido | null>('mes')
@@ -173,8 +107,8 @@ export default function AnalisisVentas() {
   }, [art])
 
   /* ---------------- vista ---------------- */
-  const [metrica, setMetrica] = useState<Metrica>('monto')
-  const [gran, setGran] = useState<Gran>('dia')
+  // la serie del período va por día (sparklines de los KPIs y hoja «Evolución» del Excel); el gráfico es año contra año
+  const gran: Gran = 'dia'
   const [dim, setDim] = useState<Dim>('prov')
   const [camino, setCamino] = useState<{ dim: Dim; cod: string; label: string }[]>([])
   const [orden, setOrden] = useState<'monto' | 'unid' | 'tickets' | 'var'>('monto')
@@ -353,6 +287,13 @@ export default function AnalisisVentas() {
       Período: p.lab, Desde: p.desde, Hasta: p.hasta, 'Venta $': p.monto, Tickets: p.tickets, Unidades: p.unid,
       'Venta $ comparado': p.comp?.monto ?? '', 'Tickets comparado': p.comp?.tickets ?? '', 'Unidades comparado': p.comp?.unid ?? '',
     }))), 'Evolución')
+    if (datos.anios?.length) {
+      const MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(MES.map((m, i) => Object.fromEntries([
+        ['Mes', m],
+        ...datos.anios!.flatMap((a) => [[`Venta $ ${a.anio}`, a.mes[i]?.[0] ?? ''], [`Unidades ${a.anio}`, a.mes[i]?.[1] ?? ''], [`Tickets ${a.anio}`, a.mes[i]?.[2] ?? '']]),
+      ]))), 'Año contra año')
+    }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datos.marcas.map((m) => ({
       Año: m.anio, Hasta: m.hasta, 'Marcas unidades': m.MARCAS.unid, 'Marcas $': m.MARCAS.monto,
       'Zimith/Captain Fin unidades': m.MITO.unid, 'Zimith/Captain Fin $': m.MITO.monto,
@@ -542,27 +483,11 @@ export default function AnalisisVentas() {
             </p>
           </section>
 
-          {/* ---------- Evolución + día de la semana ---------- */}
-          <div className="mb-4 grid gap-4 xl:grid-cols-3">
-            <section className="rounded-2xl border border-line bg-surface p-3 xl:col-span-2">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
-                  <CalendarDays size={15} style={{ color: cEvo }} aria-hidden /> Evolución
-                </h2>
-                <div className="ml-auto flex flex-wrap gap-2">
-                  <Seg valor={metrica} onChange={setMetrica} opciones={[['monto', '$ Venta'], ['tickets', 'Tickets'], ['unid', 'Unidades'], ['tprom', 'Ticket prom.']]} />
-                  <Seg valor={gran} onChange={setGran} opciones={[['dia', 'Días'], ['sem', 'Semanas'], ['mes', 'Meses'], ['anio', 'Años']]} />
-                </div>
-              </div>
-              <div className="mb-1 flex flex-wrap gap-4 text-[11px] text-sub">
-                <span><i className="mr-1 inline-block h-[3px] w-3 rounded bg-lime-500 align-middle" />Período</span>
-                {gran !== 'anio' && datos.comparado && <span><i className="mr-1 inline-block h-[3px] w-3 rounded bg-slate-500 align-middle" />Comparado</span>}
-                {gran === 'dia' && <span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-lime-300 align-middle" />Sábado y domingo</span>}
-                {gran === 'mes' && <span>Con un período de menos de 2 meses se ven los últimos 12 meses.</span>}
-                {gran === 'anio' && <span>Años completos (el actual hasta ayer), sin importar el período.</span>}
-              </div>
-              <GraficoEvolucion serie={serie} metrica={metrica} gran={gran} />
-            </section>
+          {/* ---------- Evolución año contra año (ancho entero) + día de la semana y lectura rápida ---------- */}
+          <section className="mb-4 rounded-2xl border border-line bg-surface p-3">
+            <EvolucionAnios anios={datos.anios} color={cEvo} />
+          </section>
+          <div className="mb-4 grid gap-4 xl:grid-cols-2">
             <section className="rounded-2xl border border-line bg-surface p-3">
               <div className="mb-2 flex items-center gap-2">
                 <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
@@ -583,7 +508,9 @@ export default function AnalisisVentas() {
                   </div>
                 )
               })}
-              <h3 className="mb-1 mt-4 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
+            </section>
+            <section className="rounded-2xl border border-line bg-surface p-3">
+              <h3 className="mb-1 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
                 <Lightbulb size={15} className="text-amber-300" aria-hidden /> Lectura rápida
               </h3>
               {insights.map((x, i) => (
@@ -735,6 +662,9 @@ export default function AnalisisVentas() {
 
           {/* ---------- Stock a una fecha ---------- */}
           <StockFecha filtros={pedido.filtros} camino={pedido.camino} color={cStock} etiqueta={etiqueta} />
+
+          {/* ---------- Stock al cierre de cada mes / semana vs venta ---------- */}
+          <StockVsVenta filtros={pedido.filtros} camino={pedido.camino} color={cCierres} anioMin={Number(datos.desde_min.slice(0, 4))} />
 
           <section className="rounded-2xl border border-dashed border-amber-500/40 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-100/90">
             <b>Cómo se cuenta.</b> Venta $ = total del renglón con IVA (MNTPTOT) de facturas y tickets (TFC, FEN, FCV) menos notas de crédito

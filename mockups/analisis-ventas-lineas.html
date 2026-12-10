@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Compras · Análisis ventas · Líneas año contra año (maqueta)</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{--paper:#050508;--surface:rgba(255,255,255,.04);--solid:#0d0f14;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--ink:#f8fafc;--sub:#94a3b8;
+    --sky:#38bdf8;--emerald:#22c55e;--violet:#a78bfa;--amber:#f59e0b;--red:#f87171;--pink:#f472b6;--lime:#84cc16;--teal:#2dd4bf}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(900px 500px at 10% -10%,rgba(132,204,22,.10),transparent 60%),radial-gradient(800px 500px at 100% 0,rgba(56,189,248,.08),transparent 60%),var(--paper);
+    color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;padding:18px 16px 60px;min-height:100vh}
+  .wrap{max-width:1400px;margin:0 auto}
+  .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .crumb{color:var(--sub);font-size:12px;margin-top:10px}
+  h1{font-size:22px;margin:2px 0 12px;letter-spacing:-.02em}
+  .sub{color:var(--sub)} .small{font-size:12px}
+  .card{border:1px solid var(--line);background:var(--surface);border-radius:16px;padding:14px;margin-bottom:14px}
+  .card h3{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--sub);display:flex;align-items:center;gap:8px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+  .seg button{background:transparent;border:0;color:var(--sub);padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  .seg button.on{background:rgba(132,204,22,.16);color:var(--lime)}
+  .dd{display:inline-flex;align-items:center;gap:6px;height:32px;border:1px solid var(--line2);background:rgba(255,255,255,.03);border-radius:10px;padding:0 10px;font-size:12px;font-weight:700;color:var(--ink)}
+  .dd .n{color:var(--sub);font-weight:600}
+  .dd.act{border-color:rgba(56,189,248,.55);background:rgba(56,189,248,.10)}
+  .dd .cnt{background:var(--sky);color:#04121c;border-radius:6px;padding:0 5px;font-size:10px;font-weight:800}
+  input[type=date]{height:32px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--ink);border-radius:10px;padding:0 9px;font:inherit;font-size:12px;color-scheme:dark}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:4px 11px;font-size:12px;font-weight:800;cursor:pointer;user-select:none;background:transparent;color:var(--ink);font-family:inherit}
+  .chip i{width:14px;height:3px;border-radius:2px;display:inline-block}
+  .chip.off{opacity:.35}
+  .chk{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);font-weight:700;cursor:pointer}
+  .chk input{accent-color:var(--lime)}
+  .chart{position:relative}
+  .chart svg{display:block;width:100%;height:auto}
+  .tip{position:absolute;pointer-events:none;background:var(--solid);border:1px solid var(--line2);border-radius:10px;padding:8px 11px;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);min-width:190px;display:none;z-index:5}
+  .tip b{display:block;margin-bottom:4px}
+  .tip .r{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
+  .tip .r span:first-child{display:flex;align-items:center;gap:6px}
+  .tip .r i{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .up{color:var(--emerald)} .down{color:var(--red)}
+  .note{font-size:11.5px;color:var(--sub);margin-top:8px;line-height:1.5}
+  .kp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px}
+  @media(max-width:900px){.kp{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .k{border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:rgba(255,255,255,.02)}
+  .k .l{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;font-weight:800;color:var(--sub)}
+  .k .v{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:2px}
+  .k .d{font-size:11.5px;font-weight:700}
+  .cambio{border:1px dashed rgba(132,204,22,.45);background:rgba(132,204,22,.06);border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.55;margin-bottom:14px}
+  .cambio b{color:#d9f99d}
+  text{font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge">Maqueta</span>
+  <div class="crumb">Compras › Análisis ventas</div>
+  <h1>Análisis ventas — gráficos de líneas</h1>
+
+  <div class="cambio">
+    <b>Qué cambia:</b> el cuadro <b>Evolución</b> (barras del período + línea punteada del comparado) pasa a ser un gráfico de <b>una línea por año</b>,
+    con el eje en Ene → Dic (o semana 1 → 53), para ver año contra año mes a mes o semana a semana. Toma los mismos filtros de arriba (locales, solo locales, origen, proveedor, material, etc.).
+    Abajo se suma un cuadro nuevo: <b>Stock a fecha vs venta</b>. El resto de la pantalla queda igual.
+  </div>
+
+  <!-- filtros actuales (solo de referencia) -->
+  <div class="card">
+    <div class="row">
+      <span class="small sub">Período</span>
+      <input type="date" value="2026-11-01" /> <span class="sub">→</span> <input type="date" value="2026-12-09" />
+      <span class="small sub" style="margin-left:8px">Comparar con</span>
+      <div class="seg"><button class="on">Mismo período año pasado</button><button>Período anterior</button><button>Nada</button></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="dd act"><span class="n">Locales</span> 3 <span class="cnt">3</span></span>
+      <span class="dd"><span class="n">Proveedor</span> Todos</span>
+      <span class="dd act"><span class="n">Material</span> Jean <span class="cnt">1</span></span>
+      <span class="dd"><span class="n">Temporada</span> Todas</span>
+      <span class="dd"><span class="n">Año</span> Todos</span>
+      <span class="dd"><span class="n">Línea</span> Todas</span>
+      <span class="dd"><span class="n">Familia</span> Todas</span>
+      <span class="dd"><span class="n">Género</span> Todos</span>
+      <span class="dd"><span class="n">Grupo</span> Todos</span>
+      <label class="chk"><input type="checkbox" checked /> Solo locales</label>
+    </div>
+  </div>
+
+  <!-- ===================== 1. Evolución año contra año ===================== -->
+  <section class="card">
+    <div class="row" style="margin-bottom:10px">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a3e635" stroke-width="2"><path d="M3 3v18h18"/><path d="m7 15 4-5 4 3 5-7"/></svg> Evolución año contra año</h3>
+      <div class="row" style="margin-left:auto">
+        <div class="seg" id="metrica">
+          <button data-v="monto" class="on">$ Venta</button><button data-v="tickets">Tickets</button><button data-v="unid">Unidades</button><button data-v="tprom">Ticket prom.</button>
+        </div>
+        <div class="seg" id="gran"><button data-v="mes" class="on">Meses</button><button data-v="sem">Semanas</button></div>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:6px">
+      <div class="row" id="anios"></div>
+      <label class="chk" style="margin-left:auto"><input type="checkbox" id="acum" /> Acumulado del año</label>
+      <label class="chk"><input type="checkbox" id="etq" checked /> Mostrar valores</label>
+    </div>
+    <div class="chart" id="c1"><svg id="s1"></svg><div class="tip" id="t1"></div></div>
+    <div class="kp" id="kp1"></div>
+    <div class="note">
+      Cada línea es un año (desde 2024, que es lo que guarda el puente). El año actual llega hasta ayer: el último punto queda <b>hueco</b> porque está incompleto, y el tooltip lo compara contra el mismo corte del año pasado.
+      Las semanas van de lunes a domingo (semana ISO). Pasando el mouse se ven todos los años de ese mes/semana con la variación contra el año anterior. Tocando un año arriba se prende o apaga.
+    </div>
+  </section>
+
+  <!-- ===================== 2. Stock a fecha vs venta ===================== -->
+  <section class="card">
+    <div class="row" style="margin-bottom:10px">
+      <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg> Stock a fecha vs venta</h3>
+      <div class="row" style="margin-left:auto">
+        <div class="seg" id="anio2"><button data-v="2026" class="on">2026</button><button data-v="2025">2025</button><button data-v="2024">2024</button></div>
+        <div class="seg" id="gran2"><button data-v="mes" class="on">Meses</button><button data-v="sem">Semanas</button></div>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:6px">
+      <span class="chip"><i style="background:var(--amber)"></i>Stock al cierre (u.)</span>
+      <span class="chip"><i style="background:var(--lime)"></i>Venta (u.)</span>
+      <span class="chip"><i style="background:var(--teal);height:9px;width:9px;border-radius:2px"></i>Cobertura</span>
+      <label class="chk" style="margin-left:auto"><input type="checkbox" id="cmp2" checked /> Superponer año anterior (punteado)</label>
+      <label class="chk"><input type="checkbox" id="etq2" /> Mostrar valores</label>
+    </div>
+    <div class="chart" id="c2"><svg id="s2"></svg><div class="tip" id="t2"></div></div>
+    <div class="kp" id="kp2"></div>
+    <div class="note">
+      <b>Stock</b> = unidades al cierre de cada mes (o cada domingo), reconstruido con el mismo cálculo de «Stock a una fecha» (stock de hoy menos los movimientos posteriores).
+      <b>Venta</b> = unidades vendidas en ese mes/semana. Eje izquierdo stock, eje derecho venta.
+      <b>Cobertura</b> (barras de abajo) = cuántos meses (o semanas) de venta alcanza el stock de ese cierre: si sube, se está acumulando mercadería; si baja, se está quedando corto. En rojo los cierres con más de 4,5 meses (o 19 semanas) de stock.
+      Toma los mismos filtros de arriba. La primera vez que se pide un año tarda (un cierre por punto); después queda guardado.
+    </div>
+  </section>
+</div>
+
+<script>
+/* ---------- datos inventados para la maqueta ---------- */
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+const BASE = [1650,1500,1720,2600,2420,2950,2700,2120,2230,2560,2310,3650]; // $M 2025
+const ANIOS = [
+  { a: 2024, f: 0.63, color: '#a78bfa' },
+  { a: 2025, f: 1,    color: '#38bdf8' },
+  { a: 2026, f: 1.27, color: '#a3e635' },
+];
+const HOY_MES = 11, HOY_DIA = 9, HOY_SEM = 50; // ayer = 09/12/2026
+const datos = {};
+for (const y of ANIOS) {
+  const mes = BASE.map((b, i) => {
+    let m = b * y.f * (0.92 + rnd() * 0.16) * 1e6;
+    if (y.a === 2026 && i === HOY_MES) m *= HOY_DIA / 31 * 1.1;
+    const tprom = (y.a === 2024 ? 52000 : y.a === 2025 ? 71000 : 88000) * (0.95 + rnd() * 0.1);
+    const tickets = m / tprom, unid = tickets * (1.55 + rnd() * 0.2);
+    return { monto: m, tickets, unid };
+  }).slice(0, y.a === 2026 ? HOY_MES + 1 : 12);
+  const sem = [];
+  const nSem = y.a === 2026 ? HOY_SEM : 52;
+  for (let s = 0; s < nSem; s++) {
+    const mi = Math.min(11, Math.floor(s / 4.345));
+    const ref = BASE[mi] * y.f * 1e6 / 4.345;
+    let m = ref * (0.8 + rnd() * 0.4);
+    if (s === 41) m *= 1.45; // día de la madre
+    if (s >= 49) m *= 1.25;  // diciembre
+    if (y.a === 2026 && s === HOY_SEM - 1) m *= 3 / 7;
+    const tprom = (y.a === 2024 ? 52000 : y.a === 2025 ? 71000 : 88000) * (0.95 + rnd() * 0.1);
+    const tickets = m / tprom;
+    sem.push({ monto: m, tickets, unid: tickets * (1.55 + rnd() * 0.2) });
+  }
+  datos[y.a] = { mes, sem };
+}
+/* stock / venta en unidades */
+const stockD = {};
+for (const y of ANIOS) {
+  const base = y.a === 2024 ? 150000 : y.a === 2025 ? 172000 : 205000;
+  const mk = (n, div) => {
+    let st = base; const out = [];
+    for (let i = 0; i < n; i++) {
+      const mi = div === 1 ? i : Math.min(11, Math.floor(i / 4.345));
+      const vta = BASE[mi] / 2600 * 62000 / div * (y.a === 2024 ? 0.92 : y.a === 2025 ? 1 : 1.06) * (0.85 + rnd() * 0.3);
+      const ingreso = (mi === 2 || mi === 3 || mi === 8 || mi === 9 ? 1.6 : mi === 10 ? 1.4 : 0.75) * vta * (0.8 + rnd() * 0.4);
+      st = Math.max(60000, st + ingreso - vta);
+      out.push({ stock: st, venta: vta });
+    }
+    return out;
+  };
+  stockD[y.a] = { mes: mk(y.a === 2026 ? HOY_MES + 1 : 12, 1), sem: mk(y.a === 2026 ? HOY_SEM : 52, 4.345) };
+}
+
+/* ---------- formato ---------- */
+const nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+const num = (n) => nf.format(Math.round(n));
+const corto = (n) => Math.abs(n) >= 1e9 ? (n / 1e9).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' mil M' : Math.abs(n) >= 1e6 ? (n / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 0 }) + ' M' : Math.abs(n) >= 1e4 ? (n / 1e3).toLocaleString('es-AR', { maximumFractionDigits: 0 }) + ' k' : num(n);
+const fmt = (v, m) => m === 'monto' || m === 'tprom' ? '$ ' + corto(v) : corto(v);
+const pct = (a, b) => (b ? (a / b - 1) * 100 : null);
+const pctH = (p) => p == null ? '' : `<span class="${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%</span>`;
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; return e; };
+const segOn = (id, fn) => document.querySelectorAll(`#${id} button`).forEach((b) => b.onclick = () => { document.querySelectorAll(`#${id} button`).forEach((x) => x.classList.remove('on')); b.classList.add('on'); fn(b.dataset.v); });
+
+/* ===================== Gráfico 1 ===================== */
+const st1 = { metrica: 'monto', gran: 'mes', on: new Set([2024, 2025, 2026]) };
+const anios = document.getElementById('anios');
+for (const y of ANIOS) {
+  const c = document.createElement('button'); c.className = 'chip'; c.innerHTML = `<i style="background:${y.color}"></i>${y.a}`;
+  c.onclick = () => { st1.on.has(y.a) ? st1.on.delete(y.a) : st1.on.add(y.a); c.classList.toggle('off'); dib1(); };
+  anios.appendChild(c);
+}
+segOn('metrica', (v) => { st1.metrica = v; dib1(); });
+segOn('gran', (v) => { st1.gran = v; dib1(); });
+document.getElementById('acum').onchange = dib1; document.getElementById('etq').onchange = dib1;
+
+const val = (p, m) => m === 'tprom' ? (p.tickets ? p.monto / p.tickets : 0) : p[m];
+function serie1(a) {
+  const arr = datos[a][st1.gran];
+  const m = st1.metrica;
+  if (!document.getElementById('acum').checked) return arr.map((p) => val(p, m));
+  let s = { monto: 0, tickets: 0, unid: 0 };
+  return arr.map((p) => { s = { monto: s.monto + p.monto, tickets: s.tickets + p.tickets, unid: s.unid + p.unid }; return val(s, m); });
+}
+
+function dib1() {
+  const svg = document.getElementById('s1'); svg.innerHTML = '';
+  const W = 1360, H = 360, P = { l: 64, r: 16, t: 22, b: 34 };
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const n = st1.gran === 'mes' ? 12 : 52;
+  const vis = ANIOS.filter((y) => st1.on.has(y.a));
+  const S = Object.fromEntries(vis.map((y) => [y.a, serie1(y.a)]));
+  const mx = Math.max(1, ...Object.values(S).flat()) * 1.12;
+  const x = (i) => P.l + (n === 1 ? 0 : i * (W - P.l - P.r) / (n - 1));
+  const y = (v) => H - P.b - v / mx * (H - P.t - P.b);
+  for (let k = 0; k <= 4; k++) {
+    const v = mx * k / 4;
+    svg.append(el('line', { x1: P.l, x2: W - P.r, y1: y(v), y2: y(v), stroke: 'rgba(255,255,255,.07)' }));
+    svg.append(el('text', { x: P.l - 8, y: y(v) + 4, 'font-size': 11, 'text-anchor': 'end', fill: '#94a3b8' }, fmt(v, st1.metrica)));
+  }
+  for (let i = 0; i < n; i++) {
+    if (st1.gran === 'sem' && i % 2) continue;
+    svg.append(el('text', { x: x(i), y: H - 12, 'font-size': 11, 'text-anchor': 'middle', fill: '#94a3b8' }, st1.gran === 'mes' ? MESES[i] : 'S' + (i + 1)));
+  }
+  // guía del mouse
+  const guia = el('line', { y1: P.t, y2: H - P.b, stroke: 'rgba(255,255,255,.25)', 'stroke-dasharray': '3 3', visibility: 'hidden' });
+  svg.append(guia);
+  const etq = document.getElementById('etq').checked && st1.gran === 'mes';
+  for (const yy of vis) {
+    const s = S[yy.a];
+    const actual = yy.a === 2026;
+    const pts = s.map((v, i) => `${x(i)},${y(v)}`);
+    // último tramo del año actual punteado (incompleto)
+    const llenos = actual ? pts.slice(0, -1) : pts;
+    svg.append(el('polyline', { points: llenos.join(' '), fill: 'none', stroke: yy.color, 'stroke-width': actual ? 3 : 2, 'stroke-linejoin': 'round', opacity: actual ? 1 : 0.85 }));
+    if (actual && pts.length > 1) svg.append(el('polyline', { points: pts.slice(-2).join(' '), fill: 'none', stroke: yy.color, 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
+    s.forEach((v, i) => {
+      const hueco = actual && i === s.length - 1;
+      if (st1.gran === 'mes' || hueco) svg.append(el('circle', { cx: x(i), cy: y(v), r: hueco ? 5 : 3.6, fill: hueco ? '#050508' : yy.color, stroke: yy.color, 'stroke-width': 2 }));
+      if (etq) svg.append(el('text', { x: x(i), y: y(v) - 9, 'font-size': 10.5, 'text-anchor': 'middle', fill: yy.color, 'font-weight': 700 }, fmt(v, st1.metrica)));
+    });
+  }
+  // capa de mouse
+  const tip = document.getElementById('t1'), caja = document.getElementById('c1');
+  const hit = el('rect', { x: P.l - 10, y: P.t, width: W - P.l - P.r + 20, height: H - P.t - P.b, fill: 'transparent' });
+  svg.append(hit);
+  hit.onmousemove = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const sx = (ev.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(n - 1, Math.round((sx - P.l) / ((W - P.l - P.r) / (n - 1)))));
+    guia.setAttribute('x1', x(i)); guia.setAttribute('x2', x(i)); guia.setAttribute('visibility', 'visible');
+    const tit = st1.gran === 'mes' ? MESES[i] : `Semana ${i + 1}`;
+    let h = `<b>${tit}${document.getElementById('acum').checked ? ' (acumulado)' : ''}</b>`;
+    const orden = [...vis].reverse();
+    orden.forEach((yy) => {
+      const v = S[yy.a][i]; if (v == null) return;
+      const prev = S[yy.a - 1]?.[i];
+      const parcial = yy.a === 2026 && i === S[yy.a].length - 1;
+      h += `<div class="r"><span><i style="background:${yy.color}"></i>${yy.a}${parcial ? ' <span class="sub">(al 09/12)</span>' : ''}</span><span>${fmt(v, st1.metrica)} ${pctH(prev != null ? pct(v, parcial ? prev * (st1.gran === 'mes' ? 9 / 31 * 1.1 : 3 / 7) : prev) : null)}</span></div>`;
+    });
+    tip.innerHTML = h; tip.style.display = 'block';
+    const px = x(i) / W * r.width;
+    tip.style.left = Math.min(px + 14, r.width - 220) + 'px'; tip.style.top = '8px';
+  };
+  hit.onmouseleave = () => { tip.style.display = 'none'; guia.setAttribute('visibility', 'hidden'); };
+  // resumen
+  const acu = (a, hasta) => datos[a].mes.slice(0, hasta).reduce((s, p) => s + p.monto, 0);
+  const a26 = acu(2026, 11) + datos[2026].mes[11].monto, a25c = acu(2025, 11) + datos[2025].mes[11].monto * 9 / 31 * 1.1, a24c = acu(2024, 11) + datos[2024].mes[11].monto * 9 / 31 * 1.1;
+  const mejor = datos[2026].mes.slice(0, 11).map((p, i) => [i, pct(p.monto, datos[2025].mes[i].monto)]).sort((a, b) => b[1] - a[1]);
+  document.getElementById('kp1').innerHTML = `
+    <div class="k"><div class="l">2026 al 09/12</div><div class="v">$ ${corto(a26)}</div><div class="d">${pctH(pct(a26, a25c))} <span class="sub">vs 2025 mismo día</span></div></div>
+    <div class="k"><div class="l">2025 al 09/12</div><div class="v">$ ${corto(a25c)}</div><div class="d">${pctH(pct(a25c, a24c))} <span class="sub">vs 2024 mismo día</span></div></div>
+    <div class="k"><div class="l">Mejor mes vs 2025</div><div class="v">${MESES[mejor[0][0]]}</div><div class="d">${pctH(mejor[0][1])}</div></div>
+    <div class="k"><div class="l">Peor mes vs 2025</div><div class="v">${MESES[mejor.at(-1)[0]]}</div><div class="d">${pctH(mejor.at(-1)[1])}</div></div>`;
+}
+dib1();
+
+/* ===================== Gráfico 2 ===================== */
+const st2 = { anio: 2026, gran: 'mes' };
+segOn('anio2', (v) => { st2.anio = +v; dib2(); });
+segOn('gran2', (v) => { st2.gran = v; dib2(); });
+document.getElementById('cmp2').onchange = dib2; document.getElementById('etq2').onchange = dib2;
+
+function dib2() {
+  const svg = document.getElementById('s2'); svg.innerHTML = '';
+  const W = 1360, H = 420, P = { l: 64, r: 64, t: 22, b: 34 }, HB = 70, GAP = 26; // franja de cobertura abajo
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const n = st2.gran === 'mes' ? 12 : 52;
+  const cur = stockD[st2.anio][st2.gran];
+  const prev = document.getElementById('cmp2').checked ? stockD[st2.anio - 1]?.[st2.gran] : null;
+  const yTop = P.t, yBot = H - P.b - HB - GAP;
+  const mxS = Math.max(...cur.map((p) => p.stock), ...(prev || []).map((p) => p.stock)) * 1.1;
+  const mxV = Math.max(...cur.map((p) => p.venta), ...(prev || []).map((p) => p.venta)) * 1.25;
+  const x = (i) => P.l + i * (W - P.l - P.r) / (n - 1);
+  const yS = (v) => yBot - v / mxS * (yBot - yTop);
+  const yV = (v) => yBot - v / mxV * (yBot - yTop);
+  for (let k = 0; k <= 4; k++) {
+    svg.append(el('line', { x1: P.l, x2: W - P.r, y1: yS(mxS * k / 4), y2: yS(mxS * k / 4), stroke: 'rgba(255,255,255,.07)' }));
+    svg.append(el('text', { x: P.l - 8, y: yS(mxS * k / 4) + 4, 'font-size': 11, 'text-anchor': 'end', fill: '#f59e0b' }, corto(mxS * k / 4)));
+    svg.append(el('text', { x: W - P.r + 8, y: yV(mxV * k / 4) + 4, 'font-size': 11, fill: '#a3e635' }, corto(mxV * k / 4)));
+  }
+  svg.append(el('text', { x: P.l - 8, y: yTop - 8, 'font-size': 10, 'text-anchor': 'end', fill: '#f59e0b', 'font-weight': 800 }, 'STOCK'));
+  svg.append(el('text', { x: W - P.r + 8, y: yTop - 8, 'font-size': 10, fill: '#a3e635', 'font-weight': 800 }, 'VENTA'));
+  for (let i = 0; i < n; i++) {
+    if (st2.gran === 'sem' && i % 2) continue;
+    svg.append(el('text', { x: x(i), y: H - 12, 'font-size': 11, 'text-anchor': 'middle', fill: '#94a3b8' }, st2.gran === 'mes' ? MESES[i] : 'S' + (i + 1)));
+  }
+  const guia = el('line', { y1: yTop, y2: H - P.b, stroke: 'rgba(255,255,255,.25)', 'stroke-dasharray': '3 3', visibility: 'hidden' });
+  svg.append(guia);
+  // stock con área suave
+  const pS = cur.map((p, i) => `${x(i)},${yS(p.stock)}`);
+  svg.append(el('polygon', { points: `${x(0)},${yBot} ${pS.join(' ')} ${x(cur.length - 1)},${yBot}`, fill: 'rgba(245,158,11,.08)' }));
+  if (prev) {
+    svg.append(el('polyline', { points: prev.map((p, i) => `${x(i)},${yS(p.stock)}`).join(' '), fill: 'none', stroke: '#f59e0b', 'stroke-width': 1.6, 'stroke-dasharray': '5 4', opacity: .5 }));
+    svg.append(el('polyline', { points: prev.map((p, i) => `${x(i)},${yV(p.venta)}`).join(' '), fill: 'none', stroke: '#a3e635', 'stroke-width': 1.6, 'stroke-dasharray': '5 4', opacity: .5 }));
+  }
+  svg.append(el('polyline', { points: pS.join(' '), fill: 'none', stroke: '#f59e0b', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+  svg.append(el('polyline', { points: cur.map((p, i) => `${x(i)},${yV(p.venta)}`).join(' '), fill: 'none', stroke: '#a3e635', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+  const etq = document.getElementById('etq2').checked && st2.gran === 'mes';
+  cur.forEach((p, i) => {
+    if (st2.gran === 'mes') {
+      svg.append(el('circle', { cx: x(i), cy: yS(p.stock), r: 3.6, fill: '#f59e0b' }));
+      svg.append(el('circle', { cx: x(i), cy: yV(p.venta), r: 3.6, fill: '#a3e635' }));
+    }
+    if (etq) {
+      svg.append(el('text', { x: x(i), y: yS(p.stock) - 9, 'font-size': 10.5, 'text-anchor': 'middle', fill: '#f59e0b', 'font-weight': 700 }, corto(p.stock)));
+      svg.append(el('text', { x: x(i), y: yV(p.venta) + 17, 'font-size': 10.5, 'text-anchor': 'middle', fill: '#a3e635', 'font-weight': 700 }, corto(p.venta)));
+    }
+  });
+  // franja de cobertura
+  const cb0 = H - P.b - HB, cb1 = H - P.b - 6;
+  svg.append(el('text', { x: P.l - 8, y: cb0 + 10, 'font-size': 10, 'text-anchor': 'end', fill: '#2dd4bf', 'font-weight': 800 }, 'COBERT.'));
+  const cob = cur.map((p) => p.stock / p.venta);
+  const mxC = Math.max(...cob, ...(prev || []).map((p) => p.stock / p.venta)) * 1.1;
+  const bw = Math.min(46, (W - P.l - P.r) / n * 0.6);
+  cob.forEach((c, i) => {
+    const h = c / mxC * (cb1 - cb0 - 12);
+    const alto = c > (st2.gran === 'mes' ? 4.5 : 19);
+    svg.append(el('rect', { x: x(i) - bw / 2, y: cb1 - h, width: bw, height: h, rx: 3, fill: alto ? 'rgba(248,113,113,.55)' : 'rgba(45,212,191,.5)' }));
+    if (st2.gran === 'mes') svg.append(el('text', { x: x(i), y: cb1 - h - 3, 'font-size': 10, 'text-anchor': 'middle', fill: alto ? '#fca5a5' : '#5eead4', 'font-weight': 700 }, c.toLocaleString('es-AR', { maximumFractionDigits: 1 })));
+  });
+  // mouse
+  const tip = document.getElementById('t2');
+  const hit = el('rect', { x: P.l - 10, y: yTop, width: W - P.l - P.r + 20, height: H - P.b - yTop, fill: 'transparent' });
+  svg.append(hit);
+  const unidad = st2.gran === 'mes' ? 'meses' : 'semanas';
+  hit.onmousemove = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const sx = (ev.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(n - 1, Math.round((sx - P.l) / ((W - P.l - P.r) / (n - 1)))));
+    const p = cur[i]; if (!p) { tip.style.display = 'none'; return; }
+    const q = prev?.[i];
+    guia.setAttribute('x1', x(i)); guia.setAttribute('x2', x(i)); guia.setAttribute('visibility', 'visible');
+    const fin = st2.gran === 'mes' ? `cierre ${MESES[i]} ${st2.anio}` : `semana ${i + 1} · ${st2.anio}`;
+    tip.innerHTML = `<b>${fin[0].toUpperCase() + fin.slice(1)}</b>
+      <div class="r"><span><i style="background:#f59e0b"></i>Stock</span><span>${num(p.stock)} u. ${q ? pctH(pct(p.stock, q.stock)) : ''}</span></div>
+      <div class="r"><span><i style="background:#a3e635"></i>Venta</span><span>${num(p.venta)} u. ${q ? pctH(pct(p.venta, q.venta)) : ''}</span></div>
+      <div class="r"><span><i style="background:#2dd4bf"></i>Cobertura</span><span>${(p.stock / p.venta).toLocaleString('es-AR', { maximumFractionDigits: 1 })} ${unidad}</span></div>
+      ${q ? `<div class="sub" style="margin-top:4px">Variación contra ${st2.anio - 1}</div>` : ''}`;
+    tip.style.display = 'block';
+    const px = x(i) / W * r.width;
+    tip.style.left = Math.min(px + 14, r.width - 230) + 'px'; tip.style.top = '8px';
+  };
+  hit.onmouseleave = () => { tip.style.display = 'none'; guia.setAttribute('visibility', 'hidden'); };
+  // resumen
+  const ult = cur.at(-1), ultPrev = prev?.[cur.length - 1];
+  const vtaTot = cur.reduce((s, p) => s + p.venta, 0);
+  const vtaPrev = prev ? prev.slice(0, cur.length).reduce((s, p) => s + p.venta, 0) : null;
+  const rot = vtaTot / (cur.reduce((s, p) => s + p.stock, 0) / cur.length);
+  document.getElementById('kp2').innerHTML = `
+    <div class="k"><div class="l">Stock último cierre</div><div class="v">${num(ult.stock)} u.</div><div class="d">${ultPrev ? pctH(pct(ult.stock, ultPrev.stock)) + ' <span class="sub">vs ' + (st2.anio - 1) + '</span>' : ''}</div></div>
+    <div class="k"><div class="l">Venta del año</div><div class="v">${num(vtaTot)} u.</div><div class="d">${vtaPrev ? pctH(pct(vtaTot, vtaPrev)) + ' <span class="sub">mismo corte</span>' : ''}</div></div>
+    <div class="k"><div class="l">Cobertura actual</div><div class="v">${(ult.stock / ult.venta).toLocaleString('es-AR', { maximumFractionDigits: 1 })} ${unidad}</div><div class="d sub">stock ÷ venta del último ${st2.gran === 'mes' ? 'mes' : 'semana'}</div></div>
+    <div class="k"><div class="l">Rotación</div><div class="v">${rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })} veces</div><div class="d sub">venta ÷ stock promedio</div></div>`;
+}
+dib2();
+</script>
+</body>
+</html>

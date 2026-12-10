@@ -44,6 +44,8 @@ export interface Analisis {
   comparado: { desde: string; hasta: string } | null
   kpis: { actual: Totales; comp: Totales | null }
   serie: PuntoSerie[]
+  /** Evolución año contra año (falta si el puente no está actualizado) */
+  anios?: VentaAnio[]
   dow: { monto: number; tickets: number; unid: number; dias: number }[] // 0 = domingo
   tabla: { dim: Dim; filas: FilaTabla[]; stock: boolean }
   anio: { desde: string; hasta: string; actual: Totales; comp: Totales | null }
@@ -58,6 +60,46 @@ export interface Analisis {
   part?: Record<DimPart, FilaPart[]>
   canal?: MesCanal[]
   locmat?: { mats: string[]; locales: { cod: string; nom: string }[]; celdas: [string, string, number, number][] }
+}
+
+/* ---------------- Evolución año contra año y stock al cierre vs venta ---------------- */
+/** [monto, unidades, tickets]; null = ese mes/semana todavía no llegó */
+export type TotAnio = [number, number, number] | null
+export interface VentaAnio {
+  anio: number
+  hasta: string
+  mes: TotAnio[] // 12
+  sem: TotAnio[] // semanas ISO (52 o 53)
+  /** solo el año actual: el mes/semana de ayer está a medias; «ant» = mismos días del año anterior */
+  ant: { mes: TotAnio; sem: TotAnio } | null
+  mes_parcial?: number | null
+  sem_parcial?: number | null
+}
+export interface PuntoCierre {
+  lab: string; desde: string; hasta: string; cierre: string
+  stock: number; venta: number | null; parcial: boolean
+  ant: { stock: number; venta: number | null } | null
+}
+export type Cierres =
+  | { estado: 'calculando'; desde: string }
+  | {
+      estado: 'listo'
+      anio: number
+      gran: 'mes' | 'sem'
+      calculado: string
+      desde_min: string
+      puntos: (PuntoCierre | null)[]
+      fallidas: { base: string; error: string | null }[]
+      sin_historial: { base: string; desde: string }[]
+    }
+export async function pedirCierres(
+  p: Pick<PedidoAnalisis, 'filtros' | 'camino'> & { anio: number; gran: 'mes' | 'sem' },
+  signal?: AbortSignal,
+): Promise<Cierres> {
+  const r = await postAnalisis<Cierres & { estado?: string }>({ modo: 'cierres', ...p }, signal)
+  if (r.estado === 'calculando') return r
+  if (r.estado !== 'listo' || !('puntos' in r)) throw new Error('El Puente SQL no tiene el stock al cierre todavía: hay que reiniciarlo.')
+  return r
 }
 
 /* ---------------- Participación, canal y local × material ---------------- */

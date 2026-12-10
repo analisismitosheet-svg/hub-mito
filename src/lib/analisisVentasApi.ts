@@ -5,6 +5,7 @@
  *   POST /api/sql/analisis-ventas  body: { modo: 'stock', fecha, dim, camino, filtros, buscar?, top? }  (Stock a una fecha)
  *   POST /api/sql/analisis-ventas  body: { modo: 'vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, vend_min?, forzar? }
  *     (Compras > Ingresos que vuelan: ingresos aceptados por los locales que se venden rápido)
+ *   POST /api/sql/analisis-ventas  body: { modo: 'cierres', anio, gran, filtros, camino }  (Stock a fecha vs venta)
  *   POST /api/sql/analisis-ventas  body: { modo: 'horario' | 'comparativo' | 'stock_venta' | 'precios' | 'listado', ... }
  *     (lo replicado del Power BI INDONESIA: rango horario, comparativo año contra año, Stock y venta, Histórico de precios;
  *      'comparativo' también con objetivos.ver_todo)
@@ -89,6 +90,9 @@ export default async function handler(req: Req, res: Res) {
   } : body.modo === 'comparativo' ? {
     // Comparativo año contra año por local / mes / semana / material / proveedor (accion 'analisis_comparativo')
     accion: 'analisis_comparativo', ...base, f1: body.f1, f2: body.f2,
+  } : body.modo === 'cierres' ? {
+    // Stock al cierre de cada mes/semana vs venta (accion 'analisis_cierres')
+    accion: 'analisis_cierres', filtros: body.filtros, camino: body.camino, anio: body.anio, gran: body.gran,
   } : body.modo === 'stock_venta' ? {
     // Compras > Stock y venta (accion 'stock_venta')
     accion: 'stock_venta', ...base, buscar: body.buscar, top: body.top, sel: body.sel, opciones: body.opciones === true,
