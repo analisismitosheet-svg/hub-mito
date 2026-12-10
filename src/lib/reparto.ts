@@ -774,6 +774,29 @@ export async function cargarRutas(): Promise<RutaVehiculo[]> {
 }
 
 /** Excel de remitos (opcional): una hoja por local origen, como el de la PWA vieja. */
+/**
+ * La grilla tal como se ve (filas filtradas, en su orden): las 3 filas de resumen, el stock repartido
+ * por local y Rem.; en una segunda hoja la venta del período de cada local.
+ */
+export async function bajarExcelGrilla(filas: Fila[], locales: string[], res: ReturnType<typeof resumen>) {
+  const XLSX = await import('xlsx')
+  const wb = XLSX.utils.book_new()
+  const cab = ['Articulo', 'Descripcion', 'Color', 'Talle', ...locales.map((l) => CORTO[l] ?? l)]
+  const suma = (a: number[]) => a.reduce((x, y) => x + (y || 0), 0)
+  const fijo = (f: Fila) => [f.articulo, f.desc, f.color, f.talle]
+  const stock: (string | number)[][] = [
+    ['Posturas', '', '', '', ...res.posturas],
+    ['Dif. ideal', '', '', '', ...res.dif],
+    ['Stock ideal', '', '', '', ...res.ideal],
+    [...cab, 'Rem.', 'Cambiada'],
+    ...filas.map((f) => [...fijo(f), ...f.cur.map((v) => v || 0), suma(f.base) - suma(f.cur), f.cur.some((v, i) => v !== f.base[i]) ? 'SI' : '']),
+  ]
+  const venta: (string | number)[][] = [cab, ...filas.map((f) => [...fijo(f), ...f.vend.map((v) => v || 0)])]
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(stock), 'Reparto')
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(venta), 'Venta del periodo')
+  XLSX.writeFile(wb, `reparto_${new Date().toISOString().slice(0, 10)}.xlsx`)
+}
+
 export async function bajarExcelRemitos(movs: Movimiento[], locales: string[]) {
   const XLSX = await import('xlsx')
   const wb = XLSX.utils.book_new()

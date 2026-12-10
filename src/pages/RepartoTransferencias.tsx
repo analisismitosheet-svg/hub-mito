@@ -23,6 +23,7 @@ import {
   type CargaDragon,
   type Origen,
   OPCIONES_SUGERENCIA,
+  bajarExcelGrilla,
   bajarExcelRemitos,
   calcularMovimientos,
   cargarEnTransferencias,
@@ -648,6 +649,9 @@ export default function RepartoTransferencias() {
                 <button type="button" className="inline-flex h-8 items-center gap-1 px-2.5 font-semibold text-ink disabled:opacity-40" disabled={!historial.current.length} onClick={deshacer}><Undo2 size={13} aria-hidden /> Volver</button>
                 <button type="button" className="inline-flex h-8 items-center gap-1 px-2.5 font-semibold text-ink disabled:opacity-40" disabled={!futuro.current.length} onClick={rehacer}><Redo2 size={13} aria-hidden /> Adelante</button>
               </span>
+              <button type="button" disabled={!visibles.length} className={btn} onClick={() => void bajarExcelGrilla(visibles, locales, res)} title="Baja la tabla como se ve (filtros y orden) con el stock repartido, Rem. y la venta del período">
+                <Download size={13} aria-hidden /> Exportar a Excel
+              </button>
               <button type="button" className={btn} onClick={() => pantallaCompleta(!completa)}>
                 {completa ? <><Minimize2 size={13} aria-hidden /> Salir de pantalla completa</> : <><Maximize2 size={13} aria-hidden /> Pantalla completa</>}
               </button>
