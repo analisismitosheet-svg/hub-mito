@@ -12,6 +12,7 @@ import Vendedores from '@/components/supervisores/Vendedores'
 import Zapas, { type ConfigZapas } from '@/components/supervisores/Zapas'
 import ArticulosSR from '@/components/supervisores/ArticulosSR'
 import Semanas from '@/components/supervisores/Semanas'
+import Competencia from '@/components/supervisores/Competencia'
 
 /**
  * Locales > Supervisores (/supervisores, permiso supervisores.view): réplica del Power BI SUPERVISORES.
@@ -20,13 +21,15 @@ import Semanas from '@/components/supervisores/Semanas'
  *   Zapas Converse · calzado Converse (ID) temporada Continuo, en los locales Indonesia
  * (Zapas CF y CF Vendedores se sacaron el 09/12/2026 a pedido; los componentes siguen y se pueden volver a sumar.)
  *   SR             · artículos que empiezan con SR (u otro comienzo): local › vendedor › SKU (color y talle)
+ *   Queen Juana    · competencia de vendedores por unidades del proveedor QUEEN JUANA (QJ)
  *   Semanas        · venta por semana o por día y por tienda, con filtros propios como Análisis ventas (componente Semanas)
  * Datos: Puente SQL, accion 'supervisores' (puente-sql/sql/supervisores.sql): venta de Dragon por local, vendedor
  * (FVEN = legajo), artículo y promo (PROMDET). Puesto, clasificación y comisión: legajo en RR. HH. (supervisores_legajos).
  */
 
-type Pestana = 'vendedores' | 'zapas_conv' | 'sr' | 'semanas'
-const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_conv', 'Zapas Converse'], ['sr', 'SR'], ['semanas', 'Semanas']]
+type Pestana = 'vendedores' | 'zapas_conv' | 'sr' | 'qj' | 'semanas'
+const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_conv', 'Zapas Converse'], ['sr', 'SR'], ['qj', 'Queen Juana'], ['semanas', 'Semanas']]
+const PROV_QJ = 'QJ' // QUEEN JUANA (Fashion Market S.R.L)
 const LOCALES_CF = ['CFD', 'CFPO', 'CFR4', 'CFR9', 'CFRA']
 // como los filtros de página del PBI: sin depósitos, mayorista, Polo 52 ni MITOSHD / GRALPAZ en las zapas
 const FUERA_ZAPAS = [...NO_MINORISTAS, 'MITOSHD', 'GRALPAZ']
@@ -75,6 +78,8 @@ export default function Supervisores() {
     if (pestana === 'semanas') return null // la pestaña Semanas pide sus propios datos
     const base = { desde, hasta, opciones: !opciones }
     if (pestana === 'vendedores') return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } }
+    // competencia Queen Juana: sin la web (no tiene vendedor), por artículo
+    if (pestana === 'qj') return { ...base, nivel: 'art', web: 'fuera', filtros: { prov: [PROV_QJ], excluir: NO_MINORISTAS } }
     if (pestana === 'sr') return preOk ? { ...base, nivel: 'sku', pre: preD, web: 'local', filtros: { excluir: NO_MINORISTAS } } : null
     if (!tempContinuo) return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } } // primero las opciones
     const zap = { mat: ['1'], temp: [tempContinuo] }
@@ -163,12 +168,14 @@ export default function Supervisores() {
           )}
           {pestana === 'vendedores' && <Vendedores datos={filtrados} legajos={legajos} nombreMat={nombreMat} colores={coloresVen} />}
           {pestana === 'zapas_conv' && <Zapas datos={filtrados} legajos={legajos} cfg={cfgConv} />}
+          {pestana === 'qj' && <Competencia datos={filtrados} legajos={legajos} titulo="Queen Juana" colores={{ barra: cTop, kpi: [cTop, cTabla, cVen, cLoc, cMat] }} />}
           {pestana === 'sr' && <ArticulosSR datos={filtrados} legajos={legajos} pre={preD} colores={{ loc: cLoc, kpi: [cTop, cTabla, cLoc, cVen, cMat] }} />}
           <p className="mb-6 text-[11px] text-sub">
             Del {fechaCorta(filtrados.desde)} al {fechaCorta(filtrados.hasta)} · venta con IVA, devoluciones restando · leído a las{' '}
             {new Date(filtrados.calculado).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada 10 minutos).
             {pestana === 'zapas_conv' && ' Calzado (material 1) de temporada Continuo; la web (punto de venta 39) cuenta como local WEB.'}
             {pestana === 'sr' && ` Artículos cuyo código empieza con ${preD}, sin depósitos ni mayorista.`}
+            {pestana === 'qj' && ' Artículos del proveedor QUEEN JUANA (QJ), sin la web (punto de venta 39) ni el punto de venta 1, sin depósitos ni mayorista.'}
             {pestana === 'vendedores' && ' Sin la web (punto de venta 39) ni el punto de venta 1, como el Power BI.'}
           </p>
         </>
