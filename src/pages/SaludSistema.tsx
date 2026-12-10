@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Bell, HeartPulse, History, Loader2, Plus, RefreshCw, Search, Send, Trash2, TriangleAlert } from 'lucide-react'
+import { Bell, BookOpen, HeartPulse, History, Loader2, Plus, RefreshCw, Search, Send, Trash2, TriangleAlert } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { estadoDe, haceCuanto, minutosATexto, type EstadoSalud, type ProcesoSalud } from '@/lib/salud'
+import VisorMarkdown from '@/components/VisorMarkdown'
 import { ACCION_UI, CambiosAuditoria, fechaHora, type FilaAuditoria } from '@/components/HistorialAuditoria'
 
 /**
@@ -14,6 +15,7 @@ import { ACCION_UI, CambiosAuditoria, fechaHora, type FilaAuditoria } from '@/co
  *    /api/informe?evento=salud (pg_cron cada 5 min) prueba lo externo y avisa por Telegram.
  *  - Auditoría: quién cambió qué y cuándo en las tablas que se cargan a mano.
  *  - Avisos (admin): a qué teléfonos llega el aviso por Telegram.
+ *  - Runbook: qué hacer cuando se cae el puente (docs/mapa/Runbook del puente.md, se lee tal cual).
  * Ver sql/salud_y_auditoria.sql.
  */
 
@@ -48,7 +50,7 @@ async function apiInforme<T>(payload: Record<string, unknown>): Promise<T> {
   return body as T
 }
 
-type Pestana = 'procesos' | 'auditoria' | 'avisos'
+type Pestana = 'procesos' | 'runbook' | 'auditoria' | 'avisos'
 
 export default function SaludSistema() {
   const { isAdmin, can } = useAuth()
@@ -57,6 +59,7 @@ export default function SaludSistema() {
 
   const pestanas: Array<{ id: Pestana; label: string; icon: typeof HeartPulse }> = [
     { id: 'procesos', label: 'Procesos', icon: HeartPulse },
+    { id: 'runbook', label: 'Runbook', icon: BookOpen },
     ...(veAuditoria ? [{ id: 'auditoria' as const, label: 'Auditoría', icon: History }] : []),
     ...(isAdmin ? [{ id: 'avisos' as const, label: 'Avisos', icon: Bell }] : []),
   ]
@@ -88,9 +91,42 @@ export default function SaludSistema() {
         </div>
       )}
       {pestana === 'procesos' && <Procesos esAdmin={isAdmin} />}
+      {pestana === 'runbook' && <Runbook />}
       {pestana === 'auditoria' && veAuditoria && <Auditoria />}
       {pestana === 'avisos' && isAdmin && <Avisos />}
     </Layout>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Runbook                                                             */
+/* ------------------------------------------------------------------ */
+
+function Runbook() {
+  const [texto, setTexto] = useState<string | null>(null)
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    let vivo = true
+    import('@/lib/runbookPuente')
+      .then((m) => vivo && setTexto(m.default))
+      .catch(() => vivo && setError(true))
+    return () => {
+      vivo = false
+    }
+  }, [])
+
+  if (error) return <p className="text-sm text-rose-500">No se pudo cargar el runbook.</p>
+  if (texto === null)
+    return (
+      <p className="flex items-center gap-2 text-sm text-sub">
+        <Loader2 size={15} className="animate-spin" aria-hidden /> Cargando…
+      </p>
+    )
+  return (
+    <article className="rounded-2xl border border-line bg-surface p-4 sm:p-6">
+      <VisorMarkdown texto={texto} />
+    </article>
   )
 }
 
