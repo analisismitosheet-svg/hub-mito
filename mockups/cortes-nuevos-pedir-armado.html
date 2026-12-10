@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup · Cortes nuevos → Pedir armado</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --paper:#050508;--surface:rgba(255,255,255,.035);--surface2:rgba(255,255,255,.07);
+    --surface-solid:#101016;--surface2-solid:#17171f;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.18);
+    --ink:#f8fafc;--sub:#94a3b8;--brand:#ef4444;--amber:#f59e0b;--sky:#38bdf8;--emerald:#22c55e;--violet:#a78bfa;--lime:#a3e635;--radius:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(900px 500px at 12% -10%,rgba(239,68,68,.14),transparent 60%),radial-gradient(800px 500px at 95% 0%,rgba(56,189,248,.10),transparent 55%),var(--paper);
+    color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;line-height:1.45;min-height:100vh;padding:24px clamp(12px,3vw,36px) 64px;
+  }
+  h1,h2,h3,h4{margin:0;font-weight:800;letter-spacing:-.02em}
+  p{margin:0}
+  button,input,select{font-family:inherit}
+  button{cursor:pointer}
+  .sub{color:var(--sub)} .muted{color:var(--sub);font-size:12px}
+  .badge-mock{display:inline-flex;padding:4px 10px;border-radius:999px;background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .head{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:16px}
+  .head h1{font-size:clamp(22px,3vw,30px);margin:8px 0 4px}
+  .btn{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:13px;font-weight:700;white-space:nowrap}
+  .btn:hover{background:var(--surface2);border-color:var(--line2)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-primary{background:linear-gradient(180deg,#ef4444,#dc2626);border-color:#ef4444;color:#fff;box-shadow:0 8px 22px rgba(239,68,68,.28)}
+  .btn-green{background:linear-gradient(180deg,#22c55e,#16a34a);border-color:#22c55e;color:#04210f}
+  .btn-sm{height:30px;padding:0 10px;font-size:12px;border-radius:10px}
+  .card{border:1px solid var(--line);background:var(--surface);border-radius:var(--radius);backdrop-filter:blur(14px)}
+  .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .card-h h3{font-size:14px}
+  .pill{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--sub)}
+  .pill.sky{color:#7dd3fc;border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.08)}
+  .pill.amber{color:#fcd34d;border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.08)}
+  .pill.green{color:#86efac;border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.10)}
+  .pill.violet{color:#c4b5fd;border-color:rgba(167,139,250,.35);background:rgba(167,139,250,.10)}
+  .pill.red{color:#fca5a5;border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.10)}
+
+  /* pasos */
+  .steps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .step{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--sub);font-weight:700;font-size:13px}
+  .step b{width:22px;height:22px;border-radius:99px;display:grid;place-items:center;background:var(--surface2);font-size:12px}
+  .step.on{color:var(--ink);border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.10)}
+  .step.on b{background:#ef4444;color:#fff}
+  .panel{display:none}.panel.on{display:block}
+
+  /* aviso corte nuevo */
+  .aviso{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:16px;border:1px solid rgba(163,230,53,.35);background:linear-gradient(90deg,rgba(163,230,53,.12),rgba(163,230,53,.02));margin-bottom:14px;flex-wrap:wrap}
+  .aviso .ico{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(163,230,53,.18);font-size:20px}
+  .aviso .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid var(--line2);background:var(--surface);font-size:12px;font-weight:700;color:var(--ink);cursor:pointer}
+  .chip.on{border-color:var(--lime);background:rgba(163,230,53,.12)}
+  .chip i{font-style:normal;color:var(--lime)}
+
+  .art{display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:center;padding:16px}
+  .thumb{width:72px;height:72px;border-radius:16px;display:grid;place-items:center;font-weight:800;font-size:20px;background:linear-gradient(135deg,rgba(239,68,68,.35),rgba(167,139,250,.25));border:1px solid var(--line2)}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(90px,1fr));gap:8px}
+  .kpi{padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);text-align:right}
+  .kpi b{display:block;font-size:22px;line-height:1.1}
+  .kpi span{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+  @media(max-width:900px){.art{grid-template-columns:auto 1fr}.kpis{grid-column:1/-1;grid-template-columns:repeat(2,1fr)}}
+
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start;margin-top:14px}
+  @media(max-width:1180px){.grid{grid-template-columns:1fr}}
+
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:separate;border-spacing:0}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+  th{font-size:11px;color:var(--sub);text-transform:uppercase;letter-spacing:.06em;font-weight:800;background:rgba(255,255,255,.02)}
+  th.left,td.left{text-align:left}
+  .cname{font-weight:800}
+  .cped{font-size:11.5px;color:var(--sub)}
+  .q{display:inline-block;min-width:40px;padding:5px 8px;border-radius:9px;font-weight:800;border:1px solid var(--line2);background:rgba(0,0,0,.3)}
+  .q.full{border-color:rgba(34,197,94,.6);background:rgba(34,197,94,.12);color:#86efac}
+  .q.part{border-color:rgba(245,158,11,.6);background:rgba(245,158,11,.10);color:#fcd34d}
+  .q.zero{color:#475569}
+  .ck{width:18px;height:18px;accent-color:#ef4444}
+  tr.enviado td{background:rgba(34,197,94,.05)}
+  tr.off td{opacity:.35}
+  .estado{font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
+  .e-pend{background:rgba(148,163,184,.12);color:var(--sub);border:1px solid var(--line2)}
+  .e-esp{background:rgba(245,158,11,.12);color:#fcd34d;border:1px solid rgba(245,158,11,.35)}
+  .e-curso{background:rgba(56,189,248,.12);color:#7dd3fc;border:1px solid rgba(56,189,248,.35)}
+  .e-ok{background:rgba(34,197,94,.14);color:#86efac;border:1px solid rgba(34,197,94,.35)}
+
+  /* lateral pedir armado */
+  .side{position:sticky;top:16px}
+  .side .sec{padding:14px 16px;border-bottom:1px solid var(--line)}
+  .side .sec:last-child{border-bottom:0}
+  .lbl{font-size:11px;color:var(--sub);font-weight:800;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+  .prio{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .prio button{height:40px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--sub);font-weight:800;font-size:12.5px}
+  .prio button.on.u{border-color:#ef4444;background:rgba(239,68,68,.15);color:#fca5a5}
+  .prio button.on.n{border-color:#38bdf8;background:rgba(56,189,248,.12);color:#7dd3fc}
+  .prio button.on.b{border-color:#94a3b8;background:rgba(148,163,184,.12);color:var(--ink)}
+  .modo{display:grid;gap:6px}
+  .modo label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;border:1px solid var(--line);cursor:pointer}
+  .modo label.on{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.07)}
+  .modo b{display:block;font-size:13px}
+  .modo small{color:var(--sub);font-size:11.5px}
+  .resumen{display:grid;gap:6px;font-size:13px}
+  .resumen div{display:flex;justify-content:space-between}
+  .resumen b{font-size:15px}
+  .nota{font-size:11.5px;color:var(--sub);margin-top:8px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;transition:.25s;background:var(--surface2-solid);border:1px solid rgba(34,197,94,.45);color:#86efac;font-weight:700;padding:12px 18px;border-radius:14px;box-shadow:0 20px 40px rgba(0,0,0,.5);z-index:9}
+  .toast.on{opacity:1;transform:translateX(-50%)}
+
+  /* celular */
+  .phones{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+  .phone{width:360px;border-radius:34px;border:1px solid var(--line2);background:#0a0a0f;padding:14px;box-shadow:0 30px 60px rgba(0,0,0,.5)}
+  .phone .bar{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);padding:2px 10px 10px}
+  .phone h4{font-size:16px;margin:4px 6px 10px}
+  .push{margin:0 4px 12px;padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.08);border:1px solid var(--line2);font-size:12.5px}
+  .push b{display:block;font-size:13px}
+  .tarea{margin:0 4px 10px;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--surface)}
+  .tarea.corte{border-color:rgba(163,230,53,.4);background:rgba(163,230,53,.05)}
+  .tarea .top{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px}
+  .tarea .tit{font-weight:800;font-size:14px}
+  .tarea .det{font-size:12px;color:var(--sub)}
+  .tarea .acc{display:flex;gap:8px;margin-top:10px}
+  .tarea .acc .btn{flex:1;justify-content:center}
+  .bolsa{margin:0 4px 10px;border-radius:14px;border:1px solid var(--line);overflow:hidden}
+  .bolsa .bh{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:rgba(255,255,255,.04);font-weight:800;font-size:13px}
+  .bolsa .li{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px}
+  .bolsa .li .t{font-weight:700}
+  .bolsa .li .ok{color:#86efac;font-weight:800}
+  .scan{margin:0 4px 12px;height:110px;border-radius:16px;border:1px dashed rgba(56,189,248,.5);display:grid;place-items:center;color:#7dd3fc;font-weight:700;background:rgba(56,189,248,.05)}
+  .explica{flex:1 1 300px;max-width:480px}
+  .explica li{margin-bottom:8px;color:var(--sub)}
+  .explica li b{color:var(--ink)}
+  .dec{margin-top:16px;padding:14px 16px;border-radius:14px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.06)}
+  .dec h4{font-size:14px;color:#fcd34d;margin-bottom:6px}
+  .dec ol{margin:0;padding-left:18px;color:var(--sub)} .dec li{margin-bottom:6px} .dec li b{color:var(--ink)}
+</style>
+</head>
+<body>
+
+<div class="head">
+  <div>
+    <span class="badge-mock">Mockup · para aprobar</span>
+    <h1>Cortes nuevos → Pedir armado</h1>
+    <p class="sub">Entra un corte, se reparte entre los clientes que lo esperan y se manda al piso como un pedido de armado. Lo toma el primer legajo que acepta.</p>
+  </div>
+</div>
+
+<div class="steps">
+  <button class="step on" data-p="1"><b>1</b> Mayorista reparte y pide el armado</button>
+  <button class="step" data-p="2"><b>2</b> El legajo lo recibe y lo arma (Mi repo)</button>
+  <button class="step" data-p="3"><b>3</b> Se ve en Pedidos de venta</button>
+</div>
+
+<!-- ================= PASO 1 ================= -->
+<section class="panel on" id="p1">
+
+  <div class="aviso">
+    <div class="ico">✨</div>
+    <div style="flex:1 1 260px">
+      <b>Entraron 3 cortes nuevos con clientes esperando</b>
+      <p class="muted">Artículos que tenían stock 0 y hoy tienen stock en MITO, con pedidos de venta pendientes. Tocá uno para repartirlo.</p>
+    </div>
+    <div class="chips">
+      <span class="chip on">RM2041 Remera oversize <i>+120 u.</i></span>
+      <span class="chip">JG0880 Jogger frisa <i>+64 u.</i></span>
+      <span class="chip">CA1203 Campera puffer <i>+30 u.</i></span>
+    </div>
+  </div>
+
+  <div class="card art">
+    <div class="thumb">RM</div>
+    <div>
+      <h2 style="font-size:20px">RM2041 · Remera oversize algodón</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+        <span class="pill sky">Color NEGRO</span>
+        <span class="pill amber">5 clientes esperando</span>
+        <span class="pill green">Entró hoy 08:42</span>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><b>120</b><span>Stock libre</span></div>
+      <div class="kpi"><b>134</b><span>Pendiente</span></div>
+      <div class="kpi"><b id="kAsig">110</b><span>Repartido</span></div>
+      <div class="kpi"><b id="kSobra" style="color:var(--lime)">10</b><span>Sobra</span></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-h">
+        <h3>Reparto por cliente <span class="muted">· más viejo primero</span></h3>
+        <span class="muted">Igual que hoy: reparto más viejo / proporcional / manual. Cambia lo que pasa al confirmar.</span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th></th><th class="left">Cliente / pedido</th><th>S</th><th>M</th><th>L</th><th>XL</th><th>Total</th><th>Armado</th></tr>
+          </thead>
+          <tbody id="tb"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <aside class="card side">
+      <div class="sec">
+        <div class="lbl">Pedir armado del corte</div>
+        <p class="muted">Se manda al piso como cualquier pedido: suena en la campana y en el celular de los legajos.</p>
+      </div>
+      <div class="sec">
+        <div class="lbl">Cómo se manda</div>
+        <div class="modo" id="modo">
+          <label class="on" data-m="uno"><input type="radio" name="m" checked />
+            <span><b>Un armado con todo el corte</b><small>Un legajo agarra el corte entero y lo separa en una bolsa por cliente.</small></span></label>
+          <label data-m="cli"><input type="radio" name="m" />
+            <span><b>Un armado por cliente</b><small>Sale uno por pedido; cada uno lo puede agarrar un legajo distinto.</small></span></label>
+        </div>
+      </div>
+      <div class="sec">
+        <div class="lbl">Prioridad</div>
+        <div class="prio" id="prio">
+          <button class="u">Urgente</button><button class="n on">Normal</button><button class="b">Baja</button>
+        </div>
+      </div>
+      <div class="sec">
+        <div class="resumen">
+          <div><span class="sub">Clientes</span><b id="rCli">4</b></div>
+          <div><span class="sub">Unidades</span><b id="rUni">110</b></div>
+          <div><span class="sub">Armados que se crean</span><b id="rArm">1</b></div>
+        </div>
+        <button class="btn btn-primary" id="pedir" style="width:100%;justify-content:center;margin-top:12px;height:44px">📦 Pedir armado del corte</button>
+        <p class="nota">Lleva solo lo repartido de este artículo, no el pedido entero. Al finalizar se marca solo como <b>Separado</b> y lo que falte vuelve a quedar pendiente para el próximo corte.</p>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ================= PASO 2 ================= -->
+<section class="panel" id="p2">
+  <div class="phones">
+    <div class="phone">
+      <div class="bar"><span>09:05</span><span>Mi repo</span></div>
+      <div class="push"><b>🔔 Corte nuevo para armar</b>RM2041 Remera oversize · 4 clientes · 110 u. · Normal</div>
+      <h4>Para aceptar</h4>
+      <div class="tarea corte">
+        <div class="top"><span class="tit">CORTE · RM2041</span><span class="pill green">Corte nuevo</span></div>
+        <div class="det">Remera oversize NEGRO · 4 clientes · 110 u.</div>
+        <div class="det">Pidió: Fran Chiranna · hace 3 min · Prioridad normal</div>
+        <div class="acc"><button class="btn btn-green">Aceptar</button></div>
+      </div>
+      <div class="tarea">
+        <div class="top"><span class="tit">Pedido 11342 · CFR4</span><span class="pill">Pedido</span></div>
+        <div class="det">38 u. · Prioridad baja</div>
+        <div class="acc"><button class="btn">Aceptar</button></div>
+      </div>
+    </div>
+
+    <div class="phone">
+      <div class="bar"><span>09:07</span><span>Armando · 02:14</span></div>
+      <h4>CORTE · RM2041 Remera oversize</h4>
+      <div class="scan">📷 Escaneá la prenda</div>
+      <div class="bolsa">
+        <div class="bh"><span>🛍️ Bolsa 1 · Distribuidora Sur</span><span class="pill amber">28/40</span></div>
+        <div class="li"><span class="t">NEGRO · M</span><span class="ok">12/12 ✓</span></div>
+        <div class="li"><span class="t">NEGRO · L</span><span>16/20 <button class="btn btn-sm">+1</button></span></div>
+        <div class="li"><span class="t">NEGRO · XL</span><span>0/8 <button class="btn btn-sm">+1</button></span></div>
+      </div>
+      <div class="bolsa">
+        <div class="bh"><span>🛍️ Bolsa 2 · Tienda Luna</span><span class="pill">0/30</span></div>
+      </div>
+      <div class="bolsa">
+        <div class="bh"><span>🛍️ Bolsa 3 · CFR4</span><span class="pill">0/24</span></div>
+      </div>
+      <div class="bolsa">
+        <div class="bh"><span>🛍️ Bolsa 4 · Moda Norte</span><span class="pill">0/16</span></div>
+      </div>
+      <div style="display:flex;gap:8px;margin:0 4px">
+        <button class="btn" style="flex:1;justify-content:center">Pausar</button>
+        <button class="btn btn-green" style="flex:1;justify-content:center">Finalizar</button>
+      </div>
+    </div>
+
+    <div class="explica">
+      <h3 style="margin-bottom:10px">Qué ve el legajo</h3>
+      <ul>
+        <li><b>Aviso igual que Pedir armado</b>: campana + push al celular, repica 1-2-4-8 min si nadie lo agarra.</li>
+        <li>La tarjeta del corte va <b>en verde lima</b> para distinguirla de un pedido común.</li>
+        <li><b>Gana el primero que acepta</b>; puede soltarlo con motivo y vuelve al piso.</li>
+        <li>Al escanear, la prenda va a la <b>bolsa del cliente más viejo que todavía le falta ese talle</b> (la pantalla le dice en qué bolsa ponerla). También tiene el ✓ manual de a 1.</li>
+        <li>Mismo cronómetro, pausas y "una tarea a la vez" que el armado de pedidos.</li>
+        <li>Al <b>Finalizar</b>: cada bolsa queda como separado en su pedido. Lo que no se encontró vuelve a pendiente (aviso de faltantes como hoy).</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PASO 3 ================= -->
+<section class="panel" id="p3">
+  <div class="card" style="max-width:900px">
+    <div class="card-h"><h3>Pedido 11298 · Distribuidora Sur</h3><span class="estado e-curso">Corte en armado · Juan P.</span></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th class="left">Artículo</th><th>Color</th><th>Talle</th><th>Cant.</th><th>Separado</th><th class="left">Estado</th></tr></thead>
+        <tbody>
+          <tr><td class="left">RM2041 Remera oversize</td><td>NEGRO</td><td>M</td><td>12</td><td><span class="q full">12</span></td><td class="left"><span class="estado e-ok">Armado · corte 10/12</span></td></tr>
+          <tr><td class="left">RM2041 Remera oversize</td><td>NEGRO</td><td>L</td><td>20</td><td><span class="q part">16</span></td><td class="left"><span class="estado e-curso">En armado · corte 10/12</span></td></tr>
+          <tr><td class="left">RM2041 Remera oversize</td><td>NEGRO</td><td>XL</td><td>8</td><td><span class="q zero">0</span></td><td class="left"><span class="estado e-curso">En armado · corte 10/12</span></td></tr>
+          <tr><td class="left">JG0880 Jogger frisa</td><td>GRIS</td><td>M</td><td>10</td><td><span class="q zero">—</span></td><td class="left"><span class="estado e-pend">Esperando corte</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div style="padding:12px 16px" class="muted">Las líneas del corte se pintan como hoy un armado (celeste en curso, verde armado). El resto del pedido sigue esperando su propio corte.</div>
+  </div>
+
+  <div class="dec" style="max-width:900px">
+    <h4>Para definir antes de programarlo</h4>
+    <ol>
+      <li><b>¿Un armado con todo el corte o uno por cliente?</b> Dejé las dos opciones en el paso 1; si preferís una sola, saco la otra.</li>
+      <li><b>¿El aviso de "entraron cortes nuevos" arriba?</b> Detecta artículos con pedidos pendientes que pasaron de stock 0 a tener stock. Si no lo querés, queda como hoy (buscar el artículo).</li>
+      <li><b>¿"Marcar armado" (solo separado, sin piso) sigue existiendo</b> para cuando ya lo separaron a mano, o lo saco?</li>
+    </ol>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const clientes = [
+    { n:'Distribuidora Sur', p:'Pedido 11298 · hace 41 días', q:{S:0,M:12,L:20,XL:8} },
+    { n:'Tienda Luna',       p:'Pedido 11305 · hace 33 días', q:{S:6,M:10,L:10,XL:4} },
+    { n:'CFR4',              p:'Pedido 11331 · hace 19 días', q:{S:4,M:8,L:8,XL:4} },
+    { n:'Moda Norte',        p:'Pedido 11360 · hace 8 días',  q:{S:4,M:4,L:4,XL:4} },
+    { n:'Boutique Rivera',   p:'Pedido 11402 · hace 2 días',  q:{S:6,M:6,L:6,XL:6}, sin:true },
+  ];
+  const T = ['S','M','L','XL'];
+  const tb = document.getElementById('tb');
+  let enviado = false, modo = 'uno';
+
+  function render(){
+    tb.innerHTML = clientes.map((c,i)=>{
+      const tot = T.reduce((s,t)=>s+c.q[t],0);
+      const est = c.sin ? '<span class="estado e-pend">Sin stock</span>'
+        : enviado ? '<span class="estado e-esp">Esperando legajo</span>' : '<span class="estado e-pend">Sin pedir</span>';
+      return `<tr class="${c.sin?'off':''} ${enviado&&!c.sin?'enviado':''}">
+        <td><input type="checkbox" class="ck" ${c.sin?'':'checked'} ${enviado?'disabled':''} data-i="${i}"></td>
+        <td class="left"><div class="cname">${c.n}</div><div class="cped">${c.p}</div></td>
+        ${T.map(t=>`<td><span class="q ${c.sin?'zero':c.q[t]?'full':'zero'}">${c.sin?0:c.q[t]}</span></td>`).join('')}
+        <td><b>${c.sin?0:tot}</b></td><td>${est}</td></tr>`;
+    }).join('');
+    tb.querySelectorAll('.ck').forEach(ck=>ck.onchange=()=>{ clientes[ck.dataset.i].sin=!ck.checked; render(); });
+    const act = clientes.filter(c=>!c.sin);
+    const uni = act.reduce((s,c)=>s+T.reduce((a,t)=>a+c.q[t],0),0);
+    document.getElementById('rCli').textContent = act.length;
+    document.getElementById('rUni').textContent = uni;
+    document.getElementById('kAsig').textContent = uni;
+    document.getElementById('kSobra').textContent = Math.max(0,120-uni);
+    document.getElementById('rArm').textContent = modo==='uno' ? (act.length?1:0) : act.length;
+  }
+  render();
+
+  document.querySelectorAll('#modo label').forEach(l=>l.onclick=()=>{
+    document.querySelectorAll('#modo label').forEach(x=>x.classList.remove('on'));
+    l.classList.add('on'); l.querySelector('input').checked=true; modo=l.dataset.m; render();
+  });
+  document.querySelectorAll('#prio button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('#prio button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  });
+  document.getElementById('pedir').onclick = e=>{
+    enviado = true; render();
+    e.target.disabled = true; e.target.textContent = '✓ Armado pedido · esperando legajo';
+    const t = document.getElementById('toast');
+    t.textContent = modo==='uno' ? 'Se mandó 1 armado del corte al piso' : `Se mandaron ${document.getElementById('rArm').textContent} armados al piso`;
+    t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),2600);
+  };
+  document.querySelectorAll('.step').forEach(s=>s.onclick=()=>{
+    document.querySelectorAll('.step').forEach(x=>x.classList.remove('on')); s.classList.add('on');
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('on'));
+    document.getElementById('p'+s.dataset.p).classList.add('on');
+  });
+</script>
+</body>
+</html>
