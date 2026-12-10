@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell, UserCheck, ClipboardList, Truck, CalendarX, FileText, ArrowRightLeft, PackageCheck, X, Pause,
-  ChevronRight, Building2, Wrench, Banknote, ClipboardCheck, AlertTriangle, AtSign,
+  ChevronRight, Building2, Wrench, Banknote, ClipboardCheck, AlertTriangle, AtSign, UserPlus,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
@@ -30,6 +30,7 @@ interface Notificacion {
     | 'control_fisico'
     | 'sistema'
     | 'mencion'
+    | 'alta_proveedor'
   titulo: string
   detalle: string
   ruta: string
@@ -71,6 +72,8 @@ const GRUPOS: Record<string, { area: string; seccion: string; color: string; ico
   control_fisico: { area: 'Depósito', seccion: 'Control físico con diferencias', color: 'bg-cyan-500/15 text-cyan-400', icono: ClipboardCheck },
   // Avisos del Puente (sql/avisos_sistema.sql): ej. un local sin venta en la repo automática
   sistema: { area: 'Sistema', seccion: 'Datos que no llegan', color: 'bg-zinc-500/20 text-zinc-300', icono: AlertTriangle },
+  // Solicitudes de alta de proveedor en Flexxus (sql/ordenes_compra_altas_proveedor.sql): rol administracion
+  altas_proveedor: { area: 'Compras', seccion: 'Alta de proveedor en Flexxus', color: 'bg-blue-500/15 text-blue-400', icono: UserPlus },
   // Menciones con @ (sql/menciones.sql): a cualquier usuario
   menciones: { area: 'General', seccion: 'Te mencionaron', color: 'bg-fuchsia-500/15 text-fuchsia-400', icono: AtSign },
 }
@@ -89,6 +92,7 @@ const GRUPO_DE_TIPO: Record<Notificacion['tipo'], keyof typeof GRUPOS> = {
   control_fisico: 'control_fisico',
   sistema: 'sistema',
   mencion: 'menciones',
+  alta_proveedor: 'altas_proveedor',
 }
 
 /** Ícono de cada aviso dentro del grupo (ej. en Facturación: sin fecha vs sin enviar). */
@@ -107,6 +111,7 @@ const ICONO_TIPO: Record<Notificacion['tipo'], typeof Bell> = {
   control_fisico: ClipboardCheck,
   sistema: AlertTriangle,
   mencion: AtSign,
+  alta_proveedor: UserPlus,
 }
 
 /**
@@ -130,14 +135,16 @@ function reposicionesNuevas(lotes: { lote_id: string; creado_at: string }[]): st
 
 /** Avisos del sistema ya notificados en este dispositivo: la notificación del navegador sale una sola vez. */
 const CLAVE_SISTEMA_AVISADOS = 'hub-avisos-sistema'
-function avisosSistemaNuevos(ids: string[]): string[] {
+/** Lo mismo para las solicitudes de alta de proveedor (rol administracion). */
+const CLAVE_ALTAS_AVISADAS = 'hub-avisos-altas-proveedor'
+function avisosSistemaNuevos(ids: string[], clave = CLAVE_SISTEMA_AVISADOS): string[] {
   let vistos: string[] = []
-  try { vistos = JSON.parse(localStorage.getItem(CLAVE_SISTEMA_AVISADOS) ?? '[]') as string[] } catch { vistos = [] }
+  try { vistos = JSON.parse(localStorage.getItem(clave) ?? '[]') as string[] } catch { vistos = [] }
   const ya = new Set(vistos)
   const nuevos = ids.filter((id) => !ya.has(id))
   if (!nuevos.length) return []
   try {
-    localStorage.setItem(CLAVE_SISTEMA_AVISADOS, JSON.stringify([...vistos, ...nuevos].slice(-200)))
+    localStorage.setItem(clave, JSON.stringify([...vistos, ...nuevos].slice(-200)))
   } catch { /* sin almacenamiento: puede volver a notificar, no rompe */ }
   return nuevos
 }
@@ -180,6 +187,8 @@ export default function CampanaNotificaciones() {
 
   const esMayorista = String(perfil?.rol) === 'mayorista' || (perfil?.roles ?? []).includes('mayorista')
   const esLocal = (perfil?.roles ?? []).includes('locales') || String(perfil?.rol) === 'locales'
+  // Rol administracion: le llegan las solicitudes de alta de proveedor en Flexxus (Órdenes de compras)
+  const esAdministracion = (perfil?.roles ?? []).includes('administracion') || String(perfil?.rol) === 'administracion'
   // Los del piso (Mi repo) también miran la campana: es por donde les llega el armado
   const esPiso = soloPiso || esLegajo
   const verArmados = isAdmin || esMayorista || esPiso
@@ -223,7 +232,7 @@ export default function CampanaNotificaciones() {
     destinoId: m.id,
   })), [menciones])
 
-  const visible = isAdmin || esMayorista || esLocal || verArmados || puedeAutorizarPausas || avisosIndo || notisMenciones.length > 0
+  const visible = isAdmin || esAdministracion || esMayorista || esLocal || verArmados || puedeAutorizarPausas || avisosIndo || notisMenciones.length > 0
 
   /**
    * Armados de pedidos (sql/mayorista_armados.sql): se miran en vivo con
@@ -654,6 +663,21 @@ export default function CampanaNotificaciones() {
           if (primero) notificarArmado(`⚠️ ${primero.titulo}`, primero.detalle ?? '', primero.ruta || '/')
         }
       }
+      // 10) Solicitudes de alta de proveedor en Flexxus pendientes: rol administracion (y admin).
+      // Quedan en la campana hasta que se marcan dadas de alta o rechazadas; la primera vez avisa con notificación del navegador.
+      if (esAdministracion || isAdmin) {
+        const { data } = await sb.from('ordenes_compra_altas_proveedor').select('id,razon_social,cuit,pedida_por_nombre,pedida_at')
+          .eq('estado', 'pendiente').order('pedida_at', { ascending: false }).limit(50)
+        if (activo && data) {
+          const altas = data as { id: number; razon_social: string; cuit: string; pedida_por_nombre: string | null; pedida_at: string }[]
+          for (const a of altas) {
+            notis.push({ id: `alta-${a.id}`, tipo: 'alta_proveedor', titulo: `Alta de proveedor: ${a.razon_social}`, detalle: `N° ${a.id} · CUIT ${a.cuit} · pidió ${a.pedida_por_nombre ?? '-'}`, ruta: '/compras/ordenes?altas=1', fecha: a.pedida_at, destinoId: String(a.id) })
+          }
+          const nuevas = avisosSistemaNuevos(altas.map((a) => String(a.id)), CLAVE_ALTAS_AVISADAS)
+          const primera = altas.find((a) => nuevas.includes(String(a.id)))
+          if (primera) notificarArmado(`Alta de proveedor en Flexxus`, `${primera.razon_social} · pidió ${primera.pedida_por_nombre ?? '-'}`, '/compras/ordenes?altas=1')
+        }
+      }
       // Ordenar de más viejo a más nuevo
       if (activo) {
         notis.sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime())
@@ -682,7 +706,7 @@ export default function CampanaNotificaciones() {
       window.removeEventListener('hub-transferencia-marcada', alMarcar)
       document.removeEventListener('visibilitychange', alVolver)
     }
-  }, [isAdmin, esMayorista, esLocal, avisosIndo, can, origenesUsuario, visible, perfil?.local])
+  }, [isAdmin, esAdministracion, esMayorista, esLocal, avisosIndo, can, origenesUsuario, visible, perfil?.local])
 
   if (!visible || !supabase) return null
 

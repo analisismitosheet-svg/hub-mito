@@ -16,7 +16,6 @@
  *   POST /api/informe?evento=telegram                  -> webhook del bot de Telegram (vincula a cada persona)
  *   POST /api/informe   { telegram: 'estado'|'conectar' } -> estado del bot y conexión del webhook (conectar: solo admin)
  *   POST /api/informe   { ocPedir: numero }           -> Órdenes de compras: «Pedir autorización» por WhatsApp
- *   POST /api/informe   { ocAlta: id }                -> Órdenes de compras: aviso por Telegram de una solicitud de alta de proveedor
  *   POST /api/informe   { ocPlantilla: 'estado'|'crear' } -> plantilla oc_autorizar_link en Meta (solo admin)
  *   (?evento=diarios además amplía los avisos de OC que nadie respondió en N horas)
  *   GET  /api/informe?evento=salud                     -> Salud del sistema: prueba puente y agentes, mira los
@@ -34,7 +33,7 @@ import { activarAvisosWhatsapp, armarCuerpo, descartarRespaldo, enviarInforme, e
 import { formatoDe, type Informe } from '../src/lib/informes.js'
 import { mismoSecreto } from '../src/lib/apiAuth.js'
 import { enviarAlVincular, enviarPendientesFranquicias, reenviarPropuesta } from '../src/lib/franquiciasWhatsapp.js'
-import { ampliarAvisosOc, avisarAltaProveedor, crearPlantillaOc, estadoPlantillaOc, pedirAutorizacionOc, procesarBotonOc, type BotonPulsado } from '../src/lib/ordenesCompraWhatsapp.js'
+import { ampliarAvisosOc, crearPlantillaOc, estadoPlantillaOc, pedirAutorizacionOc, procesarBotonOc, type BotonPulsado } from '../src/lib/ordenesCompraWhatsapp.js'
 import { probarAvisoSalud, revisarSalud } from '../src/lib/saludServidor.js'
 import { completarNombresTelegram, conectarBotTelegram, estadoTelegram, procesarUpdateTelegram, secretoWebhookTelegram, telegramActivo } from '../src/lib/telegram.js'
 
@@ -277,17 +276,6 @@ async function manual(req: Req, res: Res) {
     if (!(await tienePermiso(token, ['ordenes_compra.view']))) return res.status(403).json({ error: 'No tenés permiso para esta acción' })
     try {
       return res.status(200).json(await pedirAutorizacionOc(token, numero))
-    } catch (e) {
-      return res.status(400).json({ error: (e as Error).message })
-    }
-  }
-  // --- Órdenes de compras: aviso por Telegram de una solicitud de alta de proveedor (solo quien la pidió, una vez) ---
-  if (datos.ocAlta !== undefined) {
-    const id = Number(datos.ocAlta)
-    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Solicitud inválida' })
-    if (!(await tienePermiso(token, ['ordenes_compra.view']))) return res.status(403).json({ error: 'No tenés permiso para esta acción' })
-    try {
-      return res.status(200).json(await avisarAltaProveedor(uid, id))
     } catch (e) {
       return res.status(400).json({ error: (e as Error).message })
     }

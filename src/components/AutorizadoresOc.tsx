@@ -190,21 +190,6 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
                 {cfg.respaldo && !cfg.autorizadores.includes(cfg.respaldo) && <span className="text-amber-300">no está tildado: va al primer tildado</span>}
               </label>
               <Link to="/informes" className="text-xs text-sky-400 hover:underline">＋ Agregar o editar contactos en Envío informes y reportes</Link>
-              <div className="mt-2 border-t border-line pt-2">
-                <p className="text-xs font-semibold text-sky-200">Avisos de alta de proveedor en Flexxus</p>
-                <p className="mb-1.5 text-[11px] text-sub">Cuando alguien pide un alta, a estas personas les llega un Telegram con los datos y la constancia en PDF.</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {contactos.filter((c) => c.activo).map((c) => {
-                    const on = (cfg.avisar_altas ?? []).includes(c.id)
-                    return (
-                      <button type="button" key={c.id} aria-pressed={on}
-                        onClick={() => setCfg({ ...cfg, avisar_altas: on ? (cfg.avisar_altas ?? []).filter((x) => x !== c.id) : [...(cfg.avisar_altas ?? []), c.id] })}
-                        className={`h-7 rounded-lg border px-2 text-xs ${on ? 'border-sky-500 bg-sky-500/15 text-sky-200' : 'border-line text-sub hover:text-ink'}`}>{c.nombre}</button>
-                    )
-                  })}
-                </div>
-                {(cfg.avisar_altas ?? []).length === 0 && <p className="mt-1 text-[11px] text-amber-300">Nadie elegido: las solicitudes no avisan.</p>}
-              </div>
             </div>
           )}
 

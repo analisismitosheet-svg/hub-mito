@@ -3,7 +3,7 @@ import { Check, FileUp, Loader2, Paperclip, Plus, Undo2, X } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { PLAZOS } from '@/lib/ordenesCompra'
 import {
-  altasEnFlexxus, avisarAlta, cargarAltas, cuitLindo, cuitValido, pedirAlta, resolverAlta, soloDigitos, urlConstancia,
+  altasEnFlexxus, cargarAltas, cuitLindo, cuitValido, pedirAlta, resolverAlta, soloDigitos, urlConstancia,
   type AltaProveedor, type NuevaAlta,
 } from '@/lib/altasProveedor'
 
@@ -64,7 +64,7 @@ export default function AltasProveedorOc({ inicial, nueva, onCerrar }: {
         {aviso && <p className="mx-5 mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">{aviso}</p>}
         {vista === 'nueva'
           ? <FormAlta inicial={inicial} onError={setError}
-              onListo={(id, rs, tg) => { setError(null); setAviso(`Solicitud N° ${id} enviada: Administración da de alta a ${rs} en Flexxus. ${tg}`); setVista('lista'); void recargar() }} />
+              onListo={(id, rs) => { setError(null); setAviso(`Solicitud N° ${id} enviada: a Administración le aparece en las notificaciones para dar de alta a ${rs} en Flexxus.`); setVista('lista'); void recargar() }} />
           : <Lista lista={lista} filtro={filtro} setFiltro={setFiltro} enFlexxus={enFlexxus} resuelve={resuelve}
               onError={setError} onCambio={() => void recargar()} />}
       </div>
@@ -72,7 +72,7 @@ export default function AltasProveedorOc({ inicial, nueva, onCerrar }: {
   )
 }
 
-function FormAlta({ inicial, onListo, onError }: { inicial?: Partial<NuevaAlta>; onListo: (id: number, razon: string, aviso: string) => void; onError: (e: string | null) => void }) {
+function FormAlta({ inicial, onListo, onError }: { inicial?: Partial<NuevaAlta>; onListo: (id: number, razon: string) => void; onError: (e: string | null) => void }) {
   const [f, setF] = useState<NuevaAlta>({ ...VACIA, ...inicial })
   const [pdf, setPdf] = useState<File | null>(null)
   const [enviando, setEnviando] = useState(false)
@@ -114,8 +114,7 @@ function FormAlta({ inicial, onListo, onError }: { inicial?: Partial<NuevaAlta>;
     setEnviando(true)
     try {
       const id = await pedirAlta({ ...f, cuit: cuitD }, pdf)
-      const aviso = await avisarAlta(id)
-      onListo(id, f.razon_social.trim().toUpperCase(), aviso)
+      onListo(id, f.razon_social.trim().toUpperCase())
     } catch (e) { onError((e as Error).message) } finally { setEnviando(false) }
   }
   const mal = (cond: boolean) => (intento && cond ? ' ring-1 ring-red-500/70' : '')
