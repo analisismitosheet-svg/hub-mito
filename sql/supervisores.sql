@@ -13,13 +13,14 @@ on conflict (clave) do update set label = excluded.label, modulo = excluded.modu
 
 drop function if exists public.supervisores_legajos();
 create or replace function public.supervisores_legajos()
-returns table (legajo text, nombre text, lugar text, puesto text, cargo text, categoria text, comision text)
+returns table (legajo text, nombre text, lugar text, puesto text, cargo text, categoria text, comision text, horas text)
 language sql stable security definer
 set search_path = public
 as $$
   select e.legajo, e.nombre, e.lugar, e.puesto,
          (select c.cargo from public.rrhh_planilla_cargos c where c.legajo = e.legajo order by c.orden limit 1),
-         e.categoria, e.comision
+         e.categoria, e.comision,
+         e.horas::text  -- 10/12/2026: carga horaria del contrato (h por semana), va en la columna Clasificación
   from public.empleados e
   where (private.es_admin() or private.tiene_permiso('supervisores.view'))
     and coalesce(trim(e.legajo), '') <> '';

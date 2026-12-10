@@ -5,7 +5,8 @@ import { pedirSupervisores, type FilaSup, type PedidoSupervisores, type Supervis
 /**
  * Datos de Supervisores (Locales > Supervisores, réplica del Power BI SUPERVISORES).
  * - useSupervisores: pide al puente (accion 'supervisores') y vuelve a preguntar mientras está «calculando».
- * - useLegajos: puesto, categoría (clasificación del PBI) y comisión de cada legajo (FVEN de Dragon = legajo).
+ * - useLegajos: puesto, carga horaria (horas por semana del contrato; va como «Clasificación»), categoría y comisión
+ *   de cada legajo (FVEN de Dragon = legajo).
  */
 
 export type Listo = Extract<Supervisores, { estado: 'listo' }>
@@ -45,10 +46,10 @@ export function useSupervisores(pedido: PedidoSupervisores | null) {
   return { datos: datos?.clave === clave ? datos.d : null, calculando, cargando, error, recargar: () => setVuelta((v) => v + 1) }
 }
 
-export interface Legajo { legajo: string; nombre: string; lugar: string; puesto: string; categoria: string; comision: string }
+export interface Legajo { legajo: string; nombre: string; lugar: string; puesto: string; categoria: string; comision: string; carga: string }
 // cargo de la planilla de RR. HH. (Carga horaria); sin fila = vendedor
 const CARGO: Record<string, string> = { enc: 'Encargado', sub: 'Sub encargado', caj: 'Cajero', ven: 'Vendedor', ppp: 'PPP' }
-type FilaLeg = Partial<Legajo> & { cargo?: string | null }
+type FilaLeg = Omit<Partial<Legajo>, 'carga'> & { cargo?: string | null; horas?: string | number | null }
 /** legajo sin ceros adelante ni espacios (así se cruzan el FVEN de Dragon y el legajo de RR. HH.) */
 export const claveLegajo = (s: string) => String(s ?? '').trim().toUpperCase().replace(/^0+(?=\d)/, '')
 
@@ -65,7 +66,7 @@ export function useLegajos() {
       if (!r.error) filas = r.data as FilaLeg[]
       else {
         const [t, c] = await Promise.all([
-          sb.from('empleados').select('legajo,nombre,lugar,puesto,categoria,comision').not('legajo', 'is', null).limit(5000),
+          sb.from('empleados').select('legajo,nombre,lugar,puesto,categoria,comision,horas').not('legajo', 'is', null).limit(5000),
           sb.from('rrhh_planilla_cargos').select('legajo,cargo,orden').order('orden').limit(5000),
         ])
         const cargos = new Map<string, string>()
@@ -77,7 +78,9 @@ export function useLegajos() {
       for (const f of filas) {
         const k = claveLegajo(f.legajo ?? '')
         const puesto = f.puesto?.trim() || CARGO[f.cargo ?? 'ven'] || 'Vendedor'
-        if (k) m.set(k, { legajo: k, nombre: f.nombre ?? '', lugar: f.lugar ?? '', puesto, categoria: f.categoria ?? '', comision: f.comision ?? '' })
+        const h = f.horas == null || String(f.horas).trim() === '' ? NaN : Number(f.horas)
+        const carga = Number.isFinite(h) && h > 0 ? `${String(h).replace('.', ',')} h` : ''
+        if (k) m.set(k, { legajo: k, nombre: f.nombre ?? '', lugar: f.lugar ?? '', puesto, categoria: f.categoria ?? '', comision: f.comision ?? '', carga })
       }
       setMapa(m)
     })().catch(() => {})

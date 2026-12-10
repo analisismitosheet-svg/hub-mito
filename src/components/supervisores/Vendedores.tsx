@@ -7,7 +7,7 @@ import { I, agrupar, bajarExcel, claveLegajo, localPrincipal, type Legajo, type 
 
 /**
  * Supervisores > Vendedores y > CF Vendedores (hojas VENDEDORES y CF VENDEDORES del Power BI SUPERVISORES).
- * Venta por vendedor (FVEN de Dragon = legajo) con sus promos, cruzada con el puesto, la categoría (clasificación)
+ * Venta por vendedor (FVEN de Dragon = legajo) con sus promos, cruzada con el puesto, la carga horaria
  * y la comisión del legajo en RR. HH. Sin la web (pv 39), el pv 1 ni el 94 de CFD, como el PBI.
  *   comisiones = true: la hoja CF VENDEDORES (tabla con comisión, sin top/torta/materiales).
  */
@@ -41,17 +41,17 @@ export default function Vendedores({ datos, legajos, nombreMat, colores, comisio
     const p = new Set<string>(), c = new Set<string>(), v = new Set<string>(), pr = new Set<string>(), m = new Set<string>()
     for (const f of datos.filas) {
       const l = leg(f[I.ven])
-      p.add(l?.puesto || '(sin dato)'); c.add(l?.categoria || '(sin dato)'); v.add(f[I.ven]); if (f[I.promo]) pr.add(f[I.promo]); m.add(f[I.k])
+      p.add(l?.puesto || '(sin dato)'); c.add(l?.carga || '(sin dato)'); v.add(f[I.ven]); if (f[I.promo]) pr.add(f[I.promo]); m.add(f[I.k])
     }
     const a = (s: Set<string>, lab: (x: string) => string = (x) => x) => [...s].sort().map((x) => ({ id: x, label: lab(x) }))
-    return { puestos: a(p), cats: a(c), vens: a(v, nomVen), proms: a(pr, nomPromo), mats: a(m, (x) => nombreMat(x)) }
+    return { puestos: a(p), cats: [...c].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).map((x) => ({ id: x, label: x })), vens: a(v, nomVen), proms: a(pr, nomPromo), mats: a(m, (x) => nombreMat(x)) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datos, legajos])
 
   const filas = useMemo(() => datos.filas.filter((f) => {
     const l = leg(f[I.ven])
     if (puestos.size && !puestos.has(l?.puesto || '(sin dato)')) return false
-    if (cats.size && !cats.has(l?.categoria || '(sin dato)')) return false
+    if (cats.size && !cats.has(l?.carga || '(sin dato)')) return false
     if (vens.size && !vens.has(f[I.ven])) return false
     if (proms.size && !proms.has(f[I.promo])) return false
     if (mats.size && !mats.has(f[I.k])) return false
@@ -83,7 +83,7 @@ export default function Vendedores({ datos, legajos, nombreMat, colores, comisio
       const l = leg(v), pc = pctComision(v)
       return {
         Legajo: v, Nombre: l?.nombre || datos.vendedores[v] || '', Puesto: l?.puesto ?? '', Local: (locs.get(v) ?? []).join(' / '),
-        Clasificación: l?.categoria ?? '', Promos: s.prom, Unidades: s.unid, 'Venta $': s.monto,
+        'Carga horaria': l?.carga ?? '', Promos: s.prom, Unidades: s.unid, 'Venta $': s.monto,
         ...(comisiones ? { Comisión: l?.comision ?? '', 'Comisión $': pc == null ? '' : Math.round((s.monto * pc) / 100) } : {}),
       }
     })],
@@ -105,7 +105,7 @@ export default function Vendedores({ datos, legajos, nombreMat, colores, comisio
     <>
       <div className="mb-4 grid gap-x-5 gap-y-3 rounded-2xl border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-5">
         <FiltroDesplegable titulo="Puesto" opciones={opc.puestos} valor={puestos} onChange={setPuestos} todos="Todos" />
-        <FiltroDesplegable titulo="Clasificación" opciones={opc.cats} valor={cats} onChange={setCats} />
+        <FiltroDesplegable titulo="Carga horaria" opciones={opc.cats} valor={cats} onChange={setCats} />
         <FiltroDesplegable titulo="Vendedor" opciones={opc.vens} valor={vens} onChange={setVens} todos="Todos" />
         {!comisiones && <FiltroDesplegable titulo="Promo" opciones={opc.proms} valor={proms} onChange={setProms} />}
         {!comisiones && <FiltroDesplegable titulo="Material" opciones={opc.mats} valor={mats} onChange={setMats} todos="Todos" />}
@@ -155,7 +155,7 @@ export default function Vendedores({ datos, legajos, nombreMat, colores, comisio
                 <th className="px-2 py-1.5 text-left">Vendedor</th>
                 <th className="px-2 py-1.5 text-left">Puesto</th>
                 <th className="px-2 py-1.5 text-left">Local</th>
-                <th className="px-2 py-1.5 text-left">Clasificación</th>
+                <th className="px-2 py-1.5 text-left" title="Horas por semana del contrato (legajo en RR. HH.)">Carga horaria</th>
                 {th('prom', 'Promos')}
                 {th('unid', 'Unidades')}
                 {th('monto', 'Venta $')}
@@ -174,7 +174,7 @@ export default function Vendedores({ datos, legajos, nombreMat, colores, comisio
                       <td className="max-w-[300px] truncate px-2 py-1.5 text-ink">{!comisiones && <span className="text-sub">{ab ? '▾ ' : '▸ '}</span>}{nomVen(v)}</td>
                       <td className="px-2 py-1.5 text-sub">{l?.puesto || '—'}</td>
                       <td className="px-2 py-1.5 text-ink" title={ls.join(' / ')}>{ls[0] ?? ''}{ls.length > 1 && <span className="text-sub"> +{ls.length - 1}</span>}</td>
-                      <td className="px-2 py-1.5 text-sub">{l?.categoria || '—'}</td>
+                      <td className="px-2 py-1.5 text-sub">{l?.carga || '—'}</td>
                       <td className="px-2 py-1.5 text-right font-semibold text-ink">{num(s.prom)}</td>
                       <td className="px-2 py-1.5 text-right text-ink">{num(s.unid)}</td>
                       <td className="px-2 py-1.5 text-right text-ink">{plata(s.monto)}</td>
@@ -209,7 +209,7 @@ export default function Vendedores({ datos, legajos, nombreMat, colores, comisio
           {comisiones
             ? 'Comisión = la del legajo en RR. HH. (Empleados), como % de la venta del período (0,7 = 0,7 %).'
             : 'Tocá un vendedor para abrirlo por material. Promos = cantidad de promos de los renglones (PROMDET de Dragon).'}
-          {' '}Puesto y clasificación salen del legajo en RR. HH.; Local = donde más vendió (pasá el mouse si vendió en más de uno).
+          {' '}Puesto y carga horaria (horas por semana del contrato) salen del legajo en RR. HH.; Local = donde más vendió (pasá el mouse si vendió en más de uno).
         </p>
       </Seccion>
 
