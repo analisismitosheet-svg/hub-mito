@@ -689,6 +689,31 @@ export default function PedidosVenta() {
 
   const armPedido = pedido ? (armados[pedido.codigo] ?? null) : null
   const avancePedido = armPedido ? avanceArmados[armPedido.id] : undefined
+
+  /* Armados de cortes nuevos del pedido (sql/cortes_pedir_armado.sql): son de un solo
+     artículo y no cambian el estado del pedido; se muestran aparte. */
+  const [cortesPedido, setCortesPedido] = useState<{ id: string; estado: string; corte_articulo: string; aceptado_nombre: string | null; faltantes: number; hecho_at: string | null }[]>([])
+  const codigoAbierto = pedido?.codigo ?? null
+  useEffect(() => {
+    if (!supabase || !codigoAbierto) { setCortesPedido([]); return }
+    const sb = supabase
+    let vivo = true
+    const cargar = async () => {
+      const { data } = await sb
+        .from('mayorista_armados')
+        .select('id,estado,corte_articulo,aceptado_nombre,faltantes,hecho_at')
+        .eq('pedido_codigo', codigoAbierto)
+        .not('corte_articulo', 'is', null)
+        .order('creado_at', { ascending: false })
+        .limit(10)
+      if (!vivo) return
+      const hace3d = Date.now() - 3 * 864e5
+      setCortesPedido(((data ?? []) as typeof cortesPedido).filter((c) => c.estado !== 'hecho' || (c.hecho_at && new Date(c.hecho_at).getTime() > hace3d)))
+    }
+    void cargar()
+    const desuscribir = suscribirCambios(['mayorista_armados'], () => void cargar(), { espera: 1500 })
+    return () => { vivo = false; desuscribir() }
+  }, [codigoAbierto]) // eslint-disable-line react-hooks/exhaustive-deps
   const ir = (d: number) => {
     const p = visibles[idx + d]
     if (p) setSel(p.codigo)
@@ -1321,6 +1346,16 @@ export default function PedidosVenta() {
                     )}
                   </p>
                 )}
+                {cortesPedido.map((c) => (
+                  <p key={c.id} className={`mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                    c.estado === 'hecho' ? 'bg-emerald-500/15 text-emerald-400' : c.estado === 'aceptado' ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-500'
+                  }`}>
+                    ✂️ Corte {c.corte_articulo} ·{' '}
+                    {c.estado === 'pendiente' ? 'esperando que alguien lo acepte'
+                      : c.estado === 'aceptado' ? `en armado con ${c.aceptado_nombre || 'un legajo'}`
+                      : `armado${c.faltantes > 0 ? ` con ${c.faltantes} faltante${c.faltantes === 1 ? '' : 's'}` : ''} · ya figura en Separado`}
+                  </p>
+                ))}
                 {armPedido && armPedido.estado === 'pendiente' && armPedido.liberado_motivo && (
                   <p className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-brand-600/10 px-2.5 py-1.5 text-xs text-brand-400" role="note">
                     <RefreshCcw size={12} className="mt-px shrink-0" aria-hidden />

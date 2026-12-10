@@ -40,6 +40,10 @@ export interface Armado {
   liberado_at?: string | null
   /** Cuántas veces se soltó; > 0 = alguna vez lo soltaron */
   liberado_veces?: number
+  /** Armado de un corte nuevo (sql/cortes_pedir_armado.sql): solo ese artículo */
+  corte_articulo?: string | null
+  /** Corte «todo junto»: los armados del mismo grupo los arma un solo legajo, en bolsas por cliente */
+  corte_grupo?: string | null
 }
 
 /** Renglón del pedido copiado al armado, con su avance. */
@@ -65,7 +69,7 @@ export interface AvanceArmado {
 export const COLUMNAS_ARMADO =
   'id,pedido_codigo,pedido_numero,cliente,cliente_nombre,prioridad,estado,obs,creado_at,creado_por,' +
   'aceptado_at,aceptado_por,aceptado_legajo,aceptado_nombre,hecho_at,faltantes,asignado_legajo,asignado_nombre,asignado_local,' +
-  'liberado_motivo,liberado_nombre,liberado_at,liberado_veces'
+  'liberado_motivo,liberado_nombre,liberado_at,liberado_veces,corte_articulo,corte_grupo'
 
 export const COLUMNAS_ITEM_ARMADO = 'armado_id,linea,articulo,descripcion,color,talle,cantidad,escaneadas,estado'
 
@@ -140,3 +144,29 @@ export async function avanceDeArmados(ids: string[]): Promise<Record<string, Ava
 /** "N° 10032" o el código, si el pedido no trae número. */
 export const nroDePedido = (a: Pick<Armado, 'pedido_numero' | 'pedido_codigo'>): string =>
   a.pedido_numero != null ? String(a.pedido_numero) : a.pedido_codigo
+
+/**
+ * Junta los armados de un corte «todo junto» (mismo corte_grupo) en uno solo:
+ * el primero del grupo (el pedido más viejo) hace de cabeza y lleva a los demás
+ * en `miembros`, en el orden de las bolsas. Los demás armados quedan como vienen.
+ */
+export function juntarCortes<T extends Armado>(lista: T[]): (T & { miembros?: T[] })[] {
+  const grupos = new Map<string, T[]>()
+  for (const a of lista) if (a.corte_grupo) grupos.set(a.corte_grupo, [...(grupos.get(a.corte_grupo) ?? []), a])
+  const out: (T & { miembros?: T[] })[] = []
+  const vistos = new Set<string>()
+  for (const a of lista) {
+    if (!a.corte_grupo) { out.push(a); continue }
+    if (vistos.has(a.corte_grupo)) continue
+    vistos.add(a.corte_grupo)
+    const miembros = [...(grupos.get(a.corte_grupo) ?? [a])].sort((x, y) => x.creado_at.localeCompare(y.creado_at) || x.id.localeCompare(y.id))
+    out.push({ ...miembros[0], miembros })
+  }
+  return out
+}
+
+/** «Corte ZH265706» / «Pedido N° 10032» */
+export const tituloArmado = (a: Pick<Armado, 'pedido_numero' | 'pedido_codigo' | 'corte_articulo'> & { miembros?: unknown[] }): string =>
+  a.corte_articulo
+    ? `Corte ${a.corte_articulo}${a.miembros && a.miembros.length > 1 ? ` · ${a.miembros.length} clientes` : ''}`
+    : `Pedido N° ${nroDePedido(a)}`

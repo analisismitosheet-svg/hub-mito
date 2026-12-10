@@ -51,6 +51,8 @@ interface Armado {
   aceptado_legajo?: string | null
   aceptado_nombre?: string | null
   faltantes?: number
+  corte_articulo?: string | null
+  corte_grupo?: string | null
 }
 
 interface Pausa {
@@ -186,7 +188,7 @@ async function avisarArmado(req: Req, res: Res, uid: string | null) {
   const desde = new Date(Date.now() - 2 * 3600_000).toISOString()
   const quien = uid ? `creado_por=eq.${uid}` : 'creado_por=is.null'
   const rA = await rest(
-    `mayorista_armados?select=id,pedido_numero,pedido_codigo,cliente,cliente_nombre,prioridad,asignado_legajo` +
+    `mayorista_armados?select=id,pedido_numero,pedido_codigo,cliente,cliente_nombre,prioridad,asignado_legajo,corte_articulo,corte_grupo` +
       `&estado=eq.pendiente&push_at=is.null&${quien}&creado_at=gte.${desde}&order=creado_at.asc`,
   )
   if (!rA.ok) return res.status(502).json({ error: `No se pudieron leer los armados (${rA.status})` })
@@ -233,6 +235,18 @@ async function avisarArmado(req: Req, res: Res, uid: string | null) {
   const aviso = (lista: Armado[]) => {
     const a0 = lista[0]
     const urgente = lista.some((a) => a.prioridad === 'urgente')
+    // Corte nuevo (sql/cortes_pedir_armado.sql): todos los de la tanda son del mismo artículo
+    const corte = a0.corte_articulo && lista.every((a) => a.corte_articulo === a0.corte_articulo) ? a0.corte_articulo : null
+    if (corte) {
+      const juntos = !!a0.corte_grupo && lista.every((a) => a.corte_grupo === a0.corte_grupo)
+      return JSON.stringify({
+        title: `🔔 ✂️ Corte ${corte} a armar`,
+        body: `${PRIORIDAD[a0.prioridad ?? ''] ?? ''} · ${lista.length} cliente${lista.length === 1 ? '' : 's'}${juntos ? ' (todo junto, un legajo)' : ''} · ` +
+          lista.map((a) => a.cliente_nombre || a.cliente || `N° ${a.pedido_numero ?? a.pedido_codigo}`).join(' · '),
+        url: '/mayorista/mi-repo',
+        urgente,
+      })
+    }
     return JSON.stringify(
       lista.length === 1
         ? {

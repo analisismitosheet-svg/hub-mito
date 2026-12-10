@@ -12,7 +12,7 @@ import { supabase } from '@/lib/supabase'
 import { normalizaCodigo } from '@/lib/loginEmpleado'
 import { compararLineasPiso } from '@/lib/ordenPiso'
 import { useUbicacionesMapeo } from '@/lib/useUbicacionesMapeo'
-import { PRIORIDADES, avanceDe, nroDePedido, COLUMNAS_ITEM_ARMADO, type Armado, type ArmadoItem } from '@/lib/armados'
+import { PRIORIDADES, avanceDe, nroDePedido, tituloArmado, COLUMNAS_ITEM_ARMADO, type Armado, type ArmadoItem } from '@/lib/armados'
 
 /* ------------------------------------------------------------------ */
 /*  Armado de un pedido (la tarea que el mayorista pidió)              */
@@ -32,6 +32,8 @@ interface CronoArmado {
 }
 
 interface FilaEscaneo {
+  /** Solo armado_escanear_corte: en qué bolsa (armado) quedó */
+  armado_id?: string
   item_linea: number
   item_escaneadas: number
   item_cantidad: number
@@ -50,22 +52,36 @@ const filaDe = <T,>(d: unknown): T | null =>
 
 interface Props {
   armado: Armado
+  /** Corte «todo junto» (sql/cortes_pedir_armado.sql): todas las bolsas del grupo, la primera es `armado` */
+  miembros?: Armado[]
   alVolver: () => void
   /** Avisá al padre que cambió algo (para que refresque el estado del pedido). */
   alCambiar: () => void
 }
 
-export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
+export default function ArmadoPedido({ armado, miembros, alVolver, alCambiar }: Props) {
   const { perfil } = useAuth()
   const P = PRIORIDADES[armado.prioridad] ?? PRIORIDADES.normal
   const terminado = armado.estado === 'hecho'
+  // Corte «todo junto»: un legajo arma varios pedidos a la vez, en una bolsa por cliente.
+  // El cronómetro, las pausas, soltar y finalizar van por el primero (la base hace el resto).
+  const bolsas = useMemo(() => (miembros && miembros.length > 1 ? miembros : null), [miembros])
+  const idsArmado = useMemo(() => (bolsas ? bolsas.map((b) => b.id) : [armado.id]), [bolsas, armado.id])
+  const claveIds = idsArmado.join(',')
+  const numBolsa = useCallback((id: string | undefined) => (bolsas ? bolsas.findIndex((b) => b.id === id) + 1 : 0), [bolsas])
+  const clienteDe = (id: string | undefined) => {
+    const b = bolsas?.find((x) => x.id === id) ?? armado
+    return b.cliente_nombre || b.cliente || 'Cliente'
+  }
+  const idDe = (i: Pick<ArmadoItem, 'armado_id'>) => i.armado_id ?? armado.id
+  const claveItem = (i: Pick<ArmadoItem, 'armado_id' | 'linea'>) => `${idDe(i)}:${i.linea}`
 
   const [items, setItems] = useState<ArmadoItem[]>([])
   const [cargando, setCargando] = useState(true)
   const [sesion, setSesion] = useState<EstadoSesion>('inactiva')
   const [segundos, setSegundos] = useState(0)
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null)
-  const [ultimo, setUltimo] = useState<{ linea: number; etiqueta: string } | null>(null)
+  const [ultimo, setUltimo] = useState<{ armadoId: string; linea: number; etiqueta: string } | null>(null)
   const [enViaje, setEnViaje] = useState(0)
   const [camara, setCamara] = useState(false)
   const [confirmando, setConfirmando] = useState(false)
@@ -118,7 +134,8 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
     void supabase
       .from('mayorista_armados_items')
       .select(COLUMNAS_ITEM_ARMADO)
-      .eq('armado_id', armado.id)
+      .in('armado_id', idsArmado)
+      .order('armado_id', { ascending: true })
       .order('linea', { ascending: true })
       .range(0, 4999)
       .then(({ data, error }) => {
@@ -137,7 +154,7 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
     return () => {
       vivo = false
     }
-  }, [armado.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [armado.id, claveIds]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cronómetro: se redibuja cada segundo mientras está en curso (el valor real está en la base)
   useEffect(() => {
@@ -287,11 +304,11 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
   const todoListo = totalFaltan === 0 && items.length > 0
 
   /** La base es la fuente de verdad: el renglón queda como lo devolvió la función. */
-  const aplicarFila = useCallback((f: FilaEscaneo) => {
+  const aplicarFila = useCallback((f: FilaEscaneo, armadoId: string) => {
     setItems((prev) =>
-      prev.map((x) => (x.linea === f.item_linea ? { ...x, escaneadas: f.item_escaneadas, estado: f.item_estado } : x)),
+      prev.map((x) => ((x.armado_id ?? armado.id) === armadoId && x.linea === f.item_linea ? { ...x, escaneadas: f.item_escaneadas, estado: f.item_estado } : x)),
     )
-  }, [])
+  }, [armado.id])
 
   const alEscanear = useCallback(
     (bruto: string, formato?: string) => {
@@ -312,23 +329,28 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
       setEnViaje((n) => n + 1)
       void (async () => {
         try {
-          const { data, error } = await supabase.rpc('armado_escanear', { p_id: armado.id, p_codigo: cod })
+          const { data, error } = bolsas
+            ? await supabase.rpc('armado_escanear_corte', { p_grupo: armado.corte_grupo, p_codigo: cod })
+            : await supabase.rpc('armado_escanear', { p_id: armado.id, p_codigo: cod })
           if (error) throw new Error(error.message)
           const fila = filaDe<FilaEscaneo>(data)
           if (!fila) return
-          aplicarFila(fila)
-          const it = items.find((x) => x.linea === fila.item_linea)
+          const armadoId = fila.armado_id ?? armado.id
+          aplicarFila(fila, armadoId)
+          const it = items.find((x) => idDe(x) === armadoId && x.linea === fila.item_linea)
           const etiqueta = etiquetaDe(it ?? { articulo: fila.item_articulo, color: null, talle: null, descripcion: null })
-          setUltimo({ linea: fila.item_linea, etiqueta })
+          setUltimo({ armadoId, linea: fila.item_linea, etiqueta })
+          // Corte «todo junto»: la pantalla dice en qué bolsa va la prenda
+          const destino = bolsas ? ` → Bolsa ${numBolsa(armadoId)} · ${clienteDe(armadoId)}` : ''
           setMensaje({
             ok: true,
             texto:
               (fila.item_escaneadas >= fila.item_cantidad
                 ? `${etiqueta} · completado (${fila.item_cantidad} u.)`
-                : `${etiqueta} · ${fila.item_escaneadas} de ${fila.item_cantidad}`) + (formato ? ` · ${formato}` : ''),
+                : `${etiqueta} · ${fila.item_escaneadas} de ${fila.item_cantidad}`) + destino + (formato ? ` · ${formato}` : ''),
           })
           const listas = items.filter(
-            (x) => x.linea === fila.item_linea ? fila.item_escaneadas >= fila.item_cantidad : x.escaneadas >= x.cantidad,
+            (x) => idDe(x) === armadoId && x.linea === fila.item_linea ? fila.item_escaneadas >= fila.item_cantidad : x.escaneadas >= x.cantidad,
           ).length
           if (listas === items.length && items.length > 0) alCambiar()
         } catch (e) {
@@ -339,7 +361,7 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
         }
       })()
     },
-    [aplicarFila, armado.id, enfocar, items, sesion, terminado, alCambiar],
+    [aplicarFila, armado.id, armado.corte_grupo, bolsas, numBolsa, enfocar, items, sesion, terminado, alCambiar], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   /**
@@ -353,18 +375,19 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
       setEnViaje((n) => n + 1)
       void (async () => {
         try {
+          const armadoId = idDe(item)
           const { data, error } = await supabase.rpc('armado_marcar_item', {
-            p_id: armado.id,
+            p_id: armadoId,
             p_linea: item.linea,
           })
           if (error) throw new Error(error.message)
           const fila = filaDe<FilaEscaneo>(data)
-          if (fila) aplicarFila(fila)
+          if (fila) aplicarFila(fila, armadoId)
           const etiqueta = etiquetaDe(item)
-          setUltimo({ linea: item.linea, etiqueta })
+          setUltimo({ armadoId, linea: item.linea, etiqueta })
           const van = fila ? fila.item_escaneadas : item.escaneadas + 1
-          setMensaje({ ok: true, texto: `${etiqueta} · marcado a mano: ${van} de ${item.cantidad}` })
-          if (items.every((x) => (x.linea === item.linea ? van >= x.cantidad : x.escaneadas >= x.cantidad))) alCambiar()
+          setMensaje({ ok: true, texto: `${etiqueta} · marcado a mano: ${van} de ${item.cantidad}${bolsas ? ` → Bolsa ${numBolsa(armadoId)}` : ''}` })
+          if (items.every((x) => (claveItem(x) === claveItem(item) ? van >= x.cantidad : x.escaneadas >= x.cantidad))) alCambiar()
         } catch (e) {
           setMensaje({ ok: false, texto: e instanceof Error ? e.message : 'No se pudo marcar el artículo.' })
         } finally {
@@ -375,7 +398,7 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
         }
       })()
     },
-    [aplicarFila, alCambiar, armado.id, items, terminado],
+    [aplicarFila, alCambiar, armado.id, bolsas, numBolsa, items, terminado], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   const deshacerUltimo = useCallback(() => {
@@ -383,10 +406,10 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
     if (!supabase) return
     void (async () => {
       try {
-        const { data, error } = await supabase.rpc('armado_deshacer', { p_id: armado.id, p_linea: ultimo.linea })
+        const { data, error } = await supabase.rpc('armado_deshacer', { p_id: ultimo.armadoId, p_linea: ultimo.linea })
         if (error) throw new Error(error.message)
         const fila = filaDe<FilaEscaneo>(data)
-        if (fila) aplicarFila(fila)
+        if (fila) aplicarFila(fila, ultimo.armadoId)
         setMensaje({ ok: true, texto: `${ultimo.etiqueta} · escaneo deshecho` })
         alCambiar()
       } catch (e) {
@@ -415,15 +438,15 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
       setMensaje(null)
       setUltimo(null)
       alCambiar()
-      // Quedaron faltantes: aviso automático a los que ven el stock (puesto3)
-      if (faltan > 0) void avisarFaltantes(armado.id)
+      // Quedaron faltantes: aviso automático a los que ven el stock (puesto3); en un corte, por bolsa
+      if (faltan > 0) for (const id of idsArmado) void avisarFaltantes(id)
     } catch (e) {
       setMensaje({ ok: false, texto: e instanceof Error ? e.message : 'No se pudo finalizar el armado.' })
     } finally {
       setFinalizando(false)
       setConfirmando(false)
     }
-  }, [alCambiar, armado.id, avance.unidades, avance.unidadesOk, segundos])
+  }, [alCambiar, armado.id, idsArmado, avance.unidades, avance.unidadesOk, segundos])
 
   const onSubmitInput = (e: FormEvent) => {
     e.preventDefault()
@@ -435,7 +458,7 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
   const pct = avance.unidades > 0 ? Math.round((avance.unidadesOk / avance.unidades) * 100) : 0
 
   const filaItem = (i: ArmadoItem, escaneado: boolean) => (
-    <li key={i.linea} className="flex items-center gap-3 px-4 py-2.5">
+    <li key={claveItem(i)} className="flex items-center gap-3 px-4 py-2.5">
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="font-display text-sm font-bold text-ink">{i.articulo || '—'}</span>
@@ -499,7 +522,7 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
       {/* Prioridad del pedido */}
       <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
         <PackageCheck size={14} aria-hidden style={{ color: P.color }} />
-        <span style={{ color: P.color }}>Armado de pedido</span>
+        <span style={{ color: P.color }}>{armado.corte_articulo ? 'Armado de corte nuevo' : 'Armado de pedido'}</span>
         <span
           className="rounded-full border px-2 py-0.5 text-[11px]"
           style={{ color: P.color, borderColor: `${P.color}66`, backgroundColor: `${P.color}22` }}
@@ -519,10 +542,10 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
         <div className="flex items-center gap-2.5">
           <span className="min-w-0 flex-1">
             <span className="block truncate font-display text-sm font-bold text-ink">
-              Pedido N° {nroDePedido(armado)}
+              {tituloArmado({ ...armado, miembros: bolsas ?? undefined })}
             </span>
             <span className="flex flex-wrap items-center gap-1.5 text-xs text-sub">
-              <span className="truncate">{armado.cliente_nombre || armado.cliente || 'Cliente'}</span>
+              <span className="truncate">{bolsas ? `${bolsas.length} bolsas, una por cliente` : armado.cliente_nombre || armado.cliente || 'Cliente'}</span>
               {armado.aceptado_nombre && (
                 <span className="rounded-md bg-line px-1.5 py-px text-[11px] font-semibold text-ink">
                   {armado.aceptado_legajo ? `#${armado.aceptado_legajo} ` : ''}
@@ -696,7 +719,34 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
         />
       )}
 
+      {/* Corte «todo junto»: una bolsa por cliente (del pedido más viejo al más nuevo) */}
+      {bolsas && bolsas.map((b, n) => {
+        const suyos = items.filter((i) => idDe(i) === b.id)
+        const av = avanceDe(suyos)
+        const faltan = pendientes.filter((i) => idDe(i) === b.id)
+        const hechos = listos.filter((i) => idDe(i) === b.id)
+        const llena = av.unidades > 0 && av.unidadesOk >= av.unidades
+        return (
+          <div key={b.id} className={`overflow-hidden rounded-2xl border bg-surface ${llena ? 'border-emerald-500/30' : 'border-line'}`}>
+            <div className={`flex items-center justify-between gap-2 border-b px-4 py-2.5 ${llena ? 'border-emerald-500/20 bg-emerald-500/10' : 'border-line bg-surface2/40'}`}>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-bold text-ink">🛍️ Bolsa {n + 1} · {b.cliente_nombre || b.cliente || 'Cliente'}</span>
+                <span className="block text-[11px] text-sub">Pedido N° {nroDePedido(b)}</span>
+              </span>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${llena ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-500'}`}>
+                {av.unidadesOk}/{av.unidades}
+              </span>
+            </div>
+            <ul className="divide-y divide-line/50">
+              {faltan.map((i) => filaItem(i, false))}
+              {hechos.map((i) => filaItem(i, true))}
+            </ul>
+          </div>
+        )
+      })}
+
       {/* Faltan escanear (con la ✓ manual al lado de cada artículo) */}
+      {!bolsas && (
       <div className="overflow-hidden rounded-2xl border border-line bg-surface">
         <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
           <span className="text-sm font-semibold text-ink">Faltan escanear</span>
@@ -718,10 +768,15 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
           </ul>
         )}
       </div>
+      )}
 
       {!terminado && (
         <>
-          <p className="text-xs text-sub">Al finalizar le avisa al mayorista: el pedido pasa a verde en su lista.</p>
+          <p className="text-xs text-sub">
+            {armado.corte_articulo
+              ? `Al finalizar, lo armado queda como Separado en ${bolsas ? 'cada pedido' : 'el pedido'} y lo que falte vuelve a quedar pendiente.`
+              : 'Al finalizar le avisa al mayorista: el pedido pasa a verde en su lista.'}
+          </p>
           <button
             type="button"
             onClick={() => setConfirmando(true)}
@@ -738,7 +793,7 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
       )}
 
       {/* Escaneados */}
-      {listos.length > 0 && (
+      {!bolsas && listos.length > 0 && (
         <div className="overflow-hidden rounded-2xl border border-emerald-500/25 bg-surface">
           <div className="flex items-center justify-between border-b border-emerald-500/20 bg-emerald-500/10 px-4 py-2.5">
             <span className="text-sm font-semibold text-emerald-400">✓ Escaneados</span>
@@ -766,7 +821,7 @@ export default function ArmadoPedido({ armado, alVolver, alCambiar }: Props) {
         title={todoListo ? '¿Finalizar el armado?' : '¿Finalizar con faltantes?'}
         message={
           todoListo
-            ? `Se marcaron los ${avance.unidadesOk} artículos del pedido N° ${nroDePedido(armado)}.\nTiempo: ${fmtReloj(segundos)}.`
+            ? `Se marcaron los ${avance.unidadesOk} artículos ${bolsas ? `de las ${bolsas.length} bolsas` : `del pedido N° ${nroDePedido(armado)}`}.\nTiempo: ${fmtReloj(segundos)}.`
             : `Quedan ${totalFaltan} unidades sin escanear: se van a marcar como faltantes (✕).\nSe guarda tu tiempo (${fmtReloj(segundos)}).`
         }
         confirmLabel="Finalizar"

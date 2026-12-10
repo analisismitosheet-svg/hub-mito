@@ -521,7 +521,7 @@ export const APPS: AppDef[] = [
     id: 'mayorista-cortes-nuevos',
     areaId: 'mayorista',
     title: 'Cortes nuevos',
-    description: 'Buscá un artículo que entró y repartí el corte entre los clientes que lo tienen pendiente; se marca como separado en Pedidos de venta.',
+    description: 'Cuando entra un corte, repartilo entre los clientes que lo esperan y mandalo al piso como pedido de armado (por cliente o todo junto).',
     icon: Scissors,
     kind: 'internal',
     target: '/mayorista/cortes-nuevos',

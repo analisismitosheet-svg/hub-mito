@@ -18,8 +18,8 @@ import { compararLineasPiso } from '@/lib/ordenPiso'
 import { useUbicacionesMapeo } from '@/lib/useUbicacionesMapeo'
 import { nombreMaterial } from '@/lib/imprimirRepo'
 import {
-  COLUMNAS_ARMADO, PRIORIDADES, avanceDeArmados, esMio, nroDePedido, ordenArmados, paraLegajo,
-  type Armado, type AvanceArmado,
+  COLUMNAS_ARMADO, PRIORIDADES, avanceDeArmados, esMio, juntarCortes, nroDePedido, ordenArmados, paraLegajo,
+  tituloArmado, type Armado, type AvanceArmado,
 } from '@/lib/armados'
 import { pedirPermisoNotificaciones } from '@/lib/alarma'
 import { avisarPausa } from '@/lib/push'
@@ -216,7 +216,9 @@ export default function MiRepo() {
       // Si el que tengo abierto se cerró (o lo cerró otro), queda en pantalla como "hecho"
       const abierto = selArmadoRef.current ? prev.find((a) => a.id === selArmadoRef.current) : null
       if (abierto && abierto.estado === 'aceptado' && !lista.some((a) => a.id === abierto.id)) {
-        return [...lista, { ...abierto, estado: 'hecho' as const, hecho_at: new Date().toISOString() }]
+        // Corte «todo junto»: se quedan en pantalla todas sus bolsas
+        const cerrados = prev.filter((a) => a.id === abierto.id || (!!abierto.corte_grupo && a.corte_grupo === abierto.corte_grupo))
+        return [...lista, ...cerrados.map((a) => ({ ...a, estado: 'hecho' as const, hecho_at: new Date().toISOString() }))]
       }
       return lista
     })
@@ -259,7 +261,7 @@ export default function MiRepo() {
         if (data === true) {
           setArmados((prev) =>
             prev.map((x) =>
-              x.id === a.id
+              x.id === a.id || (!!a.corte_grupo && x.corte_grupo === a.corte_grupo && x.estado === 'pendiente')
                 ? {
                     ...x,
                     estado: 'aceptado' as const,
@@ -273,8 +275,8 @@ export default function MiRepo() {
           )
           setSelArmado(a.id)
         } else {
-          setArmados((prev) => prev.filter((x) => x.id !== a.id))
-          setAvisoArmado(`El pedido N° ${nroDePedido(a)} ya lo tomó otro legajo.`)
+          setArmados((prev) => prev.filter((x) => x.id !== a.id && (!a.corte_grupo || x.corte_grupo !== a.corte_grupo)))
+          setAvisoArmado(`${a.corte_articulo ? `El corte ${a.corte_articulo}` : `El pedido N° ${nroDePedido(a)}`} ya lo tomó otro legajo.`)
         }
       } catch (e) {
         setAvisoArmado(e instanceof Error ? e.message : 'No se pudo aceptar el armado.')
@@ -484,13 +486,19 @@ export default function MiRepo() {
 
   // Armados: los que esperan a alguien (por prioridad) y los que tomé yo
   const armadoSel = useMemo(() => armados.find((a) => a.id === selArmado) ?? null, [armados, selArmado])
+  // Corte «todo junto»: todas las bolsas del grupo, en orden (la primera es la cabeza)
+  const miembrosSel = useMemo(
+    () => (armadoSel?.corte_grupo ? juntarCortes(armados.filter((a) => a.corte_grupo === armadoSel.corte_grupo))[0]?.miembros : undefined),
+    [armados, armadoSel],
+  )
   const armadosPendientes = useMemo(
-    // Los asignados al responsable del local solo le aparecen a él (el administrador ve todos)
-    () => armados.filter((a) => a.estado === 'pendiente' && !omitidos.has(a.id) && (modoAdmin || paraLegajo(a, perfil?.legajo))).sort(ordenArmados),
+    // Los asignados al responsable del local solo le aparecen a él (el administrador ve todos).
+    // Un corte «todo junto» es una sola tarjeta.
+    () => juntarCortes(armados.filter((a) => a.estado === 'pendiente' && !omitidos.has(a.id) && (modoAdmin || paraLegajo(a, perfil?.legajo)))).sort(ordenArmados),
     [armados, omitidos, modoAdmin, perfil?.legajo],
   )
   const armadosMios = useMemo(
-    () => armados.filter((a) => a.estado === 'aceptado' && esMio(a, perfil?.id)).sort(ordenArmados),
+    () => juntarCortes(armados.filter((a) => a.estado === 'aceptado' && esMio(a, perfil?.id))).sort(ordenArmados),
     [armados, perfil?.id],
   )
 
@@ -879,9 +887,15 @@ export default function MiRepo() {
   }
 
   /** Tarjeta de un ARMADO de pedido (lo que pidió el mayorista) */
-  function tarjetaArmado(a: Armado) {
+  function tarjetaArmado(a: Armado & { miembros?: Armado[] }) {
     const P = PRIORIDADES[a.prioridad] ?? PRIORIDADES.normal
-    const av = avanceArmados[a.id]
+    const miembros = a.miembros ?? [a]
+    // Corte «todo junto»: el avance es la suma de todas sus bolsas
+    const avs = miembros.map((m) => avanceArmados[m.id]).filter(Boolean)
+    const av = avs.length
+      ? avs.reduce((t, x) => ({ lineas: t.lineas + x.lineas, lineasOk: t.lineasOk + x.lineasOk, unidades: t.unidades + x.unidades, unidadesOk: t.unidadesOk + x.unidadesOk }))
+      : undefined
+    const clientes = miembros.map((m) => m.cliente_nombre || m.cliente || 'Cliente').join(' · ')
     const mio = a.estado === 'aceptado'
     const pct = av && av.unidades > 0 ? Math.round((av.unidadesOk / av.unidades) * 100) : 0
 
@@ -895,17 +909,19 @@ export default function MiRepo() {
         >
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide" style={{ color: P.color }}>
             <BellRing size={12} aria-hidden /> {P.icono} Armado {P.label}
+            {a.corte_articulo && <span className="rounded-full bg-lime-400/15 px-1.5 py-px text-[10px] text-lime-300">✂️ Corte nuevo</span>}
           </p>
-          <p className="mt-1 font-display text-base font-bold text-ink">Pedido N° {nroDePedido(a)}</p>
+          <p className="mt-1 font-display text-base font-bold text-ink">{tituloArmado(a)}</p>
           {a.asignado_legajo && (
             <p className="mt-0.5 text-xs font-semibold text-emerald-500">
               {modoAdmin ? `Para ${a.asignado_nombre ?? `#${a.asignado_legajo}`}` : 'Asignado a vos'} · responsable de {a.asignado_local}
             </p>
           )}
           <p className="text-xs text-sub">
-            {a.cliente_nombre || a.cliente || 'Cliente'}
+            {clientes}
             {av ? ` · ${av.lineas} línea${av.lineas === 1 ? '' : 's'} · ${av.unidades} unidades` : ''}
           </p>
+          {miembros.length > 1 && <p className="text-xs font-semibold text-lime-300">Todo el corte para vos: se arma en {miembros.length} bolsas, una por cliente.</p>}
           {a.obs && <p className="mt-1 text-xs italic text-sub">“{a.obs}”</p>}
           {a.liberado_veces && a.liberado_veces > 0 && (
             <p className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-brand-600/10 px-2 py-1.5 text-xs text-brand-400" role="note">
@@ -927,7 +943,7 @@ export default function MiRepo() {
             </button>
             <button
               type="button"
-              onClick={() => setOmitidos((prev) => new Set(prev).add(a.id))}
+              onClick={() => setOmitidos((prev) => { const n = new Set(prev); for (const m of miembros) n.add(m.id); return n })}
               disabled={aceptando !== null}
               className="btn-press inline-flex h-10 items-center justify-center rounded-xl border border-line px-3 text-sm font-semibold text-sub transition hover:border-line2 hover:text-ink disabled:opacity-60"
             >
@@ -955,13 +971,13 @@ export default function MiRepo() {
             >
               {P.icono} {P.label}
             </span>
-            <span className="font-display text-sm font-bold text-ink">Pedido N° {nroDePedido(a)}</span>
+            <span className="font-display text-sm font-bold text-ink">{tituloArmado(a)}</span>
             <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
               En curso
             </span>
           </span>
           <span className="block truncate text-xs text-sub">
-            {a.cliente_nombre || a.cliente || 'Cliente'}
+            {clientes}
             {av ? ` · ${av.unidadesOk}/${av.unidades} unidades` : ''}
           </span>
           <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-line">
@@ -1031,6 +1047,7 @@ export default function MiRepo() {
         {!soloPiso && <BackButton label="Menú" />}
         <ArmadoPedido
           armado={armadoSel}
+          miembros={miembrosSel}
           alVolver={() => setSelArmado(null)}
           alCambiar={() => void cargarArmados()}
         />

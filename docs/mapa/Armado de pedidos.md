@@ -38,3 +38,6 @@ Ver [[Repos Mayorista y Mi repo]], [[Pedidos compra, venta y cancelaciones]].
 
 ## Volver a pedir armado = solo lo que falta (02/12/2026)
 - `pedir_armado` (`sql/armado_solo_lo_que_falta.sql`, aplicado): si el pedido ya tuvo armados **hechos** (p. ej. cerró con faltantes), el armado nuevo lleva por artículo + color + talle `cantidad del pedido − unidades ya escaneadas` en esos armados; si no queda nada, no se crea. Antes repetía el pedido entero (11291 de CFR4: cerró con 1 faltante y al volver a pedirlo salieron las 21 u.). Se cruza por SKU y no por renglón porque `pedidos_venta_items` se renumera al copiarse de Dragon.
+
+## Armados de cortes nuevos (10/12/2026)
+- Cortes nuevos puede pedir armados de **un solo artículo** (`corte_articulo`), sueltos o «todo junto» (`corte_grupo`, un legajo, bolsas por cliente). Cambió `armado_aceptar`, `armado_rechazar`, `armado_finalizar`, `private.armado_cerrar_si_listo` y `private.pve_recalcular` para los grupos y para que el corte no pinte el pedido entero. Detalle en [[Pedidos compra, venta y cancelaciones]] (Cortes nuevos → Pedir armado).

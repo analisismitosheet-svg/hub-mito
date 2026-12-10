@@ -6,7 +6,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
-import { COLUMNAS_ARMADO, PRIORIDADES, nroDePedido, ordenArmados, paraLegajo, type Armado, type PrioridadArmado } from '@/lib/armados'
+import { COLUMNAS_ARMADO, PRIORIDADES, juntarCortes, nroDePedido, ordenArmados, paraLegajo, tituloArmado, type Armado, type PrioridadArmado } from '@/lib/armados'
 import { notificarArmado, pedirPermisoNotificaciones, prepararAudio, sonarArmado, vibrarArmado } from '@/lib/alarma'
 import { nombreMotivoPausa } from '@/components/MotivoPausa'
 import { suscribirCambios } from '@/lib/realtime'
@@ -316,7 +316,8 @@ export default function CampanaNotificaciones() {
         setAvisoArmados(true) // sin conexión: no dejamos la campana cargando para siempre
         return
       }
-      const lista = data as unknown as Armado[]
+      // Un corte «todo junto» suena y figura como una sola tarea (sql/cortes_pedir_armado.sql)
+      const lista = juntarCortes(data as unknown as Armado[])
       setArmados(lista.sort(ordenArmados))
       setAvisoArmados(true)
 
@@ -340,12 +341,13 @@ export default function CampanaNotificaciones() {
           const repique = !!visto
           const P = PRIORIDADES[a.prioridad as PrioridadArmado] ?? PRIORIDADES.normal
           const cliente = a.cliente_nombre || a.cliente || 'Cliente'
+          const que = a.corte_articulo ? tituloArmado(a) : `pedido N° ${nroDePedido(a)}`
           sonarArmado(a.prioridad as PrioridadArmado)
           if (typeof document !== 'undefined' && document.hidden) {
             notificarArmado(
               repique
-                ? `⏳ Sigue sin aceptarse: pedido N° ${nroDePedido(a)}`
-                : `🔔 ${P.icono} Pedido N° ${nroDePedido(a)} a armar`,
+                ? `⏳ Sigue sin aceptarse: ${que}`
+                : `🔔 ${P.icono} ${a.corte_articulo ? `✂️ ${que}` : `Pedido N° ${nroDePedido(a)}`} a armar`,
               repique ? `${P.label} · ${cliente} · todavía esperando a alguien` : `${P.label} · ${cliente}`,
               '/mayorista/mi-repo',
             )
@@ -382,7 +384,7 @@ export default function CampanaNotificaciones() {
         out.push({
           id: `arm-${a.id}`,
           tipo: 'armados',
-          titulo: `Armado ${P.label}: pedido N° ${nroDePedido(a)}`,
+          titulo: `Armado ${P.label}: ${a.corte_articulo ? `✂️ ${tituloArmado(a)}` : `pedido N° ${nroDePedido(a)}`}`,
           detalle: `${P.icono} ${a.cliente_nombre || a.cliente || 'Cliente'} · esperando a alguien`,
           ruta: '/mayorista/mi-repo',
           fecha: a.creado_at,
@@ -392,7 +394,7 @@ export default function CampanaNotificaciones() {
         out.push({
           id: `arm-${a.id}`,
           tipo: 'armados',
-          titulo: `En curso: pedido N° ${nroDePedido(a)}`,
+          titulo: `En curso: ${a.corte_articulo ? tituloArmado(a) : `pedido N° ${nroDePedido(a)}`}`,
           detalle: `${P.icono} Tuyo · para cerrarlo entrá a Mi repo`,
           ruta: '/mayorista/mi-repo',
           fecha: a.aceptado_at ?? a.creado_at,
