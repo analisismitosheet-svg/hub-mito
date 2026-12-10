@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup · F12 Consulta dentro de Mi repo</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{--paper:#050508;--surface:rgba(255,255,255,.035);--surface2:rgba(255,255,255,.07);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.18);--ink:#f8fafc;--sub:#94a3b8;--brand:#ef4444;--amber:#f59e0b;--sky:#38bdf8;--emerald:#22c55e;--violet:#a78bfa;--lime:#a3e635}
+  *{box-sizing:border-box} html,body{margin:0}
+  body{background:radial-gradient(900px 500px at 12% -10%,rgba(239,68,68,.14),transparent 60%),radial-gradient(800px 500px at 95% 0%,rgba(56,189,248,.10),transparent 55%),var(--paper);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;line-height:1.45;padding:24px clamp(12px,3vw,36px) 64px}
+  h1,h2,h3,h4{margin:0;font-weight:800;letter-spacing:-.02em} p{margin:0} button,input{font-family:inherit} button{cursor:pointer}
+  .sub{color:var(--sub)} .muted{color:var(--sub);font-size:12px}
+  .badge-mock{display:inline-flex;padding:4px 10px;border-radius:999px;background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35);font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+  .head h1{font-size:clamp(22px,3vw,30px);margin:8px 0 4px}
+  .phones{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start;margin-top:20px}
+  .col{display:flex;flex-direction:column;gap:10px;align-items:center}
+  .cap{font-weight:800;font-size:13px;color:var(--sub);text-transform:uppercase;letter-spacing:.06em}
+  .phone{width:360px;min-height:720px;border-radius:34px;border:1px solid var(--line2);background:#0a0a0f;padding:14px 14px 20px;box-shadow:0 30px 60px rgba(0,0,0,.5);position:relative;overflow:hidden}
+  .bar{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);padding:2px 10px 12px}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 4px 12px}
+  .top h4{font-size:18px}
+  .f12btn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;border-radius:12px;border:1px solid rgba(167,139,250,.5);background:rgba(167,139,250,.14);color:#ddd6fe;font-weight:800;font-size:13px}
+  .f12btn kbd{font-family:inherit;font-size:10px;padding:1px 5px;border-radius:5px;background:rgba(167,139,250,.3)}
+  .card{margin:0 4px 10px;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--surface)}
+  .card .t{font-weight:800} .card .d{font-size:12px;color:var(--sub)}
+  .bar2{height:6px;border-radius:9px;background:var(--line);margin-top:8px;overflow:hidden} .bar2 i{display:block;height:100%;background:var(--amber);border-radius:9px}
+  .search{margin:0 4px 10px;display:flex;gap:8px}
+  .search input{flex:1;height:44px;border-radius:12px;border:1px solid rgba(167,139,250,.5);background:rgba(255,255,255,.05);color:var(--ink);padding:0 12px;font-size:14px;font-weight:600;outline:0;box-shadow:0 0 0 3px rgba(167,139,250,.15)}
+  .icon{width:44px;height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--surface2);color:var(--ink);display:grid;place-items:center;font-size:18px}
+  .art{margin:0 4px 10px;padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--surface)}
+  .art .cod{font-size:16px;font-weight:800}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .chip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--sub)}
+  .chip.amber{color:#fcd34d;border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.1)}
+  .chip.sky{color:#7dd3fc;border-color:rgba(56,189,248,.4);background:rgba(56,189,248,.08)}
+  .chip.violet{color:#ddd6fe;border-color:rgba(167,139,250,.4);background:rgba(167,139,250,.1)}
+  table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+  th,td{padding:6px 5px;text-align:center;border-bottom:1px solid var(--line)}
+  th{font-size:10.5px;color:var(--sub);text-transform:uppercase;letter-spacing:.05em}
+  td.c,th.c{text-align:left;font-weight:700;white-space:nowrap}
+  td.z{color:#475569} td.ok{color:#7dd3fc;font-weight:800} td.hi{background:rgba(167,139,250,.18);color:#fff;font-weight:800;border-radius:6px}
+  .ubic{margin:0 4px 10px;padding:10px 12px;border-radius:14px;border:1px solid rgba(245,158,11,.35);background:rgba(245,158,11,.06);font-size:12.5px}
+  .ubic b{color:#fcd34d}
+  .sheet{position:absolute;left:0;right:0;bottom:0;top:120px;border-radius:24px 24px 0 0;background:#111118;border-top:1px solid var(--line2);padding:12px 10px 16px;box-shadow:0 -20px 40px rgba(0,0,0,.6)}
+  .grab{width:44px;height:5px;border-radius:9px;background:var(--line2);margin:0 auto 10px}
+  .dim{opacity:.35}
+  .scan{margin:0 4px 10px;height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--surface2);display:flex;align-items:center;padding:0 12px;color:var(--sub);font-size:13px}
+  .explica{flex:1 1 300px;max-width:460px}
+  .explica li{margin-bottom:8px;color:var(--sub)} .explica li b{color:var(--ink)}
+  .dec{margin-top:16px;padding:14px 16px;border-radius:14px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.06)}
+  .dec h4{font-size:14px;color:#fcd34d;margin-bottom:6px} .dec ol{margin:0;padding-left:18px;color:var(--sub)} .dec li{margin-bottom:6px} .dec li b{color:var(--ink)}
+  .tag{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35);margin-left:6px}
+</style>
+</head>
+<body>
+<div class="head">
+  <span class="badge-mock">Mockup · para aprobar</span>
+  <h1>F12 Consulta dentro de Mi repo</h1>
+  <p class="sub">Solo para los legajos del piso de Mayorista. Desde Mi repo, y también mientras arman, pueden consultar un artículo: stock MITO por color y talle, y dónde está en el depósito.</p>
+</div>
+
+<div class="phones">
+  <!-- 1. Mi repo con el botón -->
+  <div class="col">
+    <span class="cap">1 · Mi repo</span>
+    <div class="phone">
+      <div class="bar"><span>10:12</span><span>Legajo #4004 · Mayorista</span></div>
+      <div class="top"><h4>Mis repos</h4><button class="f12btn">🔍 F12 Consulta</button></div>
+      <div class="card"><div class="t">✂️ Corte ZH265706 · 3 clientes</div><div class="d">En curso · 21/34 unidades</div><div class="bar2"><i style="width:62%"></i></div></div>
+      <div class="card"><div class="t">Pedido N° 11342 · CFR4</div><div class="d">Para aceptar · 38 u. · Baja</div></div>
+      <div class="card"><div class="t">CFRA · Repo 10-12</div><div class="d">12 de 40 unidades</div><div class="bar2"><i style="width:30%"></i></div></div>
+      <p class="muted" style="margin:14px 8px 0">El botón aparece solo a los legajos de Mayorista. Los de Depósito Indo no lo ven.</p>
+    </div>
+  </div>
+
+  <!-- 2. Consulta -->
+  <div class="col">
+    <span class="cap">2 · Consulta</span>
+    <div class="phone">
+      <div class="bar"><span>10:13</span><span>F12 Consulta</span></div>
+      <div class="top"><h4>🔍 Consulta artículo</h4><span class="muted">✕ cerrar</span></div>
+      <div class="search"><input value="ZH265706" /><span class="icon">📷</span></div>
+      <div class="art">
+        <div class="cod">ZH265706</div>
+        <div class="d sub" style="font-size:12.5px">TECHNIQUE OVERSIZE T-SHIRT ZIMIITH</div>
+        <div class="chips"><span class="chip sky">Stock MITO 46</span><span class="chip amber">En pedidos 31</span><span class="chip violet">Algodón · Remeras</span></div>
+      </div>
+      <div class="ubic">📍 Ubicación en el depósito: <b>B-12 · B-13</b></div>
+      <div class="art" style="padding:8px 8px 4px">
+        <table>
+          <thead><tr><th class="c">Color</th><th>S</th><th>M</th><th>L</th><th>XL</th></tr></thead>
+          <tbody>
+            <tr><td class="c">02 - NEGRO</td><td class="ok">4</td><td class="ok">9</td><td class="ok">6</td><td class="z">0</td></tr>
+            <tr><td class="c">05 - CREMA</td><td class="z">0</td><td class="ok">7</td><td class="ok">5</td><td class="ok">3</td></tr>
+            <tr><td class="c">07 - BLANCO</td><td class="ok">2</td><td class="ok">6</td><td class="ok">4</td><td class="z">0</td></tr>
+          </tbody>
+        </table>
+        <p class="muted" style="padding:6px 2px">Stock disponible MITO (descuenta lo pedido y preparado).</p>
+      </div>
+      <p class="muted" style="margin:0 8px">Se busca por código, nombre o escaneando la etiqueta (lector o cámara). Sin precio.</p>
+    </div>
+  </div>
+
+  <!-- 3. Mientras arma -->
+  <div class="col">
+    <span class="cap">3 · Mientras arma</span>
+    <div class="phone">
+      <div class="bar"><span>10:20</span><span>Armando · 08:41</span></div>
+      <div class="dim">
+        <div class="top"><h4 style="font-size:15px">Corte ZH265706</h4><button class="f12btn">🔍 <kbd>F12</kbd></button></div>
+        <div class="scan">Escaneá o escribí el código…</div>
+        <div class="card"><div class="t">🛍️ Bolsa 1 · Distribuidora Sur</div><div class="d">21/34</div></div>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="search"><input value="ZH265706 NEGRO XL" /><span class="icon">📷</span></div>
+        <div class="art" style="padding:8px">
+          <div style="font-weight:800">ZH265706 · 02 - NEGRO · XL</div>
+          <table style="margin-top:6px">
+            <thead><tr><th class="c">Color</th><th>S</th><th>M</th><th>L</th><th>XL</th></tr></thead>
+            <tbody>
+              <tr><td class="c">02 - NEGRO</td><td class="ok">4</td><td class="ok">9</td><td class="ok">6</td><td class="hi">0</td></tr>
+              <tr><td class="c">05 - CREMA</td><td class="z">0</td><td class="ok">7</td><td class="ok">5</td><td class="ok">3</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ubic">📍 <b>B-12 · B-13</b> · No hay XL negro: si no aparece, va a faltante.</div>
+        <p class="muted" style="margin:0 6px">Se abre como hoja de abajo: el cronómetro sigue y al cerrarla vuelve al escaneo del armado. Lo que se escanea acá <b style="color:var(--ink)">no suma al armado</b>.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="explica">
+    <h3 style="margin-bottom:10px">Cómo funciona</h3>
+    <ul>
+      <li><b>Quién lo ve</b>: legajos del piso de Mayorista (los que tienen Mi repo de Mayorista). Admin también. Los legajos de Depósito Indo no.</li>
+      <li><b>Dónde</b>: botón <b>🔍 F12 Consulta</b> arriba de Mi repo y dentro del armado/repo. En la PC, la tecla <b>F12</b> lo abre.</li>
+      <li><b>Qué muestra</b>: lo mismo que el F12 de Mayorista (stock MITO por color × talle, en pedidos, grupo, material) más la <b>ubicación del Mapeo depósito</b>.</li>
+      <li><b>Escaneo</b>: el lector o la cámara buscan el artículo; si la etiqueta trae color y talle, se resalta esa celda.</li>
+      <li>No les da acceso al resto del menú de Mayorista: solo la consulta, dentro de Mi repo.</li>
+    </ul>
+    <div class="dec">
+      <h4>Para definir</h4>
+      <ol>
+        <li><b>¿Mostramos el precio (lista Mayor)</b> o la dejamos sin precio como en el mockup?</li>
+        <li><b>¿También adentro del armado</b> (pantalla 3) o solo desde la lista de Mi repo?</li>
+        <li><b>¿"Legajos mayorista"</b> = todos los legajos que usan Mi repo de Mayorista, o una lista puntual que elegís en Permisos?</li>
+      </ol>
+    </div>
+  </div>
+</div>
+</body>
+</html>
