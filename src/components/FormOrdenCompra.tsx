@@ -139,7 +139,6 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
 }) {
   const { can, isAdmin: esAdminHub } = useAuth()
   const isAdmin = esAdminHub || can('ordenes_compra.admin')
-  const esCompras = can('ordenes_compra.compras')
   const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)
   /* Responsable de una OC nueva: el usuario que la crea. La cuenta del admin (se llama «admin») no es una persona:
      ahí queda vacío para que se escriba quién es el responsable. */
@@ -419,11 +418,17 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
       boxDragon.current?.scrollIntoView({ block: 'center' })
       return
     }
+    if (f.dragon && !bloqueadoDragon && !f.dragon_motivo) {
+      setError('La OC va a Dragon: elegí el motivo (es obligatorio en Dragon).')
+      boxDragon.current?.scrollIntoView({ block: 'center' })
+      return
+    }
     setGuardando(despues ?? 'guardar')
     setError(null)
     try {
       const n = await guardarOrden(payload())
-      if (despues === 'dragon') await mandarADragon(n)
+      // Al guardar, la base la deja sola en cola para Dragon (sql/ordenes_compra_dragon_al_guardar.sql); si Dragon la había rechazado, se reintenta
+      if (despues === 'dragon' || (f.dragon && oc?.dragon_estado === 'error' && !oc.cancelada_at)) await mandarADragon(n).catch((e) => { if (despues === 'dragon') throw e })
       if (despues === 'pedir') await pedirAutorizacion(n)
       onGuardada(n)
     } catch (e) {
@@ -434,13 +439,13 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
   }
 
   /* Un solo botón principal según el estado de la OC (antes eran tres):
-     sin autorizar → pide la autorización (al autorizarla se crea sola en Dragon, ver sql/ordenes_compra_dragon_auto.sql);
-     autorizada y con Dragon → la crea en Dragon (Compras); si no, guarda. «Solo guardar» queda como acción secundaria. */
+     sin autorizar → pide la autorización. Con tilde Dragon se crea en Dragon al guardarla, esté o no autorizada
+     (desde 10/12/2026, sql/ordenes_compra_dragon_al_guardar.sql). «Solo guardar» queda como acción secundaria. */
   const pie = ((): { accion: 'guardar' | 'pedir' | 'dragon'; texto: string; ayuda: string } => {
-    const enDragon = f.dragon ? ' Cuando la autoricen, se crea sola en Dragon.' : ''
+    const enDragon = f.dragon && !bloqueadoDragon ? ' Al guardarla se crea en Dragon (no espera la autorización).' : ''
     if (oc?.cancelada_at) return { accion: 'guardar', texto: 'Guardar OC', ayuda: 'La OC está cancelada. Los cambios quedan en el historial.' }
     if (oc?.pasos?.autor) {
-      if (f.dragon && esCompras && !bloqueadoDragon) {
+      if (f.dragon && !bloqueadoDragon) {
         return {
           accion: 'dragon', texto: oc.dragon_estado === 'error' ? 'Guardar y reintentar en Dragon' : 'Guardar y crear en Dragon',
           ayuda: `Autorizada por ${oc.pasos.autor.por ?? '—'}. Se manda a Dragon por el puente en menos de 1 minuto.`,
