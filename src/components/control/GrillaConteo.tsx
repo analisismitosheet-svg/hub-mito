@@ -152,12 +152,17 @@ export default function GrillaConteo({
     if (pideMotivo && !motivo) { setError(`Faltan ${n0.format(falta)} u.: elegí el motivo.`); return }
     if (repetido && !confirmaRepetido) { setError('Revisá el aviso amarillo: lo agregado repite lo ya contado.'); return }
     setGuardando(true)
+    // Si lo cargado ya cubre el total del picking, el artículo está contado: las casillas
+    // vacías del picking van como 0 (10/12, 47 STREET 47264105: 30 de 30 en el color 04 y
+    // el 11 vacío quedaba «a medias» y no dejaba terminar). Si no llega al total, las vacías
+    // quedan sin contar (conteo a medias).
+    const cerrado = total > 0 && total >= pickingTotal
     try {
       await onGuardar(
         // las vacías no se guardan (quedan sin contar); si antes tenían algo, se saca
         delPicking
-          .filter((l) => cargado(l) != null || l.contado != null)
-          .map((l) => ({ linea: l, contado: cargado(l), motivo: pideMotivo ? motivo : null })),
+          .filter((l) => cerrado || cargado(l) != null || l.contado != null)
+          .map((l) => ({ linea: l, contado: cargado(l) ?? (cerrado ? 0 : null), motivo: pideMotivo ? motivo : null })),
         extras.map((x) => ({ color: x.c, color_desc: descColor(x.c) || null, talle: x.t, cantidad: x.n })),
       )
     } catch (e) {

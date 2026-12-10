@@ -30,4 +30,5 @@ Segundo paso después del [[Picking]]: el depósito cuenta lo que dice el pickin
 - Base: `private.cf_dif_articulos(factura)`; la usan `control_fisico_lista` y `control_fisico_terminar`. Front: `difPorArticulo()` en `src/lib/controlFisico.ts` (celular, Controles físicos, Excel «Dif. artículo», columna Control físico del Picking).
 - La grilla color × talle ya no marca cada casilla contra el picking (sin «de X» ni rojo/verde): solo el total. El motivo se pide si falta en el total.
 - **10/12**: `control_fisico_guardar` ya no exige motivo por renglón (la base rechazaba con «Faltan N u.: elegí el motivo» una casilla corta aunque el total estuviera completo, y no dejaba guardar). El motivo lo controla solo la pantalla, por total.
+- **10/12**: en Contar (`GrillaConteo`), si lo cargado (con los agregados) **cubre el total del picking**, las casillas vacías del picking se guardan como **0** y el artículo queda contado. Antes quedaban «sin contar» y la tarjeta seguía «a medias» (47 STREET 47264105: todo contado en el color 04, el picking venía en el 11).
 
