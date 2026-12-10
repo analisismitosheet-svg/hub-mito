@@ -10,6 +10,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Arquitectura]]: stack, deploy, Supabase, puente SQL, comandos
 - [[Permisos y usuarios]]: roles, permisos, helpers `private.*`
 - [[Puente SQL y syncs]]: los dos SQL Server, túnel, tareas programadas
+- [[Runbook del puente]]: qué hacer cuando se cae el puente, el Funnel, un sync o la PC (paso a paso)
 - [[Artículos y F12]]: maestro de artículos, descripción adicional, F12, stock
 - [[Picking]]: pickings por registro, cancelaciones, Excel
 - [[Recepción INDO]]

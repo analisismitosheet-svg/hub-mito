@@ -1,5 +1,7 @@
 # Puente SQL y syncs
 
+> Si algo se cayó: [[Runbook del puente]].
+
 **Regla de oro: el SQL Server es SOLO LECTURA. Nunca INSERT/UPDATE/DELETE/DROP ahí.** ("Borrar del hub" = ocultar en el hub.)
 
 ## Servidores
