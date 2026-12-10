@@ -115,6 +115,7 @@ const AnalisisVentas = lazy(() => import('@/pages/AnalisisVentas'))
 const StockVenta = lazy(() => import('@/pages/StockVenta'))
 const Supervisores = lazy(() => import('@/pages/Supervisores'))
 const HistoricoPrecios = lazy(() => import('@/pages/HistoricoPrecios'))
+const ListadoArticulos = lazy(() => import('@/pages/ListadoArticulos'))
 const IngresosVuelan = lazy(() => import('@/pages/IngresosVuelan'))
 const PlanificacionCompras = lazy(() => import('@/pages/PlanificacionCompras'))
 const TrackingTransporte = lazy(() => import('@/pages/TrackingTransporte'))
@@ -300,6 +301,16 @@ export default function App() {
               <PermissionRoute permiso="analisis_ventas.view">
                 <Suspense fallback={null}>
                   <StockVenta />
+                </Suspense>
+              </PermissionRoute>
+            }
+          />
+          <Route
+            path="/compras/listado-articulos"
+            element={
+              <PermissionRoute permiso="analisis_ventas.view">
+                <Suspense fallback={null}>
+                  <ListadoArticulos />
                 </Suspense>
               </PermissionRoute>
             }

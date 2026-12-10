@@ -1453,6 +1453,119 @@ function crear(deps) {
     return out
   }
 
+  /* ------------------------------ listado de artículos ------------------------------ */
+
+  const SQL_LISTADO = path.join(__dirname, 'sql', 'listado-articulos.sql')
+  const LISTADO_MS = 60 * 60_000
+  const LISTADO_MAX = 25_000
+  const listados = new Map()
+
+  async function leerListado() {
+    const pool = await deps.conexionLarga()
+    try {
+      const r = await pool.request().query(fs.readFileSync(SQL_LISTADO, 'utf8'))
+      const [artsR = [], outR = [], ingR = [], pedR = []] = r.recordsets ?? []
+      const arts = new Map()
+      for (const f of artsR) arts.set(txt(f.art).toUpperCase(), [txt(f.nom), Number(f.precio) || 0, Number(f.publ) ? 1 : 0])
+      return {
+        en: Date.now(),
+        arts,
+        outlet: new Map(outR.map((f) => [txt(f.art).toUpperCase(), Number(f.precio) || 0])),
+        ing: new Map(ingR.map((f) => [txt(f.art).toUpperCase(), [txt(f.dia), Number(f.cant) || 0]])),
+        ped: new Map(pedR.map((f) => [txt(f.art).toUpperCase(), Number(f.cant) || 0])),
+      }
+    } finally {
+      await pool.close().catch(() => {})
+    }
+  }
+
+  /**
+   * accion 'listado_articulos' (Compras > Listado de artículos): una fila por artículo con precio público, outlet,
+   * tipificaciones, stock (todas las bases y las elegidas), venta en unidades de los últimos 12 y 7 meses (bases elegidas),
+   * unidades en pedidos de compra de este año, último ingreso y total ingresado, temporada y publicado (web).
+   * body: { filtros (tipificaciones, origen, locales, excluir, art), buscar, todos: bool (también sin stock ni movimiento),
+   *         orden: { col: índice de la fila, desc }, top (máx. 25.000; se corta después de ordenar), forzar, opciones }
+   * -> { estado: 'calculando' } | { estado: 'listo', filas: [[...]], encontrados, ... }
+   *   fila: [cod, nom, precio, outlet, prov, mat, grupo, linea, anio, total, stock, v12, v7, ped, ultIng, cuanto, temp, publ, flia, gen]
+   */
+  async function accionListado(body) {
+    await cargarDisco()
+    await asegurarMaestro()
+    const xl = cacheLectura(listados, 'todo', leerListado, body?.forzar === true ? 0 : LISTADO_MS)
+    const xf = foto(hoyDia())
+    const [l, f] = await Promise.all([esperar(xl), esperar(xf)])
+    if (!l || !f) return { estado: 'calculando' }
+    const q = normalizar(body)
+    const a = ayer()
+    const d12 = sumarDia(sumarAnios(a, -1), 1)
+    const d7 = sumarDia(sumarMeses(a, -7), 1)
+    const faltanDias = [...rango(d12, a)].filter((d) => falta(d))
+    for (const d of faltanDias) prioridad.add(d)
+    if (faltanDias.length) completar().catch(() => {})
+    const desdeIng = `${Number(hoyDia().slice(0, 4)) - 2}-01-01`
+
+    // universo: el maestro (todos los artículos de Dragon) + lo que tenga stock o venta y no esté
+    for (const cod of maestro.mapa.keys()) idxArt(cod)
+    const artOk = pruebaArt(q)
+    const locOk = pruebaLocal(q, { conCamino: false })
+    const n = arts.length
+    const total = new Float64Array(n), stock = new Float64Array(n), v12 = new Float64Array(n), v7 = new Float64Array(n)
+    for (let i = 0; i < f.n; i++) {
+      const ai = f.a[i]
+      if (!artOk(ai)) continue
+      total[ai] += f.hoy[i]
+      if (locOk[f.l[i]]) stock[ai] += f.hoy[i]
+    }
+    const faltan = recorrer(d12, a, artOk, locOk, (r, i, d) => {
+      v12[r.a[i]] += r.c[i]
+      if (d >= d7) v7[r.a[i]] += r.c[i]
+    })
+
+    const palabras = txt(body?.buscar).toUpperCase().split(/\s+/).filter(Boolean).slice(0, 8)
+    const todos = body?.todos === true
+    const top = Math.min(LISTADO_MAX, Math.max(50, Number(body?.top) || 3000))
+    const filas = []
+    let encontrados = 0
+    const kpis = { arts: 0, total: 0, stock: 0, v12: 0, v7: 0, ped: 0 }
+    for (let ai = 0; ai < n; ai++) {
+      if (!artOk(ai)) continue
+      const cod = arts[ai]
+      const cu = cod.toUpperCase()
+      const x = l.arts.get(cu)
+      const inf = info(ai)
+      const ing = l.ing.get(cu)
+      const ped = l.ped.get(cu) ?? 0
+      if (!todos && !total[ai] && !v12[ai] && !ped && !(ing && ing[0] >= desdeIng)) continue
+      const nom = x?.[0] || inf[POS.nombre]
+      if (palabras.length) {
+        const t = `${cod} ${nom}`.toUpperCase()
+        if (!palabras.every((p) => t.includes(p))) continue
+      }
+      encontrados++
+      kpis.total += total[ai]; kpis.stock += stock[ai]; kpis.v12 += v12[ai]; kpis.v7 += v7[ai]; kpis.ped += ped
+      filas.push([cod, nom, x?.[1] ?? 0, l.outlet.get(cu) ?? 0, inf[POS.prov], inf[POS.mat], inf[POS.grupo], inf[POS.linea], inf[POS.anio],
+        total[ai], stock[ai], v12[ai], v7[ai], ped, ing?.[0] ?? '', ing?.[1] ?? 0, inf[POS.temp], x ? x[2] : 0, inf[POS.flia], inf[POS.gen]])
+    }
+    kpis.arts = encontrados
+    // orden pedido (columna de la fila; 'dias' = último ingreso al revés) y recién ahí el tope
+    const col = Number.isInteger(body?.orden?.col) && body.orden.col >= 0 && body.orden.col < 20 ? body.orden.col : 0
+    const desc = body?.orden?.desc === true
+    filas.sort((p, s) => {
+      const x = p[col], y = s[col]
+      const c = typeof x === 'number' ? x - y : x < y ? -1 : x > y ? 1 : 0
+      return (desc ? -c : c) || (p[0] < s[0] ? -1 : 1)
+    })
+    filas.length = Math.min(filas.length, top)
+    return {
+      estado: 'listo', hoy: hoyDia(), ayer: a, d12, d7, desde_ing: desdeIng,
+      datos_al: new Date(l.en).toISOString(), stock_al: new Date(f.en).toISOString(),
+      kpis, filas, encontrados, faltan,
+      fallidas: f.bases.filter((b) => !b.ok).map((b) => ({ base: localDe(b.base), error: b.error })),
+      locales: [...locales].sort().map((c) => ({ cod: c, nom: NOMBRE_LOCAL[c] ?? '' })),
+      ...(body?.opciones ? { opciones: await deps.opciones().catch(() => null) } : {}),
+    }
+  }
+
   /**
    * Para Ingresos que vuelan (ingresos-vuelan.js): renglones de venta de esos artículos entre dos días,
    * de la memoria (sin ir al SQL). -> { filas: [[dia, local, art, talle, cant]], faltan: [días sin leer] }
@@ -1514,7 +1627,7 @@ function crear(deps) {
   const nombreArticulo = (art) => maestro.mapa?.get(art) ?? null
   const nombreProveedor = async () => { await asegurarMaestro(); return maestro }
 
-  return { accion, accionStock, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
+  return { accion, accionStock, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, accionListado, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
 }
 
 module.exports = { crear, localDe }

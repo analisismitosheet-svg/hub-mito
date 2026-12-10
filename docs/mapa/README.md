@@ -25,6 +25,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Análisis ventas]]: Compras (solo admin), venta por día/semana/mes/año, tickets y tipificaciones desde el puente; participación, canal, año contra año y rango horario
 - [[Supervisores]]: Locales, vendedores y promos, zapas CF / Converse y comisiones CF (Power BI SUPERVISORES)
 - [[Stock y venta]]: Compras (solo admin), stock de hoy + tránsito contra la venta del período
+- [[Listado de artículos]]: Compras (solo admin), precio, outlet, stock, venta 12/7 meses, pedidos del año, último ingreso y publicado, con Excel
 - [[Histórico de precios]]: Compras (solo admin), cambios de precio de Dragon (MODPRE/MODIPRECDET de INDOD)
 - [[Transferencias]]: reposiciones y estadísticas
 - [[Facturación, guías y notas de crédito]]
@@ -58,6 +59,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 | `/compras/analisis-ventas` | AnalisisVentas.tsx | [[Análisis ventas]] |
 | `/supervisores` | Supervisores.tsx | [[Supervisores]] |
 | `/compras/stock-venta` | StockVenta.tsx | [[Stock y venta]] |
+| `/compras/listado-articulos` | ListadoArticulos.tsx | [[Listado de artículos]] |
 | `/compras/historico-precios` | HistoricoPrecios.tsx | [[Histórico de precios]] |
 | `/compras/planificacion` | PlanificacionCompras.tsx | [[Planificación de compras]] |
 | `/compras/ingresos-vuelan` | IngresosVuelan.tsx | [[Ingresos de mercadería]] |

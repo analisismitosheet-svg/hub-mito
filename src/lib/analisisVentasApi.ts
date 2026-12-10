@@ -5,7 +5,7 @@
  *   POST /api/sql/analisis-ventas  body: { modo: 'stock', fecha, dim, camino, filtros, buscar?, top? }  (Stock a una fecha)
  *   POST /api/sql/analisis-ventas  body: { modo: 'vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, vend_min?, forzar? }
  *     (Compras > Ingresos que vuelan: ingresos aceptados por los locales que se venden rápido)
- *   POST /api/sql/analisis-ventas  body: { modo: 'horario' | 'comparativo' | 'stock_venta' | 'precios', ... }
+ *   POST /api/sql/analisis-ventas  body: { modo: 'horario' | 'comparativo' | 'stock_venta' | 'precios' | 'listado', ... }
  *     (lo replicado del Power BI INDONESIA: rango horario, comparativo año contra año, Stock y venta, Histórico de precios;
  *      'comparativo' también con objetivos.ver_todo)
  *   POST /api/sql/analisis-ventas  body: { modo: 'plan', forzar? }
@@ -96,6 +96,10 @@ export default async function handler(req: Req, res: Res) {
     // Compras > Histórico de precios (accion 'historico_precios')
     accion: 'historico_precios', desde: body.desde, hasta: body.hasta, filtros: body.filtros, listas: body.listas, usuarios: body.usuarios,
     buscar: body.buscar, gran: body.gran, top: body.top, forzar: body.forzar === true, opciones: body.opciones === true,
+  } : body.modo === 'listado' ? {
+    // Compras > Listado de artículos (accion 'listado_articulos')
+    accion: 'listado_articulos', filtros: body.filtros, buscar: body.buscar, todos: body.todos === true, top: body.top, orden: body.orden,
+    forzar: body.forzar === true, opciones: body.opciones === true,
   } : body.modo === 'supervisores' ? {
     // Locales > Supervisores: venta por vendedor, artículo/material y promo (accion 'supervisores')
     accion: 'supervisores', desde: body.desde, hasta: body.hasta, filtros: body.filtros, nivel: body.nivel, pre: body.pre, web: body.web, por: body.por, opciones: body.opciones === true,

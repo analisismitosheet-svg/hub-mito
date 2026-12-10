@@ -48,7 +48,7 @@
  *                   -> { estado: 'listo', kpis, serie, dow, tabla, anio, marcas, faltan, carga, articulos? }
  *                   (Compras > Análisis ventas: venta por ticket guardada por día en D:\memoria ia\analisis; analisis-ventas.js)
  *   POST /          body: { accion: 'analisis_stock', fecha, dim, filtros, camino, buscar?, top? }
- *   POST /          body: { accion: 'analisis_horario' | 'analisis_comparativo' | 'stock_venta' | 'historico_precios' | 'supervisores', ... }
+ *   POST /          body: { accion: 'analisis_horario' | 'analisis_comparativo' | 'stock_venta' | 'historico_precios' | 'listado_articulos' | 'supervisores', ... }
  *                   (lo replicado del Power BI INDONESIA; ver analisis-ventas.js)
  *                   -> { estado: 'listo' | 'calculando', kpis, filas, ... }
  *                   (Análisis ventas > Stock a una fecha: stock de hoy menos la auditoría ADT_COMB; sql/stock-fecha.sql)
@@ -2281,6 +2281,7 @@ const server = http.createServer(async (req, res) => {
       analisis_comparativo: (b) => analisisVentas.accionComparativo(b),
       stock_venta: (b) => analisisVentas.accionStockVenta(b),
       historico_precios: (b) => analisisVentas.accionPrecios(b),
+      listado_articulos: (b) => analisisVentas.accionListado(b), // Compras > Listado de artículos
       supervisores: (b) => analisisVentas.accionSupervisores(b),
     }
     if (Object.hasOwn(accionesIndo, body?.accion)) {

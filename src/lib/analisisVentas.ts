@@ -174,6 +174,39 @@ export interface PedidoPrecios {
 }
 export const pedirPrecios = (p: PedidoPrecios, signal?: AbortSignal) => postAnalisis<Precios>({ modo: 'precios', ...p }, signal)
 
+/* ---------------- Listado de artículos ---------------- */
+/** [cod, nom, precio público, outlet, prov, mat, grupo, línea, año, total stock, stock (bases elegidas), venta 12 meses,
+ *   venta 7 meses, pedidos este año, último ingreso (YYYY-MM-DD o ''), total ingresado, temporada, publicado (1/0), familia, género] */
+export type FilaListado = [string, string, number, number, string, string, string, string, string, number, number, number, number, number, string, number, string, number, string, string]
+export type Listado =
+  | { estado: 'calculando' }
+  | {
+      estado: 'listo'
+      hoy: string
+      ayer: string
+      d12: string
+      d7: string
+      desde_ing: string
+      datos_al: string
+      stock_al: string
+      kpis: { arts: number; total: number; stock: number; v12: number; v7: number; ped: number }
+      filas: FilaListado[]
+      encontrados: number
+      faltan: number
+      fallidas: { base: string; error: string | null }[]
+      locales: { cod: string; nom: string }[]
+      opciones?: Record<DimFiltro, OpcionFiltro[]> | null
+    }
+export const pedirListado = (
+  p: {
+    filtros: PedidoAnalisis['filtros']; buscar: string; todos: boolean; top: number
+    /** col = posición en FilaListado (14 = último ingreso); el puente ordena antes de cortar en top */
+    orden?: { col: number; desc: boolean }
+    forzar?: boolean; opciones?: boolean
+  },
+  signal?: AbortSignal,
+) => postAnalisis<Listado>({ modo: 'listado', ...p }, signal)
+
 /* ---------------- Supervisores (Power BI SUPERVISORES) ---------------- */
 /** [local, vendedor, artículo / material / «art|color|talle», promo, semana (índice de semanas), unidades, $, promos] */
 /** [local, vendedor, clave, promo, semana (o día), unidades, monto, promos, tickets (solo nivel 'sku')] */
