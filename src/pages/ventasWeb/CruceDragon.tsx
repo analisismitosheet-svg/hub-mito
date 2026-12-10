@@ -2,7 +2,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useS
 import { AlertTriangle, ChevronDown, ClipboardX, Download, FileCheck2, FileClock, List, Loader2, Printer, RefreshCw, Repeat, Route, Search, Store, Truck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { coloresUnicos } from '@/lib/coloresUnicos'
-import { esMiPack, localRetiro, MIPACK_WEB, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
+import { EPICK_WEB, esEpick, esMiPack, localRetiro, MIPACK_WEB, ORIGEN_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
 import type { MembreteImpreso, PedidoMembrete } from './MembretesWeb'
 
 // Plantilla de membretes con QR para Transporte (misma que Facturación fábrica)
@@ -87,7 +87,9 @@ function entregaDe(p: { envio_tipo: string | null; envio_opcion: string | null }
   }
   // MiPack: lleva membrete y entra al circuito de estados como E-Pick (factura -> Empaquetado, escaneo en 9 de Julio -> Enviado)
   if (MIPACK_WEB.re.test(op)) return { tipo: 'envio', lugar: 'MiPack', local: MIPACK_WEB }
-  const lugar = /e-?pick/i.test(op) ? 'E-Pick' : /\boca\b/i.test(op) ? 'OCA' : op || 'Envío'
+  // E-Pick: también lleva membrete (10/12/2026), pero sus estados los mueve la app de E-Pick
+  if (EPICK_WEB.re.test(op)) return { tipo: 'envio', lugar: 'E-Pick', local: EPICK_WEB }
+  const lugar = /\boca\b/i.test(op) ? 'OCA' : op || 'Envío'
   return { tipo: 'envio', lugar }
 }
 const ESTADO_ENVIO: Record<string, string> = {
@@ -647,14 +649,15 @@ export default function CruceDragon() {
                               <p className="mt-2 text-xs text-sub">
                                 {f.medio_pago ?? '—'} · pagado {fechaHora(f.pagado_at)}
                                 {f.op ? ` · entró a Dragon ${diaCorto(f.op.fecha)} ${f.op.hora ?? ''}` : ' · no entró a Dragon'}
-                                {f.entrega.local && !esMiPack(f.entrega.local) && ` · retira en ${f.entrega.local.nombre}: ${f.entrega.local.direccion} (base ${f.entrega.local.base})`}
+                                {f.entrega.local && !esMiPack(f.entrega.local) && !esEpick(f.entrega.local) && ` · retira en ${f.entrega.local.nombre}: ${f.entrega.local.direccion} (base ${f.entrega.local.base})`}
                                 {esMiPack(f.entrega.local) && ' · envío por MiPack: lo retira MiPack en 9 de Julio'}
+                                {esEpick(f.entrega.local) && ' · envío por E-Pick: lo retira E-Pick en 9 de Julio'}
                                 {f.retira && <span className="font-semibold text-ink"> · retira {f.retira}{f.retira_dni ? ` (DNI ${f.retira_dni})` : ''}</span>}
                               </p>
                               {f.entrega.local && (() => { const m = aMembrete(f); return m && (
                                 <button type="button" onClick={(e) => { e.stopPropagation(); setMembretes([m]) }}
                                   className="btn-press mt-2 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface2">
-                                  <Printer size={13} aria-hidden /> Membrete para Transporte{esMiPack(m.local) ? ' (MiPack: escanearlo en 9 de Julio al entregárselo a MiPack → Enviado)' : m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja, se marca retirado en Transporte)' : ''}
+                                  <Printer size={13} aria-hidden /> Membrete para Transporte{esMiPack(m.local) ? ' (MiPack: escanearlo en 9 de Julio al entregárselo a MiPack → Enviado)' : esEpick(m.local) ? ' (E-Pick: no viaja; el estado lo mueve E-Pick)' : m.local.base === ORIGEN_WEB ? ' (retira en 9 de Julio: no viaja, se marca retirado en Transporte)' : ''}
                                   {m.impreso && <span className="font-semibold text-amber-500">· ya impreso {fechaHora(m.impreso.ultima_at)}{m.impreso.ultima_por ? ` por ${m.impreso.ultima_por}` : ''}</span>}
                                 </button>
                               ) })()}

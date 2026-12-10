@@ -46,6 +46,17 @@ export const MIPACK_WEB: LocalRetiro = {
 export const esMiPack = (l: LocalRetiro | null | undefined) => l === MIPACK_WEB
 
 /**
+ * Envíos a domicilio por E-Pick (10/12/2026, por el #45355): llevan membrete con QR como MiPack
+ * (destino = 9 de Julio, no viajan por Transporte). Solo el membrete: los estados en Tiendanube
+ * los mueve la app de E-Pick, tn-estados.js no los toca.
+ */
+export const EPICK_WEB: LocalRetiro = {
+  re: /e-?pick/i, nombre: 'Envío E-Pick', base: ORIGEN_WEB,
+  direccion: 'Lo retira E-Pick en 9 de Julio 130',
+}
+export const esEpick = (l: LocalRetiro | null | undefined) => l === EPICK_WEB
+
+/**
  * Código del QR para la app de Transporte: ORIGEN-NRO-DESTINO-SI (SI = pedido web).
  * NRO = WEB + número del pedido. Siempre un bulto por pedido (pedido del usuario, 02/12/2026).
  * Ej.: 9DEJU2-WEB45221-NCEND2-SI

@@ -3,10 +3,10 @@ import { AlertTriangle, BookmarkPlus, Printer, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { supabase } from '@/lib/supabase'
 import { guardarMedidasMembrete, medidasMembrete } from '@/components/EtiquetasBultos'
-import { codigoMembrete, LOCALES_RETIRO, MIPACK_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
+import { codigoMembrete, EPICK_WEB, LOCALES_RETIRO, MIPACK_WEB, type LocalRetiro } from '@/lib/localesRetiroWeb'
 
 /** Destinos que se pueden elegir a mano (el cliente pide retirarlo en otro local) */
-const DESTINOS: LocalRetiro[] = [...LOCALES_RETIRO, MIPACK_WEB]
+const DESTINOS: LocalRetiro[] = [...LOCALES_RETIRO, MIPACK_WEB, EPICK_WEB]
 
 /**
  * Membretes con QR para mandar pedidos web (retiro en local) por Transporte.
