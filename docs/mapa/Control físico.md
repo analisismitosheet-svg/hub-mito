@@ -14,7 +14,7 @@ Segundo paso después del [[Picking]]: el depósito cuenta lo que dice el pickin
 7. «Terminar control físico» (todo contado): marca **«Controlada» siempre** en Recepción INDO (fecha + quién por el trigger `recepcion_indo_firma`); si hubo faltantes/sobrantes queda la etiqueta **«con diferencias»**. Push «📦 Control físico terminado» + campana al rol deposito, legajos de Indo y admins.
 
 ## Pantallas
-- `/deposito/controles-fisicos` (`ControlesFisicos.tsx`): diseño de Pedidos de venta (lista + detalle). Filtros período y estado (Con diferencias / OK / En curso / Pendientes). Detalle con **P. compra**, importe contado, $ dif., faltante a precio compra, Excel con el desglose. `?abrir=<factura_clave>` (lo usan push y campana; al abrirlo se marca visto). Admin: «Reabrir».
+- `/deposito/controles-fisicos` (`ControlesFisicos.tsx`): diseño de Pedidos de venta (lista + detalle). Filtros período y estado (Con diferencias / OK / En curso / Pendientes). Detalle con **P. compra**, importe contado, $ dif., faltante a precio compra, Excel: hoja **Conteo físico** (una fila por color y talle contado, 00/U por su desglose, con los agregados y sin ceros; columna **Artículo%ColorTalle** = `articulo%color+talle`, ej. `47264105%041`; 10/12) y hoja **Control vs picking** (renglones del picking con su desglose y la dif. por artículo). `?abrir=<factura_clave>` (lo usan push y campana; al abrirlo se marca visto). Admin: «Reabrir».
 - [[Picking]]: columnas **P. compra** (unitario sin IVA de la línea de la OC, RPC `picking_precios`), **Importe** (recibido × precio) y **Control físico** de la factura elegida (desglose desplegable).
 - [[Recepción INDO]]: debajo de la fecha de Control, chip del control físico (pendiente / % en curso / OK / con diferencias) o «🔒 Falta el picking».
 

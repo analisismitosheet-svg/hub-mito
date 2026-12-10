@@ -292,8 +292,25 @@ function Detalle({
         filas.push({ ...base, Color: d.color, Talle: d.talle, Picking: '', Contado: d.cantidad, 'Precio compra': x.precio ?? '', 'Importe contado': x.precio != null ? d.cantidad * x.precio : '', 'Dif. u. artículo': '', 'Dif. $ artículo': '', Motivo: '', Desglose: `de ${x.color}/${x.talle}${d.color_desc ? ` · ${d.color_desc}` : ''}` })
       }
     }
+    // Conteo físico (10/12): lo que se contó en el piso, una fila por color y talle reales
+    // (los 00/U van por su desglose; los colores/talles agregados también). Sin los ceros.
+    const conteo: Record<string, string | number>[] = []
+    const filaConteo = (x: LineaControl, color: string, talle: string, cantidad: number) => {
+      if (cantidad <= 0) return
+      conteo.push({
+        OC: x.numero ?? '', Artículo: x.articulo, Descripción: x.descripcion ?? '', Color: color, Talle: talle,
+        'Artículo%ColorTalle': `${x.articulo}%${color}${talle}`,
+        Cantidad: cantidad, 'Precio compra': x.precio ?? '', Importe: x.precio != null ? cantidad * x.precio : '',
+        'Contado por': x.actualizado_nombre ?? '',
+      })
+    }
+    for (const x of l) {
+      if (x.desglose?.length) for (const d of x.desglose) filaConteo(x, d.color, d.talle, d.cantidad)
+      else if (x.contado != null) filaConteo(x, x.color, x.talle, x.contado)
+    }
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), 'Control')
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(conteo), 'Conteo físico')
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), 'Control vs picking')
     XLSX.writeFile(wb, `control_fisico_${c.n_factura}.xlsx`)
   }
 
