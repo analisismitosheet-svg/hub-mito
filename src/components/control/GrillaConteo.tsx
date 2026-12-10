@@ -105,7 +105,8 @@ export default function GrillaConteo({
   // Se compara solo el total del artículo contra el total del picking
   const falta = Math.max(0, pickingTotal - total)
   const sobra = Math.max(0, total - pickingTotal)
-  const pideMotivo = falta > 0 && !vacias.length
+  // Guardar cierra el artículo (10/12): las vacías van en 0, así que si falta se pide el motivo ya
+  const pideMotivo = falta > 0
   /*
    * Agregado que repite lo ya contado (04/12, ADIDAS 015400547273): el operario
    * volvió a cargar las mismas prendas con el talle de la etiqueta (XS/S/M/L → 28/32/36/38)
@@ -152,17 +153,12 @@ export default function GrillaConteo({
     if (pideMotivo && !motivo) { setError(`Faltan ${n0.format(falta)} u.: elegí el motivo.`); return }
     if (repetido && !confirmaRepetido) { setError('Revisá el aviso amarillo: lo agregado repite lo ya contado.'); return }
     setGuardando(true)
-    // Si lo cargado ya cubre el total del picking, el artículo está contado: las casillas
-    // vacías del picking van como 0 (10/12, 47 STREET 47264105: 30 de 30 en el color 04 y
-    // el 11 vacío quedaba «a medias» y no dejaba terminar). Si no llega al total, las vacías
-    // quedan sin contar (conteo a medias).
-    const cerrado = total > 0 && total >= pickingTotal
+    // Guardar cierra el conteo del artículo (10/12): las casillas vacías del picking van en 0,
+    // haya faltante, sobrante o coincida. Antes quedaban «sin contar» y el artículo seguía
+    // abierto («a medias», en Faltan) aunque ya se hubiera guardado con su diferencia.
     try {
       await onGuardar(
-        // las vacías no se guardan (quedan sin contar); si antes tenían algo, se saca
-        delPicking
-          .filter((l) => cerrado || cargado(l) != null || l.contado != null)
-          .map((l) => ({ linea: l, contado: cargado(l) ?? (cerrado ? 0 : null), motivo: pideMotivo ? motivo : null })),
+        delPicking.map((l) => ({ linea: l, contado: cargado(l) ?? 0, motivo: pideMotivo ? motivo : null })),
         extras.map((x) => ({ color: x.c, color_desc: descColor(x.c) || null, talle: x.t, cantidad: x.n })),
       )
     } catch (e) {
@@ -310,13 +306,13 @@ export default function GrillaConteo({
         )}
         {vacias.length > 0 && (
           <p className="rounded-xl border border-line bg-surface2 p-2 text-xs text-sub">
-            Quedan <b className="text-ink">{vacias.length}</b> casilla(s) sin cargar: se guardan como «sin contar».
+            Quedan <b className="text-ink">{vacias.length}</b> casilla(s) sin cargar: al guardar van en <b className="text-ink">0</b> y el artículo queda cerrado.
           </p>
         )}
-        {!vacias.length && !pideMotivo && !sobra && (
+        {!pideMotivo && !sobra && (
           <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2 text-xs font-semibold text-emerald-400">✓ Coincide con el picking.</p>
         )}
-        {sobra > 0 && !vacias.length && (
+        {sobra > 0 && (
           <p className="rounded-xl border border-lime-400/40 bg-lime-400/10 p-2 text-xs text-lime-300">
             Sobran <b>{n0.format(sobra)}</b> respecto del total del picking. Se guarda y queda como diferencia.
           </p>

@@ -31,4 +31,5 @@ Segundo paso después del [[Picking]]: el depósito cuenta lo que dice el pickin
 - La grilla color × talle ya no marca cada casilla contra el picking (sin «de X» ni rojo/verde): solo el total. El motivo se pide si falta en el total.
 - **10/12**: `control_fisico_guardar` ya no exige motivo por renglón (la base rechazaba con «Faltan N u.: elegí el motivo» una casilla corta aunque el total estuviera completo, y no dejaba guardar). El motivo lo controla solo la pantalla, por total.
 - **10/12**: en Contar (`GrillaConteo`), si lo cargado (con los agregados) **cubre el total del picking**, las casillas vacías del picking se guardan como **0** y el artículo queda contado. Antes quedaban «sin contar» y la tarjeta seguía «a medias» (47 STREET 47264105: todo contado en el color 04, el picking venía en el 11).
+- **10/12 (después)**: **Guardar en Contar cierra el artículo siempre**: las casillas vacías del picking van en **0** aunque haya faltante o sobrante, y si falta en el total se pide el motivo. Ya no queda «a medias» después de guardar (pasaba con un artículo que sobraba y otro que faltaba).
 
