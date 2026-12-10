@@ -125,7 +125,9 @@ export interface ParamsCascada {
   /** pase de huecos: 1 u. del talle que le falta al local si tiene los de al lado */
   huecos: { activo: boolean; no_reciben: string[] }
   /** bases que donan primero, como MITO (sin quedarse con nada, sin topes): INDOD */
-  donante_principal: { activo: boolean; bases: string[] }
+  /** modo 'corte' (10/12/2026): no dona en la cascada diaria; lunes y jueves arma su repo con el
+   *  stock de ese momento con lo que los locales no cubrieron (puente-sql/repo-indo.js) */
+  donante_principal: { activo: boolean; bases: string[]; modo?: 'corte' | 'diario' }
   /** locales que no abren ese día de la semana (1 = lunes … 7 = domingo): ese día no donan */
   cerrados_dia: { activo: boolean; dias: Partial<Record<number, string[]>> }
   materiales: ReglaLista
@@ -176,7 +178,7 @@ export const PARAMS_DEFAULT: ParamsCascada = {
   restriccion: { activo: true, receptores: ['CFR4', 'CFR9', 'CFD', 'CFPO', 'CFRA'], proveedores: ['MOCF', 'MOZH', 'MOFR'] },
   pase_extra: { activo: true, locales: ['NVOCED'] },
   huecos: { activo: true, no_reciben: ['GRALPAZ'] },
-  donante_principal: { activo: true, bases: ['INDOD'] },
+  donante_principal: { activo: true, bases: ['INDOD'], modo: 'corte' },
   cerrados_dia: { activo: true, dias: { 7: ['9DEJULIO', 'MUNOZ', 'GRALPAZ', 'CFR4'] } },
   materiales: { activo: true, lista: ['ACCESORIOS', 'PANTALONES', 'BERMUDAS', 'BOARDSHORTS-BIKINIS', 'REMERAS', 'CAMISAS', 'CALZADO', 'BUZOS', 'CAMPERAS'] },
   excluir_temporadas: { activo: true, lista: ['Invierno'] },

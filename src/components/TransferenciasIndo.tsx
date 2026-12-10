@@ -151,6 +151,9 @@ function BotonFaltante({ faltante, disabled, onClick, chica }: { faltante: boole
  *    cantidad, que también se tilda de a uno.
  *  - Por local: una tarjeta por local; adentro, sus SKU para tildar.
  * La repo diaria (lotes CASCADA) se acumula y aparece lunes y jueves.
+ * Desde el 10/12/2026 la repo de Indo se arma directamente el lunes y el jueves con el stock
+ * de Dragon de ese momento (lote «REPO INDO», puente-sql/repo-indo.js): sale al instante.
+ * Lo pendiente que se quedó sin stock pasa solo a Faltante y no aparece acá.
  */
 export default function TransferenciasIndo({
   mostrarVacio = false,
@@ -318,7 +321,7 @@ export default function TransferenciasIndo({
       <CalendarClock size={15} className="mt-px shrink-0" aria-hidden />
       <span>
         Repo diaria: se van juntando <b className="tabular-nums">{acumulando}</b> unidades para el{' '}
-        <b>{fmtDia(proximoCorte(corte))}</b>. Depósito Indo la ve los lunes (viernes a domingo) y los jueves (lunes a miércoles).
+        <b>{fmtDia(proximoCorte(corte))}</b>. Depósito Indo la ve los lunes (jueves a domingo) y los jueves (lunes a miércoles).
       </span>
     </p>
   )

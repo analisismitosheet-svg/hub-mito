@@ -18,6 +18,11 @@
  *              repo no pudo); si no hay, el último día con venta.
  *           3. Calcula con los parámetros guardados y crea el lote en Transferencias
  *              («AAMMDD - CASCADA dd-mm»). Si ya existe, no lo repite. Avisa por push.
+ *           4. Indo por corte (10/12/2026, repo-indo.js): la cascada corre sin Indo y lo que
+ *              los locales no cubren se guarda (indo_repo_falta). Los lunes y jueves, después
+ *              de la cascada, se suma lo guardado y se reparte con el stock de Dragon INDOD de
+ *              ese momento («AAMMDD - REPO INDO dd AL dd-mm»); lo pendiente de Indo que ya no
+ *              tiene stock pasa a ✕ Faltante automático.
  *
  * El resultado queda en repo_auto_config (repo_log / cascada_log) y en data/programador.log.
  * Si falla, Supabase lo vuelve a ofrecer a los 15 minutos (hasta 3 veces en el día).
@@ -25,6 +30,8 @@
  */
 const fs = require('fs')
 const path = require('path')
+
+const repoIndo = require('./repo-indo')
 
 const LOG = path.join(__dirname, 'data', 'programador.log')
 const CADA_MS = 60_000
@@ -357,12 +364,25 @@ async function correrCascada(ctx, pend, token, diasRepo) {
     return { ok: true, hasta: u ?? null, texto: `Nada nuevo: la venta ${repetidos.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(', ')} ya tiene su cascada en Transferencias.` }
   }
   const repo = ctx.calcularRepo(foto, { fechas: dias, hoy })
-  const c = ctx.calcularCascada(foto, repo, pend.params, {
-    feriados: await feriadosHoyFrescos(),
-    pendientesLotes: await pendientesLotesFrescos(),
-  })
+  const optsCascada = { feriados: await feriadosHoyFrescos(), pendientesLotes: await pendientesLotesFrescos() }
+  let c = ctx.calcularCascada(foto, repo, pend.params, optsCascada)
   const hasta = repo.dias[repo.dias.length - 1]
-  if (!c.filas.length) return { ok: true, hasta, texto: `Venta ${repo.fecha_str}: la cascada no dio ningún envío.` }
+  // Indo por corte: lo que los locales no cubrieron queda guardado para la repo de Indo (lunes y
+  // jueves). Va ANTES del lote: si algo falla se reintenta todo y el día no queda sin guardar.
+  let notaIndo = ''
+  if (c.indo_por_corte) {
+    try {
+      const g = await rpc('indo_falta_registrar_puente', { p_token: token, p_dia: hasta, p_items: c.sin_cubrir })
+      notaIndo = g?.usado ? ' · lo sin cubrir de ese día ya estaba en una repo de Indo' : ` · para Indo: ${c.sin_cubrir.reduce((s, f) => s + f.cantidad, 0)} u. sin cubrir guardadas`
+    } catch (e) {
+      // Sin sql/repo_indo_corte.sql aplicado en Supabase: Indo sigue donando todos los días (como antes)
+      if (!/HTTP 404/.test(e.message)) throw e
+      const P = { ...(pend.params ?? {}), donante_principal: { ...(pend.params?.donante_principal ?? {}), modo: 'diario' } }
+      c = ctx.calcularCascada(foto, repo, P, optsCascada)
+      notaIndo = ' · Indo donó en la cascada (falta aplicar sql/repo_indo_corte.sql)'
+    }
+  }
+  if (!c.filas.length) return { ok: true, hasta, texto: `Venta ${repo.fecha_str}: la cascada no dio ningún envío.${notaIndo}` }
   const nombre = nombreLote(hoy, repo.dias)
   const items = c.filas.map((f) => ({
     origen: f.donante, destino: f.receptor, articulo: f.articulo, descripcion: f.descripcion,
@@ -374,8 +394,78 @@ async function correrCascada(ctx, pend, token, diasRepo) {
     ok: true,
     hasta,
     texto: r.repetido
-      ? `«${nombre}» ya estaba en Transferencias (${r.renglones} renglones, ${r.unidades} u.): no se repitió.`
-      : `«${nombre}» cargado en Transferencias: ${r.renglones} renglones, ${r.unidades} u. (venta ${repo.fecha_str}, faltaba ${c.faltante_despues_mito} u. después de MITO).`,
+      ? `«${nombre}» ya estaba en Transferencias (${r.renglones} renglones, ${r.unidades} u.): no se repitió.${notaIndo}`
+      : `«${nombre}» cargado en Transferencias: ${r.renglones} renglones, ${r.unidades} u. (venta ${repo.fecha_str}, faltaba ${c.faltante_despues_mito} u. después de MITO).${notaIndo}`,
+  }
+}
+
+/**
+ * Repo de Indo del día de corte (lunes y jueves): suma lo que quedó sin cubrir en las cascadas
+ * desde el último corte y lo reparte con el stock de Dragon INDOD de ahora (repo-indo.js).
+ * Devuelve null si hoy no toca.
+ */
+async function correrCorteIndo(ctx, pend, token) {
+  const hoy = ctx.hoy()
+  if (!repoIndo.esDiaDeCorte(hoy)) return null
+  const P = ctx.normalizarParams(pend.params)
+  if (!P.donante_principal.activo || P.donante_principal.modo !== 'corte') return null
+  let datos
+  try {
+    datos = await rpc('indo_corte_datos_puente', { p_token: token })
+  } catch (e) {
+    if (/HTTP 404/.test(e.message)) return null // sql/repo_indo_corte.sql sin aplicar: Indo sigue en la cascada diaria
+    throw e
+  }
+  const faltas = (datos?.faltas ?? []).filter((f) => f.dia < hoy)
+  const pendientes = datos?.pendientes ?? []
+  if (!faltas.length && !pendientes.length) return { ok: true, texto: 'Repo Indo: nada guardado para este corte.' }
+
+  const dragon = await ctx.datosIndoDragon()
+  const k = (a, c, t) => `${String(a ?? '').trim()} ${String(c ?? '').trim()} ${String(t ?? '').trim()}`
+  const stockIndo = new Map()
+  for (const f of dragon.stock) stockIndo.set(k(f.art, f.color, f.talle), (stockIndo.get(k(f.art, f.color, f.talle)) ?? 0) + f.cant)
+  // Tildado ✓ Hecho hoy que todavía no tiene su remito en Dragon (por cliente y SKU)
+  const remitido = new Map()
+  for (const f of dragon.remitidoHoy) remitido.set(`${f.cliente}|${k(f.art, f.color, f.talle)}`, (remitido.get(`${f.cliente}|${k(f.art, f.color, f.talle)}`) ?? 0) + f.cant)
+  const hechos = new Map()
+  for (const h of datos?.hechos_hoy ?? []) {
+    const kk = `${ctx.clienteDeBase(h.destino)}|${k(h.articulo, h.color, h.talle)}`
+    hechos.set(kk, (hechos.get(kk) ?? 0) + (Number(h.cantidad) || 0))
+  }
+  const hechoSinRemito = new Map()
+  for (const [kk, u] of hechos) {
+    const falta = u - (remitido.get(kk) ?? 0)
+    if (falta <= 0) continue
+    const s = kk.slice(kk.indexOf('|') + 1)
+    hechoSinRemito.set(s, (hechoSinRemito.get(s) ?? 0) + falta)
+  }
+  // Stock y tránsito de los locales: la foto que se acaba de sacar para la cascada
+  const foto = ctx.foto()
+  const stockLocales = new Map()
+  for (const s of foto.stockLocales) stockLocales.set(`${s.base}|${k(s.art, s.color, s.talle)}`, (stockLocales.get(`${s.base}|${k(s.art, s.color, s.talle)}`) ?? 0) + s.cant)
+  const transito = new Set(foto.transito.map((t) => `${t.base}|${t.sku}`))
+
+  const r = repoIndo.calcularRepoIndo({ faltas, pendientes, stockIndo, hechoSinRemito, stockLocales, transito, params: P })
+  const dias = [...new Set(faltas.map((f) => f.dia))].sort()
+  const nombre = repoIndo.nombreLoteIndo(hoy, dias.length ? dias : [hoy])
+  const items = r.filas.map((f) => ({
+    origen: f.donante, destino: f.receptor, articulo: f.articulo, descripcion: f.descripcion,
+    material: f.material, color: f.color, talle: f.talle, cantidad: f.cantidad, tipo: 'VENTA',
+  }))
+  const res = await rpc('indo_corte_cargar_puente', {
+    p_token: token, p_nombre: nombre, p_items: items,
+    p_faltas: faltas.map((f) => f.id), p_sin_stock: r.sin_stock_ids,
+  })
+  if (res?.lote_id && !res.repetido) await avisarHub('transferencia', { lote_id: res.lote_id })
+  const dd = (x) => `${x.slice(8, 10)}/${x.slice(5, 7)}`
+  return {
+    ok: true,
+    texto: res?.repetido
+      ? `Repo Indo: «${nombre}» ya estaba en Transferencias: no se repitió.`
+      : `Repo Indo (venta ${dias.map(dd).join(', ') || '—'}): ${items.length ? `«${nombre}» ${res?.renglones ?? items.length} renglones, ${r.unidades} u.` : 'sin envíos'}` +
+        ` de ${r.pedido} u. sin cubrir (sin stock ${r.no_cubierto.sin_stock}, ya tienen ${r.no_cubierto.ya_tiene}, en tránsito ${r.no_cubierto.transito})` +
+        (r.sin_stock_ids.length ? ` · ${res?.sin_stock ?? r.sin_stock_ids.length} pendientes viejos sin stock → ✕ Faltante automático` : '') +
+        (r.hecho_sin_remito ? ` · ${r.hecho_sin_remito} u. tildadas hoy sin remito no se repartieron` : ''),
   }
 }
 
@@ -420,6 +510,16 @@ async function tick() {
       try {
         r = tarea === 'repo' ? await correrRepo(ctx, pend, token) : await correrCascada(ctx, pend, token, diasRepo)
         if (tarea === 'repo' && r.ok && r.dias?.length) diasRepo = r.dias
+        // Lunes y jueves: la repo de Indo, con el stock de este momento. Si falla, la cascada
+        // queda con error y se reintenta a los 15 min (la cascada ya cargada no se repite).
+        if (tarea === 'cascada' && r.ok) {
+          try {
+            const ri = await correrCorteIndo(ctx, pend, token)
+            if (ri) r = { ...r, ok: ri.ok, texto: `${r.texto} || ${ri.texto}` }
+          } catch (e) {
+            r = { ...r, ok: false, texto: `${r.texto} || Repo Indo: ERROR ${e.message}` }
+          }
+        }
       } catch (e) {
         r = { ok: false, texto: e.message }
       }
@@ -446,4 +546,4 @@ function iniciar(contexto) {
   }, CADA_MS).unref?.()
 }
 
-module.exports = { iniciar, localesSinVenta, estado: () => ({ ...estado }), diasDeObs, diasDeLote, diasParaCascada, nombreLote,feriadosHoy, feriadosHoyFrescos, pendientesLotes }
+module.exports = { iniciar, localesSinVenta, estado: () => ({ ...estado }), diasDeObs, diasDeLote, diasParaCascada, nombreLote, feriadosHoy, feriadosHoyFrescos, pendientesLotes, correrCorteIndo }

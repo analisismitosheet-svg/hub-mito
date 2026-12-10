@@ -1898,6 +1898,35 @@ async function obsRepoEnDragon() {
   }
 }
 
+/**
+ * Repo de Indo por corte (repo-indo.js): stock de DRAGONFISH_INDOD (COCANT > 0) y lo remitido HOY
+ * por cliente y SKU (remitos FACTTIPO 11), para no contar dos veces lo tildado ✓ Hecho sin remito.
+ * SOLO LECTURA.
+ */
+async function datosIndoDragon() {
+  const pool = await conexionLarga()
+  try {
+    const st = await pool.request().query(`
+      SELECT LTRIM(RTRIM(COART)) AS art, LTRIM(RTRIM(COCOL)) AS color, LTRIM(RTRIM(TALLE)) AS talle, SUM(COCANT) AS cant
+        FROM DRAGONFISH_INDOD.ZooLogic.COMB
+       WHERE COCANT > 0
+       GROUP BY LTRIM(RTRIM(COART)), LTRIM(RTRIM(COCOL)), LTRIM(RTRIM(TALLE))`)
+    const rem = await pool.request().query(`
+      SELECT LTRIM(RTRIM(c.FPERSON)) AS cliente, LTRIM(RTRIM(d.FART)) AS art, LTRIM(RTRIM(d.CCOLOR)) AS color,
+             LTRIM(RTRIM(d.TALLE)) AS talle, SUM(d.FCANT) AS cant
+        FROM DRAGONFISH_INDOD.ZooLogic.COMPROBANTEV c
+        JOIN DRAGONFISH_INDOD.ZooLogic.COMPROBANTEVDET d ON d.CODIGO = c.CODIGO
+       WHERE c.FACTTIPO = 11 AND c.FALTAFW >= CAST(GETDATE() AS date)
+       GROUP BY LTRIM(RTRIM(c.FPERSON)), LTRIM(RTRIM(d.FART)), LTRIM(RTRIM(d.CCOLOR)), LTRIM(RTRIM(d.TALLE))`)
+    return {
+      stock: st.recordset.map((f) => ({ art: f.art, color: f.color, talle: f.talle, cant: Number(f.cant) || 0 })),
+      remitidoHoy: rem.recordset.map((f) => ({ cliente: f.cliente, art: f.art, color: f.color, talle: f.talle, cant: Number(f.cant) || 0 })),
+    }
+  } finally {
+    await pool.close().catch(() => {})
+  }
+}
+
 /** Los pedidos a cargar (uno por local) con la foto que el usuario está viendo. */
 function planCargaDragon(body) {
   if (!fotoRepo.foto) throw new Error('No hay repo calculada: tocá Actualizar.')
@@ -2433,6 +2462,9 @@ server.listen(Number(PUENTE_PORT), PUENTE_HOST, () => {
     cargaEnCurso: () => !!cargaDragon?.enCurso,
     obsRepoEnDragon,
     correrSync,
+    datosIndoDragon,
+    normalizarParams: cascadaLocales.normalizarParams,
+    clienteDeBase: repoDiaria.clienteDeBase,
   })
 })
 

@@ -26,6 +26,11 @@
  *     25/11/2026 SÍ respetan tránsito y «ya tiene» (receptor_max), como los locales: antes Indo
  *     reponía artículos que el local ya tenía en stock. Lo que no cubren pasa a los locales.
  *     Por defecto: INDOD.
+ *     modo (10/12/2026): 'corte' (por defecto) = el donante principal NO dona en la cascada diaria;
+ *     lo que los locales no cubren sale en `sin_cubrir` y el Puente lo junta para la repo de Indo
+ *     de los lunes y jueves (repo-indo.js), topeada con el stock de Dragon de ese momento. Antes
+ *     Indo donaba todos los días y veía la repo recién el lunes o el jueves: para entonces parte
+ *     del stock ya no estaba y le pedían cosas que no tenía. 'diario' = como antes.
  *   - cerrados_dia (14/11/2026): locales que no abren ciertos días de la semana (1 = lunes …
  *     7 = domingo). El día que corre la cascada NO donan NI reciben: lo que se les iba a pedir
  *     lo dona el siguiente local que sí abre. Al día siguiente esos locales suman la venta que
@@ -77,7 +82,7 @@
     restriccion: { activo: true, receptores: ['CFR4', 'CFR9', 'CFD', 'CFPO', 'CFRA'], proveedores: ['MOCF', 'MOZH', 'MOFR'] },
     pase_extra: { activo: true, locales: ['NVOCED'] },
     huecos: { activo: true, no_reciben: ['GRALPAZ'] },
-    donante_principal: { activo: true, bases: ['INDOD'] },
+    donante_principal: { activo: true, bases: ['INDOD'], modo: 'corte' },
     cerrados_dia: { activo: true, dias: { 7: ['9DEJULIO', 'MUNOZ', 'GRALPAZ', 'CFR4'] } },
     materiales: { activo: true, lista: ['ACCESORIOS', 'PANTALONES', 'BERMUDAS', 'BOARDSHORTS-BIKINIS', 'REMERAS', 'CAMISAS', 'CALZADO', 'BUZOS', 'CAMPERAS'] },
     excluir_temporadas: { activo: true, lista: ['Invierno'] },
@@ -189,7 +194,11 @@
       },
       pase_extra: { activo: bool(pe.activo, d.pase_extra.activo), locales: lista(pe.locales, d.pase_extra.locales) },
       huecos: { activo: bool(hu.activo, d.huecos.activo), no_reciben: lista(hu.no_reciben, d.huecos.no_reciben) },
-      donante_principal: { activo: bool(dp.activo, d.donante_principal.activo), bases: lista(dp.bases, d.donante_principal.bases) },
+      donante_principal: {
+        activo: bool(dp.activo, d.donante_principal.activo),
+        bases: lista(dp.bases, d.donante_principal.bases),
+        modo: dp.modo === 'diario' ? 'diario' : d.donante_principal.modo,
+      },
       cerrados_dia: {
         activo: bool(cd.activo, d.cerrados_dia.activo),
         dias: (() => {
@@ -296,7 +305,8 @@
     const restrProv = new Set(P.restriccion.proveedores)
     const paseExtra = new Set(P.pase_extra.activo ? P.pase_extra.locales : [])
     // Donantes principales (INDOD): dan primero, como MITO. No reciben ni entran en la ronda de locales.
-    const PRINCIPALES = P.donante_principal.activo ? P.donante_principal.bases : []
+    // En modo 'corte' no donan acá: lo que queda sin cubrir lo reparte la repo de Indo (lunes y jueves).
+    const PRINCIPALES = P.donante_principal.activo && P.donante_principal.modo !== 'corte' ? P.donante_principal.bases : []
     const principal = new Set(PRINCIPALES)
     /** Orden de salida: los principales primero, después la prioridad de locales */
     const orden = (b) => (principal.has(b) ? PRINCIPALES.indexOf(b) - PRINCIPALES.length : PRIO.get(b) ?? 999)
@@ -617,6 +627,19 @@
       })
       .sort((a, b) => orden(a.donante) - orden(b.donante) || PRIO.get(a.receptor) - PRIO.get(b.receptor) || cmp(a.sku, b.sku))
 
+    // Lo que quedó sin cubrir por local y SKU (venta − MITO − lo que mandan los locales). En modo
+    // 'corte' es lo que se le pide a Indo en su repo de los lunes y jueves (repo-indo.js).
+    const cubiertoPar = new Map()
+    for (const e of finales) if (e.tipo !== 'HUECO') cubiertoPar.set(`${e.receptor}|${e.sku}`, (cubiertoPar.get(`${e.receptor}|${e.sku}`) ?? 0) + e.cantidad)
+    const sinCubrir = []
+    for (const p of pares) {
+      if (!p.elegible || p.faltante_inicial <= 0) continue
+      const n = p.faltante_inicial - (cubiertoPar.get(`${p.base}|${p.sku}`) ?? 0)
+      if (n <= 0) continue
+      const a = foto.arts.get(p.art)
+      sinCubrir.push({ base: p.base, articulo: p.art, color: p.color, talle: p.talle, cantidad: n, descripcion: descripcion(a), material: a?.MATERIAL ?? null })
+    }
+
     // Resumen
     const faltanteTotal = pares.filter((p) => p.elegible).reduce((s, p) => s + Math.max(0, p.faltante_inicial), 0)
     const cubierto = filas.reduce((s, f) => s + f.cantidad, 0)
@@ -651,6 +674,9 @@
       // Locales con feriado hoy: no donan ni reciben
       feriado_hoy: P.prioridad.filter((b) => feriadoHoy.has(b)),
       pares_eliminados: chicos.length,
+      // Sin cubrir por local y SKU (para la repo de Indo de los lunes y jueves en modo 'corte')
+      sin_cubrir: sinCubrir,
+      indo_por_corte: P.donante_principal.activo && P.donante_principal.modo === 'corte',
       unidades_eliminadas: chicos.reduce((s, u) => s + u, 0),
       // Por qué quedó sin cubrir lo que faltaba (unidades)
       no_cubierto: { ...motivos, envio_chico: chicos.reduce((s, u) => s + u, 0) },

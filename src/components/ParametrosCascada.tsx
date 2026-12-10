@@ -213,6 +213,28 @@ export default function ParametrosCascada({ params, guardados, onChange, onGuard
           cambio={!igual(P.donante_principal, D.donante_principal)}
         >
           <Etiquetas valores={P.donante_principal.bases} sugerencias={['INDOD', 'POLO52', 'FABRICA']} onChange={(v) => set((p) => { p.donante_principal.bases = v })} />
+          <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Cuándo dona">
+            {([
+              ['corte', 'Lunes y jueves, con el stock del momento'],
+              ['diario', 'Todos los días, en la cascada'],
+            ] as const).map(([m, t]) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={(P.donante_principal.modo ?? 'corte') === m}
+                onClick={() => set((p) => { p.donante_principal.modo = m })}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] ${(P.donante_principal.modo ?? 'corte') === m ? 'border-sky-500/50 bg-sky-500/15 text-sky-400' : 'border-line text-sub hover:text-ink'}`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          {(P.donante_principal.modo ?? 'corte') === 'corte' && (
+            <p className="mt-1.5 text-[11px] text-sub">
+              No dona en la cascada diaria: lo que los locales no cubren se guarda y los lunes (venta de jueves a domingo) y jueves (lunes a miércoles) se le pide todo junto, topeado con su stock en Dragon de ese momento. Lo pendiente que se quedó sin stock pasa solo a Faltante.
+            </p>
+          )}
         </Regla>
         <Regla
           titulo="Cerrados por día"
