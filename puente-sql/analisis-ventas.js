@@ -1106,19 +1106,45 @@ function crear(deps) {
       let b = bases.get(r.base)
       if (!b) { b = { base: r.base, cant: 0, fechas: new Map() }; bases.set(r.base, b) }
       b.cant += r.cant
-      b.fechas.set(r.f, (b.fechas.get(r.f) ?? 0) + r.cant)
+      let x = b.fechas.get(r.f)
+      if (!x) { x = { f: r.f, cant: 0, arts: new Map() }; b.fechas.set(r.f, x) }
+      x.cant += r.cant
+      sumarArt(x.arts, r)
     }
+    // cada movimiento se abre por artículo (y el artículo por color y talle)
+    function sumarArt(m, r) {
+      let a = m.get(r.ai)
+      if (!a) { a = { cant: 0, skus: new Map() }; m.set(r.ai, a) }
+      a.cant += r.cant
+      const k = `${r.col}|${r.tal}`
+      a.skus.set(k, (a.skus.get(k) ?? 0) + r.cant)
+    }
+    // tope de detalle por tabla (sin filtros el detalle completo pesa ~1 MB): pasado el tope, arts = null y la pantalla pide filtrar
+    const DETALLE_MAX = 400
+    const usado = { n: 0 }
+    const listaArts = (m, cupo) => {
+      if (cupo.n + m.size > DETALLE_MAX) return null
+      cupo.n += m.size
+      return listaArtsTodos(m)
+    }
+    const listaArtsTodos = (m) => [...m.entries()].sort((a, b) => b[1].cant - a[1].cant).map(([ai, a]) => ({
+      art: arts[ai], nom: info(ai)[0], cant: a.cant,
+      skus: [...a.skus.entries()].map(([k, cant]) => { const [col, tal] = k.split('|'); return { col, tal, cant } })
+        .sort((x, y) => x.col.localeCompare(y.col) || ordenTalle(x.tal, y.tal)),
+    }))
     const porNro = (filas) => {
       const m = new Map()
       for (const r of filas) {
         if (!pasa(r)) continue
         const k = `${r.nro}|${r.f}`
-        const x = m.get(k)
-        if (x) x.cant += r.cant
-        else m.set(k, { f: r.f, nro: r.nro, cant: r.cant })
+        let x = m.get(k)
+        if (!x) { x = { f: r.f, nro: r.nro, cant: 0, arts: new Map() }; m.set(k, x) }
+        x.cant += r.cant
+        sumarArt(x.arts, r)
       }
       const l = [...m.values()].sort(desc)
-      return { total: l.reduce((t, x) => t + x.cant, 0), n: l.length, filas: l.slice(0, COMPRAS_SV_FILAS) }
+      const cupo = { n: 0 }
+      return { total: l.reduce((t, x) => t + x.cant, 0), n: l.length, filas: l.slice(0, COMPRAS_SV_FILAS).map((x) => ({ ...x, arts: listaArts(x.arts, cupo) })) }
     }
     return {
       estado: 'listo', leido: new Date(d.en).toISOString(),
@@ -1130,7 +1156,7 @@ function crear(deps) {
         total: [...bases.values()].reduce((t, b) => t + b.cant, 0),
         bases: [...bases.values()].sort((a, b) => b.cant - a.cant).map((b) => ({
           base: b.base, cant: b.cant,
-          fechas: [...b.fechas.entries()].map(([f, cant]) => ({ f, cant })).sort(desc).slice(0, COMPRAS_SV_FILAS),
+          fechas: [...b.fechas.values()].sort(desc).slice(0, COMPRAS_SV_FILAS).map((x) => ({ ...x, arts: listaArts(x.arts, usado) })),
         })),
       },
       cancel: porNro(d.cancel),

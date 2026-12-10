@@ -8,7 +8,7 @@ import { FILTROS } from '@/lib/reparto'
 import { Seg, millones, num, pct1, fechaCorta } from '@/components/analisisVentas/comun'
 import {
   NO_MINORISTAS, ayerISO, ordenTalle, pedirStockVenta, sumarDias,
-  type ArtSV, type ComprasSV, type DimFiltro, type DimSelSV, type DimSV, type FilaSV, type PedidoAnalisis, type StockVenta as Datos,
+  type ArtMovSV, type ArtSV, type ComprasSV, type MovCompraSV, type DimFiltro, type DimSelSV, type DimSV, type FilaSV, type PedidoAnalisis, type StockVenta as Datos,
 } from '@/lib/analisisVentas'
 
 /**
@@ -166,6 +166,34 @@ function TablaCompra({ titulo, color, total, children }: { titulo: string; color
     </div>
   )
 }
+/** Renglones de los artículos de un ingreso / cancelación / falla (▸ abre color y talle). cols = columnas de la tabla. */
+function filasArts(clave: string, lista: ArtMovSV[] | null, cols: number, abiertos: Set<string>, alternar: (k: string) => void) {
+  if (!lista) {
+    return [
+      <tr key={`${clave}|sin`} className="bg-white/[.02] text-[11px]">
+        <td className={`${tdC} pl-6 text-amber-300/90`} colSpan={cols}>Demasiados artículos para abrir: filtrá por proveedor, artículo o tildá algo arriba.</td>
+      </tr>,
+    ]
+  }
+  return lista.flatMap((a) => {
+    const k = `${clave}|${a.art}`
+    const ab = abiertos.has(k)
+    return [
+      <tr key={k} className="cursor-pointer bg-white/[.02] text-[11.5px] hover:bg-white/[.05]" onClick={() => alternar(k)} aria-expanded={ab} title={`${a.art} · ${a.nom}`}>
+        <td className={`${tdC} max-w-[260px] truncate pl-6`} colSpan={cols - 1}>
+          <span className="mr-1 text-sub">{ab ? '▾' : '▸'}</span><b className="text-ink">{a.art}</b> <span className="text-sub">{a.nom}</span>
+        </td>
+        <td className={`${tdC} text-right text-ink`}>{num(a.cant)}</td>
+      </tr>,
+      ...(ab ? a.skus.map((x) => (
+        <tr key={`${k}|${x.col}|${x.tal}`} className="bg-white/[.03] text-[11px]">
+          <td className={`${tdC} pl-11 text-sub`} colSpan={cols - 1}>{x.col || '—'} · talle <b className="text-ink">{x.tal || '—'}</b></td>
+          <td className={`${tdC} text-right text-sub`}>{num(x.cant)}</td>
+        </tr>
+      )) : []),
+    ]
+  })
+}
 const thC = 'sticky top-0 bg-[#0b0b10] px-1.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sub'
 const tdC = 'border-b border-line px-1.5 py-1'
 
@@ -177,17 +205,28 @@ const tdC = 'border-b border-line px-1.5 py-1'
 function ComprasArticulo({ c }: { c: ComprasSV | undefined }) {
   const [abiertas, setAbiertas] = useState<Set<string>>(new Set())
   const [basesCerradas, setBasesCerradas] = useState<Set<string>>(new Set())
+  const [movAbiertos, setMovAbiertos] = useState<Set<string>>(new Set())
   const alternar = (set: (f: (p: Set<string>) => Set<string>) => void, k: string) =>
     set((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n })
   const listo = c?.estado === 'listo' ? c : null
-  const movs = (m: { total: number; n: number; filas: { f: string; nro: string; cant: number }[] }, vacio: string) =>
+  const abrirMov = (k: string) => alternar(setMovAbiertos, k)
+  const movs = (tabla: string, m: { total: number; n: number; filas: MovCompraSV[] }, vacio: string) =>
     m.filas.length ? (
       <table className="w-full text-[12px] tabular-nums [&_td]:whitespace-nowrap">
         <thead><tr><th className={`${thC} text-left`}>Fecha</th><th className={`${thC} text-left`}>Nro cancelado</th><th className={`${thC} text-right`}>Cant.</th></tr></thead>
         <tbody>
-          {m.filas.map((x) => (
-            <tr key={`${x.nro}|${x.f}`}><td className={`${tdC} text-sub`}>{fechaLarga(x.f)}</td><td className={`${tdC} text-ink`}>{x.nro}</td><td className={`${tdC} text-right text-ink`}>{num(x.cant)}</td></tr>
-          ))}
+          {m.filas.flatMap((x) => {
+            const k = `${tabla}|${x.nro}|${x.f}`
+            const ab = movAbiertos.has(k)
+            return [
+              <tr key={k} className="cursor-pointer hover:bg-white/[.04]" onClick={() => abrirMov(k)} aria-expanded={ab} title="Ver los artículos">
+                <td className={`${tdC} text-sub`}><span className="mr-1">{ab ? '▾' : '▸'}</span>{fechaLarga(x.f)}</td>
+                <td className={`${tdC} text-ink`}>{x.nro}</td>
+                <td className={`${tdC} text-right text-ink`}>{num(x.cant)}</td>
+              </tr>,
+              ...(ab ? filasArts(k, x.arts, 3, movAbiertos, abrirMov) : []),
+            ]
+          })}
           {m.n > m.filas.length && <tr><td colSpan={3} className="px-1.5 py-1 text-[11px] text-sub">Últimos {m.filas.length} de {num(m.n)}</td></tr>}
         </tbody>
       </table>
@@ -254,12 +293,17 @@ function ComprasArticulo({ c }: { c: ComprasSV | undefined }) {
                         <td className={`${tdC} text-ink`}><span className="mr-1 text-sub">{ab ? '▾' : '▸'}</span>{b.base}</td>
                         <td className={`${tdC} text-right text-ink`}>{num(b.cant)}</td>
                       </tr>,
-                      ...(ab ? b.fechas.map((x) => (
-                        <tr key={`${b.base}|${x.f}`} className="bg-white/[.02]">
-                          <td className={`${tdC} pl-5 text-sub`}>{fechaLarga(x.f)}</td>
-                          <td className={`${tdC} text-right text-ink`}>{num(x.cant)}</td>
-                        </tr>
-                      )) : []),
+                      ...(ab ? b.fechas.flatMap((x) => {
+                        const k = `rem|${b.base}|${x.f}`
+                        const abF = movAbiertos.has(k)
+                        return [
+                          <tr key={k} className="cursor-pointer hover:bg-white/[.04]" onClick={() => abrirMov(k)} aria-expanded={abF} title="Ver los artículos de este ingreso">
+                            <td className={`${tdC} pl-4 text-sub`}><span className="mr-1">{abF ? '▾' : '▸'}</span>{fechaLarga(x.f)}</td>
+                            <td className={`${tdC} text-right text-ink`}>{num(x.cant)}</td>
+                          </tr>,
+                          ...(abF ? filasArts(k, x.arts, 2, movAbiertos, abrirMov) : []),
+                        ]
+                      }) : []),
                     ]
                   })}
                   <tr className="font-bold"><td className="px-1.5 py-1">Total</td><td className="px-1.5 py-1 text-right">{num(listo.remitos.total)}</td></tr>
@@ -268,14 +312,14 @@ function ComprasArticulo({ c }: { c: ComprasSV | undefined }) {
             ) : <div className="py-5 text-center text-xs text-sub">Sin ingresos para lo filtrado</div>}
           </TablaCompra>
           <TablaCompra titulo="INDO cancelaciones" color={cCan} total={num(listo.cancel.total)}>
-            {movs(listo.cancel, 'Sin cancelaciones para lo filtrado')}
+            {movs('can', listo.cancel, 'Sin cancelaciones para lo filtrado')}
           </TablaCompra>
           <TablaCompra titulo="Fallas / devoluciones" color={cFal} total={num(listo.fallas.total)}>
-            {movs(listo.fallas, 'Sin fallas ni devoluciones para lo filtrado')}
+            {movs('fal', listo.fallas, 'Sin fallas ni devoluciones para lo filtrado')}
           </TablaCompra>
         </div>
       )}
-      {listo && <p className="mt-2 text-[11px] text-sub">▸ en un pedido lo abre por artículo, color y talle. Pendiente = lo que Dragon todavía espera recibir de esa OC. Datos de las {new Date(listo.leido).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renuevan cada media hora).</p>}
+      {listo && <p className="mt-2 text-[11px] text-sub">▸ abre cada pedido, ingreso, cancelación o falla por artículo, y el artículo por color y talle. Pendiente = lo que Dragon todavía espera recibir de esa OC. Datos de las {new Date(listo.leido).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renuevan cada media hora).</p>}
     </section>
   )
 }
@@ -399,9 +443,10 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.pedidos.filas.flatMap((o) => o.skus.map((s) => ({
         Fecha: o.f, OC: o.num, Proveedor: o.prov, Observación: o.obs, Artículo: s.art, Color: s.col, Talle: s.tal, Pedido: s.ped, Pendiente: s.pend,
       })))), 'Pedidos de compra')
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.remitos.bases.flatMap((b) => b.fechas.map((x) => ({ Base: b.base, Fecha: x.f, Cantidad: x.cant })))), 'Remitos de compra')
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.cancel.filas.map((x) => ({ Fecha: x.f, 'Nro cancelado': x.nro, Cantidad: x.cant }))), 'INDO cancelaciones')
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.fallas.filas.map((x) => ({ Fecha: x.f, 'Nro cancelado': x.nro, Cantidad: x.cant }))), 'Fallas devoluciones')
+      const detalle = (a: ArtMovSV) => a.skus.map((x) => ({ Artículo: a.art, Descripción: a.nom, Color: x.col, Talle: x.tal, Cantidad: x.cant }))
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.remitos.bases.flatMap((b) => b.fechas.flatMap((x) => (x.arts ?? []).flatMap((a) => detalle(a).map((d) => ({ Base: b.base, Fecha: x.f, ...d })))))), 'Remitos de compra')
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.cancel.filas.flatMap((x) => (x.arts ?? []).flatMap((a) => detalle(a).map((d) => ({ Fecha: x.f, 'Nro cancelado': x.nro, ...d }))))), 'INDO cancelaciones')
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.fallas.filas.flatMap((x) => (x.arts ?? []).flatMap((a) => detalle(a).map((d) => ({ Fecha: x.f, 'Nro cancelado': x.nro, ...d }))))), 'Fallas devoluciones')
     }
     XLSX.writeFile(wb, `stock-y-venta-${listo.desde}-al-${listo.hasta}.xlsx`)
   }

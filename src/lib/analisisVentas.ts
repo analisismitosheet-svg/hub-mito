@@ -110,7 +110,10 @@ export interface FilaSV { cod: string; nom: string; stock: number; tra: number; 
 export interface SkuSV { col: string; coln: string; tal: string; stock: number; tra: number; unid: number }
 export interface ArtSV { cod: string; nom: string; prov: string; stock: number; tra: number; unid: number; monto: number; skus: SkuSV[] }
 /** Bloque «Compras del artículo» de Stock y venta (pedidos de compra, ingresos, cancelaciones INDO y fallas) */
-export interface MovCompraSV { f: string; nro: string; cant: number }
+/** artículo dentro de un ingreso, cancelación o falla, con su color y talle */
+export interface ArtMovSV { art: string; nom: string; cant: number; skus: { col: string; tal: string; cant: number }[] }
+/** arts = null: sin detalle (demasiados artículos sin filtrar) */
+export interface MovCompraSV { f: string; nro: string; cant: number; arts: ArtMovSV[] | null }
 export interface OcSV {
   f: string; num: number; obs: string; prov: string; ped: number; pend: number
   skus: { art: string; col: string; tal: string; ped: number; pend: number }[]
@@ -122,7 +125,7 @@ export type ComprasSV =
       estado: 'listo'
       leido: string
       pedidos: { total: { ped: number; pend: number }; n: number; filas: OcSV[] }
-      remitos: { total: number; bases: { base: string; cant: number; fechas: { f: string; cant: number }[] }[] }
+      remitos: { total: number; bases: { base: string; cant: number; fechas: { f: string; cant: number; arts: ArtMovSV[] | null }[] }[] }
       cancel: { total: number; n: number; filas: MovCompraSV[] }
       fallas: { total: number; n: number; filas: MovCompraSV[] }
     }
