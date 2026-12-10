@@ -1,6 +1,6 @@
 # Listado de artículos (Compras, solo admin)
 
-- Tarjeta **Listado de artículos** en Compras → `/compras/listado-articulos` (`src/pages/ListadoArticulos.tsx`), permiso `analisis_ventas.view`. Replica la tabla de artículos del Power BI que mandó el usuario el 10/12/2026 (columnas CODIGO … PUBLICADO), con sus segmentaciones.
+- Tarjeta **Liquidación x** (antes «Listado de artículos», renombrada el 10/12/2026) en Compras → `/compras/listado-articulos` (`src/pages/ListadoArticulos.tsx`), permiso `analisis_ventas.view`. Replica la tabla de artículos del Power BI que mandó el usuario el 10/12/2026 (columnas CODIGO … PUBLICADO), con sus segmentaciones.
 - Cadena: `pedirListado` (`src/lib/analisisVentas.ts`) → `/api/sql/analisis-ventas` modo `listado` → puente acción `listado_articulos` → `accionListado` en `puente-sql/analisis-ventas.js` + `puente-sql/sql/listado-articulos.sql` (7 s, cache 1 h; «Actualizar» fuerza). Necesita el puente reiniciado.
 - **Filtros**: ID + adicional (busca todas las palabras en código y descripción), Todo / CF-ZTH / Marcas (`origen`), «Stock y venta de» solo locales (excluye `NO_MINORISTAS`) o todas las bases, Locales, y las 8 tipificaciones de `FILTROS`. Por defecto solo artículos con stock, venta en 12 meses, pedido este año o ingreso en los 2 años; el tilde «Incluir artículos sin stock ni movimiento» trae los ~98.000.
 - **Columnas**:

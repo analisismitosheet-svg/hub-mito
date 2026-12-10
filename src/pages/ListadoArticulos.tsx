@@ -11,7 +11,7 @@ import {
 } from '@/lib/analisisVentas'
 
 /**
- * Compras > Listado de artículos (/compras/listado-articulos, permiso analisis_ventas.view).
+ * Compras > Liquidación x (/compras/listado-articulos, permiso analisis_ventas.view).
  * Una fila por artículo con los filtros de la página del Power BI (ID + adicional, locales, proveedor, material,
  * temporada, año, línea, familia, género, grupo y TODO / CF-ZTH / MARCAS) y Excel.
  * Lo arma el Puente SQL (accion 'listado_articulos' en puente-sql/analisis-ventas.js + sql/listado-articulos.sql):
@@ -71,7 +71,7 @@ export default function ListadoArticulos() {
       pedirListado({ filtros, buscar: buscarD, todos, top: 3000, orden: ordenPuente, forzar, opciones: !opciones }, ctrl.signal)
         .then((d) => {
           if (yo !== id.current) return
-          if (d.estado !== 'listo' && d.estado !== 'calculando') throw new Error('El Puente SQL no tiene el Listado de artículos todavía: hay que reiniciarlo.')
+          if (d.estado !== 'listo' && d.estado !== 'calculando') throw new Error('El Puente SQL no tiene Liquidación x todavía: hay que reiniciarlo.')
           setError(null)
           setForzar(false)
           if (d.estado === 'listo') {
@@ -161,7 +161,7 @@ export default function ListadoArticulos() {
       ws['!autofilter'] = { ref: ws['!ref'] ?? 'A1' }
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Listado')
-      XLSX.writeFile(wb, `listado-articulos-${d.hoy}.xlsx`)
+      XLSX.writeFile(wb, `liquidacion-x-${d.hoy}.xlsx`)
       if (d.encontrados > d.filas.length) setError(`El Excel lleva ${num(d.filas.length)} de ${num(d.encontrados)} artículos: filtrá un poco más para bajar todo.`)
     } catch (e) {
       setError((e as Error).message)
@@ -186,7 +186,7 @@ export default function ListadoArticulos() {
       <BackButton />
       <header className="mb-4 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
-          <TableProperties size={22} className="text-cyan-400" aria-hidden /> Listado de artículos
+          <TableProperties size={22} className="text-cyan-400" aria-hidden /> Liquidación x
         </h1>
         <span className="text-xs text-sub/80">Precio, stock, venta, pedidos e ingresos por artículo · Dragon, todas las bases</span>
         <div className="ml-auto flex gap-2">

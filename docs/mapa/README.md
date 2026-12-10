@@ -25,7 +25,7 @@ El detalle largo y la historia de cada módulo siguen en `CONTEXTO.md` (raíz de
 - [[Análisis ventas]]: Compras (solo admin), venta por día/semana/mes/año, tickets y tipificaciones desde el puente; participación, canal, año contra año y rango horario
 - [[Supervisores]]: Locales, vendedores y promos, zapas CF / Converse y comisiones CF (Power BI SUPERVISORES)
 - [[Stock y venta]]: Compras (solo admin), stock de hoy + tránsito contra la venta del período
-- [[Listado de artículos]]: Compras (solo admin), precio, outlet, stock, venta 12/7 meses, pedidos del año, último ingreso y publicado, con Excel
+- [[Listado de artículos]]: tarjeta «Liquidación x» en Compras (solo admin), precio, outlet, stock, venta 12/7 meses, pedidos del año, último ingreso y publicado, con Excel
 - [[Histórico de precios]]: Compras (solo admin), cambios de precio de Dragon (MODPRE/MODIPRECDET de INDOD)
 - [[Transferencias]]: reposiciones y estadísticas
 - [[Facturación, guías y notas de crédito]]

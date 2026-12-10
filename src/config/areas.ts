@@ -1026,7 +1026,7 @@ export const APPS: AppDef[] = [
   {
     id: 'listado-articulos',
     areaId: 'compras',
-    title: 'Listado de artículos',
+    title: 'Liquidación x',
     description: 'Precio, outlet, stock, venta de 12 y 7 meses, pedidos del año, último ingreso y publicado, con Excel.',
     icon: TableProperties,
     kind: 'internal',
