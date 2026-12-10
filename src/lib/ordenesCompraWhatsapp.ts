@@ -6,6 +6,8 @@
  *   devuelve a quién mandarle; acá se manda la plantilla con un botón al link de ese envío.
  * - ampliarAvisosOc(): pg_cron cada 5 min (?evento=diarios): si nadie respondió en N horas,
  *   le llega también a los demás autorizadores.
+ * - Horario hábil (HORARIO_OC, lun. a vie. de 9 a 18, sin feriados): fuera de hora los pedidos quedan
+ *   en cola («en espera») y el cron los manda al abrir; tampoco se amplía fuera de hora.
  * - La respuesta se da en /oc/:token (src/pages/AutorizarOc.tsx, sql/ordenes_compra_link.sql).
  * - Plantilla «oc_autorizar_link» (es_AR): estado y alta en Meta desde Autorizadores (admin).
  */
@@ -223,8 +225,90 @@ async function pedirFinancieraPendiente(numero: number | null): Promise<number> 
   return enviados
 }
 
-async function mandarLote(l: Lote): Promise<{ enviados: number; errores: string[]; destinatarios: string[] }> {
-  const out = { enviados: 0, errores: [] as string[], destinatarios: [] as string[] }
+/* ---------------- Horario hábil ---------------- */
+/** Los pedidos de autorización salen de lunes a viernes de 9 a 18 (hora de Argentina), sin feriados. */
+const HORA_DESDE = 9
+const HORA_HASTA = 18
+export const HORARIO_OC = `lun. a vie. de ${HORA_DESDE} a ${HORA_HASTA} h`
+const EN_ESPERA = `en espera: fuera del horario (${HORARIO_OC}), sale cuando abra`
+
+/** Feriado de RR. HH. → Feriados, la misma regla que los informes diarios. Si no se puede leer, no frena. */
+async function esFeriadoOc(fecha: string): Promise<boolean> {
+  const r = await rest(`objetivos_feriados?select=local&fecha=eq.${fecha}`).catch(() => null)
+  if (!r?.ok) return false
+  const filas = (await r.json().catch(() => [])) as Array<{ local: string | null }>
+  return filas.some((f) => !f.local || ['INDOD', 'POLO52'].includes(f.local.toUpperCase()))
+}
+
+export async function enHorarioOc(now = new Date()): Promise<boolean> {
+  const ar = new Date(now.getTime() - 3 * 3600_000)
+  const dia = ar.getUTCDay()
+  const hora = ar.getUTCHours()
+  if (dia === 0 || dia === 6 || hora < HORA_DESDE || hora >= HORA_HASTA) return false
+  return !(await esFeriadoOc(ar.toISOString().slice(0, 10)))
+}
+
+async function marcarEnvio(id: number, cambios: Record<string, unknown>) {
+  await rest(`ordenes_compra_whatsapp?id=eq.${id}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify(cambios),
+  }).catch(() => undefined)
+}
+
+/**
+ * Al abrir el horario (cron de cada 5 min): manda los pedidos que quedaron en espera. Si la OC ya se respondió
+ * o se canceló mientras tanto, no se manda. La espera para ampliar (`horas_espera`) arranca recién ahora.
+ */
+async function mandarEnEspera(): Promise<number> {
+  const r = await rest(`ordenes_compra_whatsapp?estado=eq.pendiente&respuesta=is.null&detalle=like.en%20espera*&select=id,numero,nombre,telefono,motivo&order=id`)
+  const envios = r.ok ? ((await r.json().catch(() => [])) as Array<EnvioCola & { numero: number; motivo: string }>) : []
+  if (!envios.length) return 0
+  const numeros = [...new Set(envios.map((e) => e.numero))]
+  const rO = await rest(`ordenes_compra?numero=in.(${numeros.join(',')})&select=numero,tipo,proveedor,monto_bruto,observacion,creada_por_nombre,responsable,pasos,cancelada_at`)
+  const ocs = rO.ok ? ((await rO.json().catch(() => [])) as Array<{
+    numero: number; tipo: string; proveedor: string; monto_bruto: number | null; observacion: string | null
+    creada_por_nombre: string | null; responsable: string | null; pasos: Record<string, unknown> | null; cancelada_at: string | null
+  }>) : []
+  let enviados = 0
+  const pedidas = new Set<number>()
+  for (const e of envios) {
+    const o = ocs.find((x) => x.numero === e.numero)
+    if (!o) continue
+    const paso = e.motivo === 'compra' ? 'acomp' : 'autor'
+    if (o.cancelada_at || o.pasos?.[paso]) {
+      await marcarEnvio(e.id, { estado: 'error', detalle: 'no se mandó: la OC ya estaba respondida o cancelada al abrir el horario' })
+      continue
+    }
+    const res = await mandarPlantilla(e, {
+      numero: o.numero, tipo: o.tipo, proveedor: o.proveedor, monto: o.monto_bruto, observacion: o.observacion,
+      cargo: o.creada_por_nombre ?? o.responsable, etapa: e.motivo === 'compra' ? 'compra' : 'financiera',
+    })
+    await marcarEnvio(e.id, { estado: res.ok ? 'enviado' : 'error', detalle: res.detalle.slice(0, 400), wamid: res.wamid ?? null })
+    if (res.ok) enviados++
+    if (e.motivo === 'pedido') pedidas.add(e.numero)
+  }
+  // Las horas para ampliar el aviso se cuentan desde que salió de verdad, no desde la noche anterior
+  const ahora = new Date().toISOString()
+  for (const n of pedidas) {
+    await rest(`ordenes_compra?numero=eq.${n}&ampliada_at=is.null`, {
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ pedida_at: ahora }),
+    }).catch(() => undefined)
+  }
+  return enviados
+}
+
+async function mandarLote(l: Lote): Promise<{ enviados: number; enEspera: number; errores: string[]; destinatarios: string[] }> {
+  const out = { enviados: 0, enEspera: 0, errores: [] as string[], destinatarios: [] as string[] }
+  // Fuera de horario quedan en cola (estado pendiente) y los manda el cron cuando abre
+  if (l.envios?.length && !(await enHorarioOc())) {
+    for (const e of l.envios) {
+      await marcarEnvio(e.id, { detalle: EN_ESPERA })
+      out.enEspera++
+      out.destinatarios.push(e.nombre)
+    }
+    return out
+  }
   for (const e of l.envios ?? []) {
     const r = await mandarPlantilla(e, l.oc)
     await rest(`ordenes_compra_whatsapp?id=eq.${e.id}`, {
@@ -240,15 +324,18 @@ async function mandarLote(l: Lote): Promise<{ enviados: number; errores: string[
 export async function pedirAutorizacionOc(token: string, numero: number) {
   const lote = await rpcUsuario<Lote>(token, 'oc_pedir_autorizacion', { p_numero: numero })
   const r = await mandarLote(lote)
-  return { ok: r.enviados > 0, ...r }
+  return { ok: r.enviados > 0 || r.enEspera > 0, horario: HORARIO_OC, ...r }
 }
 
-export async function ampliarAvisosOc(): Promise<{ ocs: number; enviados: number }> {
+export async function ampliarAvisosOc(): Promise<{ ocs: number; enviados: number; fueraDeHorario?: boolean }> {
+  // Fuera de horario no se manda ni se amplía nada: lo que espera sale al abrir
+  if (!(await enHorarioOc())) return { ocs: 0, enviados: 0, fueraDeHorario: true }
+  const enEspera = await mandarEnEspera().catch(() => 0)
   const lotes = await rpcServicio<Lote[]>('oc_ampliar_avisos', {})
   // También las que recibieron la autorización de compra por el link o el hub (Telegram la pide al instante)
   let enviados = await pedirFinancieraPendiente(null).catch(() => 0)
   for (const l of lotes ?? []) enviados += (await mandarLote(l)).enviados
-  return { ocs: lotes?.length ?? 0, enviados }
+  return { ocs: lotes?.length ?? 0, enviados: enviados + enEspera }
 }
 
 /* ---------------- Plantilla en Meta ---------------- */

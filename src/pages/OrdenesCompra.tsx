@@ -395,7 +395,7 @@ function BotonPedir({ o, chico, userId, esCompras, onListo }: {
     setMsg(null)
     try {
       const r = await pedirAutorizacion(o.numero)
-      setMsg(r.errores.length ? `Enviado a ${r.enviados}; errores: ${r.errores.join(' · ')}` : `Enviado a ${r.destinatarios.join(', ')}`)
+      setMsg(r.enEspera ? `Fuera de horario (${r.horario ?? 'lun. a vie. de 9 a 18 h'}): le llega a ${r.destinatarios.join(', ')} cuando abra` : r.errores.length ? `Enviado a ${r.enviados}; errores: ${r.errores.join(' · ')}` : `Enviado a ${r.destinatarios.join(', ')}`)
       onListo()
     } catch (err) {
       setMsg((err as Error).message)

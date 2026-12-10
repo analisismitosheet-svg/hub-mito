@@ -325,7 +325,7 @@ export async function apiInforme<T>(cuerpo: Record<string, unknown>): Promise<T>
   return j as T
 }
 export const pedirAutorizacion = (numero: number) =>
-  apiInforme<{ ok: boolean; enviados: number; errores: string[]; destinatarios: string[] }>({ ocPedir: numero })
+  apiInforme<{ ok: boolean; enviados: number; enEspera?: number; horario?: string; errores: string[]; destinatarios: string[] }>({ ocPedir: numero })
 
 /* ---------------- Búsquedas ---------------- */
 export interface ProveedorDragon {
