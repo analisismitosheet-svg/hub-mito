@@ -10,6 +10,7 @@ import {
 } from '@/lib/ordenesCompra'
 import { generarPdfOc, nombreArchivoPdf } from '@/lib/ocPdf'
 import { cuitConGuiones, leerFactura, type DatosFactura } from '@/lib/leerFactura'
+import AltasProveedorOc from '@/components/AltasProveedorOc'
 
 /* Alta / edición de una OC. Con «Esta OC va a Dragon» se habilita el pedido de compra
    (base, proveedor y artículos de Dragon) y el monto bruto pasa a ser el total con IVA. */
@@ -246,6 +247,8 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
   })), [])
   /** Proveedor elegido del maestro de Flexxus (para mostrar dirección, localidad y condición de IVA) */
   const [provFlexxus, setProvFlexxus] = useState<DatosProveedor | null>(null)
+  /** Solicitud de alta en Flexxus de un proveedor nuevo (AltasProveedorOc) */
+  const [pedirAlta, setPedirAlta] = useState(false)
   /** Completa CUIT, contacto, teléfono y mail que estén vacíos (lo que ya se cargó a mano no se pisa) */
   const completarContacto = (d: Partial<DatosProveedor> | null, soloSi?: string) => {
     if (!d) return
@@ -655,6 +658,9 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
           <div className="sm:col-span-2"><span className={lbl}>Razón social</span>
             <Buscador valor={f.proveedor} onTexto={(t) => set('proveedor', t)} buscar={buscarProvOc} placeholder="Buscá en los proveedores de Flexxus por nombre, fantasía o CUIT"
               onElegir={elegirProveedor} />
+            {!(provFlexxus && provFlexxus.proveedor === f.proveedor) && (
+              <p className="mt-1 text-xs text-sub">¿No está en Flexxus?{' '}
+                <button type="button" onClick={() => setPedirAlta(true)} className="font-semibold text-sky-400 hover:underline">Solicitar alta en Flexxus</button></p>)}
             {provFlexxus && provFlexxus.proveedor === f.proveedor && (
               <p className="mt-1 text-xs text-sub"><span className="font-bold text-lime-300">Flexxus {provFlexxus.flexxus}</span>
                 {[provFlexxus.fantasia && provFlexxus.fantasia !== provFlexxus.proveedor && provFlexxus.fantasia, provFlexxus.direccion, provFlexxus.localidad,
@@ -882,6 +888,8 @@ export default function FormOrdenCompra({ oc, enfocarDragon, nombreUsuario, onCe
           </div>
         </div>
       </div>
+      {pedirAlta && <AltasProveedorOc nueva onCerrar={() => setPedirAlta(false)}
+        inicial={{ razon_social: f.proveedor, cuit: f.proveedor_cuit, contacto: f.contacto, telefono: f.telefono, mail: f.mail }} />}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Bell, CheckSquare, CircleX, ClipboardCheck, FileText, Lock, Loader2, Paperclip, Plus, Search, Send, ShieldCheck, Undo2, X, Trash2,
+  Bell, CheckSquare, UserPlus, CircleX, ClipboardCheck, FileText, Lock, Loader2, Paperclip, Plus, Search, Send, ShieldCheck, Undo2, X, Trash2,
 } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
@@ -15,6 +15,8 @@ import {
 import { generarPdfOc } from '@/lib/ocPdf'
 import FormOrdenCompra from '@/components/FormOrdenCompra'
 import AutorizadoresOc from '@/components/AutorizadoresOc'
+import AltasProveedorOc from '@/components/AltasProveedorOc'
+import { cargarAltas } from '@/lib/altasProveedor'
 import { BotonHistorial } from '@/components/HistorialAuditoria'
 
 /* ------------------------------------------------------------------ */
@@ -86,6 +88,11 @@ export default function OrdenesCompra() {
   const [tope, setTope] = useState(PAGINA)
   const [form, setForm] = useState<{ oc: OrdenCompra | null; enfocarDragon?: boolean } | null>(null)
   const [verAut, setVerAut] = useState(false)
+  /** Solicitudes de alta de proveedor en Flexxus (sql/ordenes_compra_altas_proveedor.sql) */
+  const [verAltas, setVerAltas] = useState(false)
+  const [altasPend, setAltasPend] = useState(0)
+  const contarAltas = useCallback(() => { void cargarAltas().then((l) => setAltasPend(l.filter((a) => a.estado === 'pendiente').length)).catch(() => {}) }, [])
+  useEffect(() => { contarAltas() }, [contarAltas])
   const sel = Number(params.get('n')) || null
   const setSel = (n: number | null) => setParams(n ? { n: String(n) } : {}, { replace: true })
 
@@ -175,6 +182,11 @@ export default function OrdenesCompra() {
               <Bell size={15} className="text-amber-400" aria-hidden /> Autorizadores
             </button>
           )}
+          <button onClick={() => setVerAltas(true)} title="Pedir que Administración dé de alta un proveedor nuevo en Flexxus"
+            className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface2 px-3 text-sm font-medium text-ink hover:bg-line">
+            <UserPlus size={15} className="text-sky-400" aria-hidden /> Alta de proveedor
+            {altasPend > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 text-xs font-bold text-amber-300">{altasPend}</span>}
+          </button>
           <button onClick={() => setForm({ oc: null })} className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl bg-lime-600 px-4 text-sm font-semibold text-white shadow-soft hover:bg-lime-700">
             <Plus size={16} aria-hidden /> Nueva OC
           </button>
@@ -366,6 +378,7 @@ export default function OrdenesCompra() {
           onGuardada={(n) => { setForm(null); void actualizarUna(n); setSel(n) }} />
       )}
       {verAut && <AutorizadoresOc onCerrar={() => setVerAut(false)} />}
+      {verAltas && <AltasProveedorOc onCerrar={() => { setVerAltas(false); contarAltas() }} />}
     </Layout>
   )
 }
