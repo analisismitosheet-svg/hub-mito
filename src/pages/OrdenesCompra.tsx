@@ -89,7 +89,7 @@ export default function OrdenesCompra() {
   const [form, setForm] = useState<{ oc: OrdenCompra | null; enfocarDragon?: boolean } | null>(null)
   const [verAut, setVerAut] = useState(false)
   /** Solicitudes de alta de proveedor en Flexxus (sql/ordenes_compra_altas_proveedor.sql) */
-  const [verAltas, setVerAltas] = useState(false)
+  const [verAltas, setVerAltas] = useState(() => params.get('altas') === '1')
   const [altasPend, setAltasPend] = useState(0)
   const contarAltas = useCallback(() => { void cargarAltas().then((l) => setAltasPend(l.filter((a) => a.estado === 'pendiente').length)).catch(() => {}) }, [])
   useEffect(() => { contarAltas() }, [contarAltas])

@@ -87,11 +87,11 @@ async function extrasOc(numero: number): Promise<FilaExtras> {
 const MAX_ARCHIVO = 50 * 1024 * 1024
 
 /** Baja el archivo adjunto de la OC del bucket privado «ordenes-compra» (service role). */
-async function bajarArchivoOc(path: string): Promise<{ archivo: Buffer; nombre: string; tipo: string } | null> {
+async function bajarArchivoOc(path: string, bucket = 'ordenes-compra'): Promise<{ archivo: Buffer; nombre: string; tipo: string } | null> {
   const url = process.env.SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) return null
-  const r = await fetch(`${url}/storage/v1/object/ordenes-compra/${path.split('/').map(encodeURIComponent).join('/')}`, {
+  const r = await fetch(`${url}/storage/v1/object/${bucket}/${path.split('/').map(encodeURIComponent).join('/')}`, {
     headers: { apikey: key, Authorization: `Bearer ${key}` },
     signal: AbortSignal.timeout(30_000),
   })
@@ -378,4 +378,64 @@ export async function crearPlantillaOc(): Promise<{ existe: boolean; estado?: st
   const j = (await r.json().catch(() => null)) as { id?: string; status?: string; category?: string; error?: { message?: string; error_user_msg?: string } } | null
   if (!r.ok) return { existe: false, error: j?.error?.error_user_msg ?? j?.error?.message ?? `Meta respondió ${r.status}` }
   return { existe: true, estado: j?.status ?? 'PENDING', motivo: j?.category && j.category !== 'UTILITY' ? `Meta la pasó a ${j.category}` : undefined }
+}
+
+/* ---------------- Solicitud de alta de proveedor en Flexxus ---------------- */
+interface FilaAlta {
+  id: number; razon_social: string; cuit: string; contacto: string | null; telefono: string; mail: string; alias: string
+  banco: string | null; cbu: string | null; titular: string | null; forma_pago: string; plazo_pago: string
+  constancia_path: string; observacion: string | null; pedida_por: string | null; pedida_por_nombre: string | null; aviso_at: string | null
+}
+const FORMAS_ALTA: Record<string, string> = { Bancos: 'Bancos', Cheques3ros: 'Cheques de terceros', Efectivo: 'Efectivo', MercadoPago: 'Mercado Pago' }
+const cuitTxt = (c: string) => (c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c)
+
+/** Aviso por Telegram de una solicitud de alta recién pedida (sql/ordenes_compra_altas_aviso.sql): texto con los
+    datos y la constancia en PDF a los contactos de ordenes_compra_config.avisar_altas. Una sola vez por solicitud
+    y solo la puede disparar quien la pidió. */
+export async function avisarAltaProveedor(uid: string, id: number): Promise<{ enviados: string[]; errores: string[] }> {
+  const r = await rest(`ordenes_compra_altas_proveedor?id=eq.${id}&select=*`)
+  const a = ((await r.json().catch(() => [])) as FilaAlta[])[0]
+  if (!a) throw new Error('No existe la solicitud')
+  if (a.pedida_por !== uid) throw new Error('Solo quien pidió el alta puede avisar')
+  if (a.aviso_at) return { enviados: [], errores: ['El aviso ya se había mandado'] }
+
+  const marcar = (detalle: string) => rest(`ordenes_compra_altas_proveedor?id=eq.${id}`, {
+    method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ aviso_at: new Date().toISOString(), aviso_detalle: detalle }),
+  })
+  const rc = await rest('ordenes_compra_config?id=eq.1&select=avisar_altas')
+  const ids = (((await rc.json().catch(() => [])) as Array<{ avisar_altas: string[] }>)[0]?.avisar_altas ?? []).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+  if (!ids.length) { await marcar('sin destinatarios (Autorizadores › Avisos de alta)'); return { enviados: [], errores: ['No hay nadie elegido para el aviso'] } }
+  if (!telegramActivo()) { await marcar('Telegram no está configurado'); return { enviados: [], errores: ['Telegram no está configurado'] } }
+  const rk = await rest(`informes_contactos?id=in.(${ids.join(',')})&activo=eq.true&select=nombre,telefono`)
+  const contactos = (await rk.json().catch(() => [])) as Array<{ nombre: string; telefono: string }>
+
+  const texto = [
+    'Hola {nombre}, hay una SOLICITUD DE ALTA DE PROVEEDOR en Flexxus.',
+    '',
+    `N° ${a.id} · ${corto(a.razon_social, 80)}`,
+    `CUIT: ${cuitTxt(a.cuit)}`,
+    `Contacto: ${[a.contacto, a.telefono].filter(Boolean).join(' · ')}`,
+    `Mail: ${a.mail}`,
+    `Alias: ${a.alias}`,
+    [a.banco && `Banco: ${a.banco}`, a.cbu && `CBU/CVU: ${a.cbu}`, a.titular && `Titular: ${a.titular}`].filter(Boolean).join(' · '),
+    `Pago: ${FORMAS_ALTA[a.forma_pago] ?? a.forma_pago} · ${a.plazo_pago}`,
+    a.observacion ? `Obs.: ${corto(a.observacion, 300)}` : '',
+    `Pidió: ${a.pedida_por_nombre ?? '-'}`,
+    '',
+    'Cuando esté cargado, marcalo «Dada de alta» en Órdenes de compras › Alta de proveedor.',
+  ].filter((l, i, arr) => l !== '' || (i > 0 && arr[i - 1] !== '')).join('\n')
+  const pdf = await bajarArchivoOc(a.constancia_path, 'oc-altas-proveedor').catch(() => null)
+
+  const enviados: string[] = []
+  const errores: string[] = []
+  for (const c of contactos) {
+    const t = await enviarTelegram(c.telefono, texto.replace('{nombre}', c.nombre.split(' ')[0]), null,
+      [[{ text: 'Abrir altas de proveedor', url: 'https://hub-mito.vercel.app/compras/ordenes?altas=1' }]])
+    if (!t.ok) { errores.push(`${c.nombre}: ${t.detalle}`); continue }
+    if (pdf) await enviarDocumentoTelegram(c.telefono, pdf.archivo, pdf.nombre, `Constancia de CUIT · alta N° ${a.id}`, 'application/pdf').catch(() => null)
+    enviados.push(c.nombre)
+  }
+  await marcar(enviados.length ? `Telegram a ${enviados.join(', ')}${pdf ? '' : ' (sin el PDF)'}${errores.length ? ` · errores: ${errores.join('; ')}` : ''}`
+    : `no salió: ${errores.join('; ') || 'nadie activo en la agenda'}`)
+  return { enviados, errores }
 }

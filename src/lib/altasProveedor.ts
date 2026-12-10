@@ -5,6 +5,7 @@
  * en src/pages/OrdenesCompra.tsx y el enlace del buscador de Razón social de la OC.
  */
 import { supabase } from '@/lib/supabase'
+import { apiInforme } from '@/lib/ordenesCompra'
 
 function sb() {
   if (!supabase) throw new Error('Supabase no está configurado')
@@ -91,4 +92,15 @@ export async function resolverAlta(id: number, estado: EstadoAlta, codigo?: stri
 export async function urlConstancia(path: string): Promise<string | null> {
   const { data } = await sb().storage.from('oc-altas-proveedor').createSignedUrl(path, 600)
   return data?.signedUrl ?? null
+}
+
+/** Aviso por Telegram a los elegidos en Autorizadores (api/informe {ocAlta}). Nunca hace fallar el pedido. */
+export async function avisarAlta(id: number): Promise<string> {
+  try {
+    const r = await apiInforme<{ enviados: string[]; errores: string[] }>({ ocAlta: id })
+    if (r.enviados.length) return `Le avisamos por Telegram a ${r.enviados.join(', ')}.`
+    return `No salió el aviso por Telegram${r.errores.length ? `: ${r.errores.join('; ')}` : ''}.`
+  } catch (e) {
+    return `No salió el aviso por Telegram: ${(e as Error).message}.`
+  }
 }
