@@ -292,9 +292,10 @@ BEGIN
   END IF;
 
   IF v_contado < 0 OR v_contado <> trunc(v_contado) THEN RAISE EXCEPTION 'Cantidad inválida'; END IF;
-  IF v_contado < v_linea.picking AND btrim(coalesce(p_motivo, '')) = '' THEN
-    RAISE EXCEPTION 'Faltan % u.: elegí el motivo', v_linea.picking - v_contado;
-  END IF;
+  -- El motivo NO se exige por renglón (10/12/2026): desde el 07/12 las diferencias van por
+  -- total del artículo (sql/control_fisico_por_articulo.sql) y la pantalla pide el motivo
+  -- solo si falta en el total. Una casilla corta con el total completo se guarda sin motivo
+  -- (antes la base la rechazaba con «Faltan N u.: elegí el motivo» y no dejaba guardar).
 
   INSERT INTO public.control_fisico_lineas AS l
     (control_id, codigo, articulo, color, talle, contado, motivo, desglose, actualizado_por, actualizado_nombre, actualizado_at)

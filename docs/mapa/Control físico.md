@@ -29,4 +29,5 @@ Segundo paso después del [[Picking]]: el depósito cuenta lo que dice el pickin
 - Como el [[Picking]] se carga por total sin color ni talle, faltan/sobran se calculan **por artículo en la factura**: total del picking (todos sus renglones y OC) contra total contado (con los extras). Un artículo cuenta recién con todos sus renglones contados. Importe = diferencia × precio promedio del artículo (ponderado por picking).
 - Base: `private.cf_dif_articulos(factura)`; la usan `control_fisico_lista` y `control_fisico_terminar`. Front: `difPorArticulo()` en `src/lib/controlFisico.ts` (celular, Controles físicos, Excel «Dif. artículo», columna Control físico del Picking).
 - La grilla color × talle ya no marca cada casilla contra el picking (sin «de X» ni rojo/verde): solo el total. El motivo se pide si falta en el total.
+- **10/12**: `control_fisico_guardar` ya no exige motivo por renglón (la base rechazaba con «Faltan N u.: elegí el motivo» una casilla corta aunque el total estuviera completo, y no dejaba guardar). El motivo lo controla solo la pantalla, por total.
 
