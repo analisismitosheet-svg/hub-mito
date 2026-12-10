@@ -17,6 +17,13 @@ const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'O
 // del año más nuevo al más viejo (el actual siempre verde)
 const COLORES = ['#a3e635', '#38bdf8', '#a78bfa', '#f472b6', '#64748b']
 
+/** mes (0-11) de la semana ISO «sem» (1-53) del año: el del jueves de esa semana (si se pasa de año, Dic) */
+const mesDeSemana = (anio: number, sem: number) => {
+  const ene4 = new Date(Date.UTC(anio, 0, 4))
+  const jue = new Date(ene4.getTime() + ((3 - ((ene4.getUTCDay() + 6) % 7)) + (sem - 1) * 7) * 864e5)
+  return jue.getUTCFullYear() > anio ? 11 : jue.getUTCMonth()
+}
+
 const nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
 const corto = (n: number) =>
   Math.abs(n) >= 1e9 ? `${(n / 1e9).toLocaleString('es-AR', { maximumFractionDigits: 2 })} mil M`
@@ -144,7 +151,8 @@ export default function EvolucionAnios({ anios, color }: { anios: VentaAnio[] | 
     return { cur, prev, corte: cur.hasta, a, b, mejor: meses[0], peor: meses[meses.length - 1], totPrev, totPrev2: pPrev ? totPrev2 : null }
   })()
 
-  const tituloPunto = (i: number) => (gran === 'mes' ? MESES[i] : `Semana ${i + 1}`)
+  const anioRef = lineas[0]?.anio ?? new Date().getFullYear()
+  const tituloPunto = (i: number) => (gran === 'mes' ? MESES[i] : `${MESES[mesDeSemana(anioRef, i + 1)]} - Semana ${i + 1}`)
   const corteTxt = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
   return (
@@ -194,7 +202,7 @@ export default function EvolucionAnios({ anios, color }: { anios: VentaAnio[] | 
             )
           })}
           {Array.from({ length: n }, (_, i) => (gran === 'mes' || i % 4 === 0) && (
-            <text key={i} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" className="fill-sub">{gran === 'mes' ? MESES[i] : `S${i + 1}`}</text>
+            <text key={i} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" className="fill-sub">{gran === 'mes' ? MESES[i] : `${MESES[mesDeSemana(anioRef, i + 1)]} - S${i + 1}`}</text>
           ))}
           {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={P.t} y2={H - P.b} stroke="rgba(255,255,255,.25)" strokeDasharray="3 3" />}
           {[...vis].reverse().map((l) => {
