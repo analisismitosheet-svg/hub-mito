@@ -12,6 +12,8 @@ import {
   UserPlus,
   AlertTriangle,
   Copy,
+  Eye,
+  EyeOff,
   Pencil,
   Trash2,
   ScanLine,
@@ -129,7 +131,8 @@ export default function Usuarios() {
     setCargando(true)
     setError(null)
     const [u, p, rp, lc, rl, ur, no] = await Promise.all([
-      supabase.from('usuarios').select('id,email,nombre,rol,estado,created_at,motivo_rechazo,local,legajo').order('nombre', { ascending: true }),
+      // Los borrados con historial quedan dados de baja (eliminado_at): no se listan.
+      supabase.from('usuarios').select('id,email,nombre,rol,estado,created_at,motivo_rechazo,local,legajo').is('eliminado_at', null).order('nombre', { ascending: true }),
       supabase.from('permisos').select('clave,modulo,accion,label,orden').order('orden'),
       supabase.from('rol_permisos').select('rol,permiso_clave'),
       supabase.from('locales').select('codigo,nombre').order('codigo', { ascending: true }),
@@ -203,7 +206,8 @@ export default function Usuarios() {
     if (!supabase) return
     setError(null)
     const { error } = await supabase.rpc('borrar_usuario', { uid: u.id })
-    if (error) { setError(error.message); return }
+    if (error) { setError(`No se pudo borrar a ${u.nombre}: ${error.message}`); return }
+    // Con historial la base lo da de baja en vez de borrarlo: igual sale de la lista.
     await cargar()
   }
 
@@ -268,7 +272,7 @@ export default function Usuarios() {
         </button>
         {!esYo && (
           <button
-            onClick={() => setConfirm({ message: `¿Borrar el usuario "${u.nombre}" (${u.email})? Se elimina su perfil y ya no figurará en la lista.`, onConfirm: () => void borrar(u) })}
+            onClick={() => setConfirm({ message: `¿Borrar el usuario "${u.nombre}" (${u.email})? Se elimina su perfil y ya no figurará en la lista (si tiene movimientos cargados, queda dado de baja para no perder el historial).`, onConfirm: () => void borrar(u) })}
             className="rounded border border-red-500/30 bg-red-500/10 p-1 text-red-400 transition hover:bg-red-500/20"
             title="Borrar"
             aria-label={`Borrar ${u.nombre}`}
@@ -867,6 +871,8 @@ function AltaEmpleadoModal({
         setError(data.error ?? `No se pudo crear la cuenta (HTTP ${r.status}).`)
         return
       }
+      // Se guarda la clave asignada para que el admin la pueda volver a ver.
+      if (supabase) await supabase.rpc('guardar_clave_usuario', { uid: data.uid, clave: password })
       await onCreado(data.uid, data.aviso ?? null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo crear la cuenta.')
@@ -977,6 +983,20 @@ function PasswordModal({ usuario, onClose }: { usuario: UsuarioRow; onClose: () 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ok, setOk] = useState(false)
+  // Clave guardada (solo la que asignó un admin desde el hub; la que eligió el usuario no se puede leer).
+  const [guardada, setGuardada] = useState<{ clave: string; actualizada_at: string } | null | undefined>(undefined)
+  const [verClave, setVerClave] = useState(false)
+
+  useEffect(() => {
+    if (!supabase) return
+    let vivo = true
+    void supabase.rpc('ver_clave_usuario', { uid: usuario.id }).then(({ data }) => {
+      if (!vivo) return
+      const fila = (data as { clave: string; actualizada_at: string }[] | null)?.[0]
+      setGuardada(fila ?? null)
+    })
+    return () => { vivo = false }
+  }, [usuario.id])
 
   function generar() {
     setPw(generarClave())
@@ -995,6 +1015,7 @@ function PasswordModal({ usuario, onClose }: { usuario: UsuarioRow; onClose: () 
     setBusy(false)
     const res = (data as { ok?: boolean; error?: string } | null) ?? null
     if (error || !res?.ok) { setError(error?.message ?? res?.error ?? 'No se pudo cambiar la contraseña.'); return }
+    await supabase.rpc('guardar_clave_usuario', { uid: usuario.id, clave: pw })
     setOk(true)
   }
 
@@ -1023,6 +1044,25 @@ function PasswordModal({ usuario, onClose }: { usuario: UsuarioRow; onClose: () 
         ) : (
           <>
             <div className="space-y-3 p-4">
+              <div className="rounded-xl border border-line bg-surface2 p-3">
+                <p className="mb-1 text-sm font-medium text-ink">Contraseña actual</p>
+                {guardada === undefined ? (
+                  <p className="flex items-center gap-1.5 text-xs text-sub"><Loader2 size={12} className="animate-spin" aria-hidden /> Buscando…</p>
+                ) : guardada ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <code className="flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">{verClave ? guardada.clave : '••••••••'}</code>
+                      <button onClick={() => setVerClave((v) => !v)} className="btn-press rounded-lg border border-line bg-surface p-2 text-sub hover:text-ink" title={verClave ? 'Ocultar' : 'Ver'} aria-label={verClave ? 'Ocultar contraseña' : 'Ver contraseña'}>
+                        {verClave ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+                      </button>
+                      <button onClick={() => navigator.clipboard?.writeText(guardada.clave)} className="btn-press rounded-lg border border-line bg-surface p-2 text-sub hover:text-ink" title="Copiar" aria-label="Copiar contraseña"><Copy size={15} aria-hidden /></button>
+                    </div>
+                    <p className="mt-1 text-xs text-sub">Asignada el {new Date(guardada.actualizada_at).toLocaleString('es-AR')}. Si el usuario la cambió por su cuenta, puede no ser la vigente.</p>
+                  </>
+                ) : (
+                  <p className="text-xs text-sub">No hay una guardada: la eligió el usuario o se asignó antes de guardarlas. Asignale una nueva acá abajo y queda visible.</p>
+                )}
+              </div>
               <label className="block">
                 <span className="mb-1 block text-sm font-medium text-ink">Nueva contraseña</span>
                 <div className="flex items-center gap-2">

@@ -6,6 +6,10 @@
 - **Roles.tsx** (desde 14/10/2026): pestañas *Por rol* / *Por persona* / *Ubicación de menús*. Cada app con niveles rápidos (Sin acceso · Solo ver · Ver y cargar · Todo) + Detalle; por persona muestra origen (por rol / + extra / − quitado), "Copiar permisos de…" y "Quitar extras". Se guarda todo junto con la barra de abajo.
 - **Catálogo**: `src/config/permisosCatalogo.ts` lista solo los permisos que el código usa, agrupados por app. **Al crear un permiso nuevo, sumarlo ahí** o no aparece en Roles. La tabla `permisos` tiene ~1.500 claves generadas (`area.app.read/approve/...`) que nadie mira: se ocultan, no se borran. Ojo: `permisos` tiene más de 1.000 filas, la consulta sin filtro corta en 1.000.
 
+## Borrar usuarios y claves (10/12/2026, `sql/usuarios_borrar_y_claves.sql`)
+- `borrar_usuario(uid)` (solo admin): sin historial borra el perfil; con historial (FK desde transfer_*, mayorista_*, documentos, manuales, `revisado_por`) lo da de baja (`estado desactivado` + `eliminado_at`) y le saca roles/permisos. Usuarios.tsx no lista los que tienen `eliminado_at`.
+- Claves: Auth guarda solo el hash. La que asigna el admin (alta de cuenta de piso o "Contraseña") se guarda en `private.claves_usuarios` por `guardar_clave_usuario`; se lee con `ver_clave_usuario` en el modal de Contraseña. Ambas RPC exigen `private.es_admin()`. Las que eligió el usuario no se pueden ver.
+
 ## Helpers SQL (`private.*`)
 | Función | Qué hace |
 |---|---|
