@@ -81,6 +81,10 @@
   .q.part{border-color:rgba(245,158,11,.6);background:rgba(245,158,11,.10);color:#fcd34d}
   .q.zero{color:#475569}
   .ck{width:18px;height:18px;accent-color:#ef4444}
+  td.col{text-align:left;font-weight:700;font-size:13px}
+  td.col .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px;border:1px solid rgba(255,255,255,.3)}
+  tr.sigue td{border-bottom-color:rgba(255,255,255,.03)}
+  td.ctot{font-weight:800;font-size:15px}
   tr.enviado td{background:rgba(34,197,94,.05)}
   tr.off td{opacity:.35}
   .estado{font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
@@ -130,6 +134,10 @@
   .bolsa .li{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-top:1px solid var(--line);font-size:12.5px}
   .bolsa .li .t{font-weight:700}
   .bolsa .li .ok{color:#86efac;font-weight:800}
+  .mini th,.mini td{padding:7px 6px;font-size:12px}
+  .mini td{font-weight:700}
+  .mini td.ok{color:#86efac}
+  .mini td.na{color:#334155}
   .scan{margin:0 4px 12px;height:110px;border-radius:16px;border:1px dashed rgba(56,189,248,.5);display:grid;place-items:center;color:#7dd3fc;font-weight:700;background:rgba(56,189,248,.05)}
   .explica{flex:1 1 300px;max-width:480px}
   .explica li{margin-bottom:8px;color:var(--sub)}
@@ -176,7 +184,7 @@
     <div>
       <h2 style="font-size:20px">RM2041 · Remera oversize algodón</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-        <span class="pill sky">Color NEGRO</span>
+        <span class="pill sky">3 colores</span>
         <span class="pill amber">5 clientes esperando</span>
         <span class="pill green">Entró hoy 08:42</span>
       </div>
@@ -184,7 +192,7 @@
     <div class="kpis">
       <div class="kpi"><b>120</b><span>Stock libre</span></div>
       <div class="kpi"><b>134</b><span>Pendiente</span></div>
-      <div class="kpi"><b id="kAsig">110</b><span>Repartido</span></div>
+      <div class="kpi"><b id="kAsig">85</b><span>Repartido</span></div>
       <div class="kpi"><b id="kSobra" style="color:var(--lime)">10</b><span>Sobra</span></div>
     </div>
   </div>
@@ -198,7 +206,7 @@
       <div class="tablewrap">
         <table>
           <thead>
-            <tr><th></th><th class="left">Cliente / pedido</th><th>S</th><th>M</th><th>L</th><th>XL</th><th>Total</th><th>Armado</th></tr>
+            <tr><th></th><th class="left">Cliente / pedido</th><th class="left">Color</th><th>S</th><th>M</th><th>L</th><th>XL</th><th>Total</th><th>Armado</th></tr>
           </thead>
           <tbody id="tb"></tbody>
         </table>
@@ -228,7 +236,7 @@
       <div class="sec">
         <div class="resumen">
           <div><span class="sub">Clientes</span><b id="rCli">4</b></div>
-          <div><span class="sub">Unidades</span><b id="rUni">110</b></div>
+          <div><span class="sub">Unidades</span><b id="rUni">85</b></div>
           <div><span class="sub">Armados que se crean</span><b id="rArm">1</b></div>
         </div>
         <button class="btn btn-primary" id="pedir" style="width:100%;justify-content:center;margin-top:12px;height:44px">📦 Pedir armado del corte</button>
@@ -243,11 +251,11 @@
   <div class="phones">
     <div class="phone">
       <div class="bar"><span>09:05</span><span>Mi repo</span></div>
-      <div class="push"><b>🔔 Corte nuevo para armar</b>RM2041 Remera oversize · 4 clientes · 110 u. · Normal</div>
+      <div class="push"><b>🔔 Corte nuevo para armar</b>RM2041 Remera oversize · 3 colores · 4 clientes · 85 u. · Normal</div>
       <h4>Para aceptar</h4>
       <div class="tarea corte">
         <div class="top"><span class="tit">CORTE · RM2041</span><span class="pill green">Corte nuevo</span></div>
-        <div class="det">Remera oversize NEGRO · 4 clientes · 110 u.</div>
+        <div class="det">Remera oversize · NEGRO, MARRON, BLANCO · 4 clientes · 85 u.</div>
         <div class="det">Pidió: Fran Chiranna · hace 3 min · Prioridad normal</div>
         <div class="acc"><button class="btn btn-green">Aceptar</button></div>
       </div>
@@ -263,13 +271,18 @@
       <h4>CORTE · RM2041 Remera oversize</h4>
       <div class="scan">📷 Escaneá la prenda</div>
       <div class="bolsa">
-        <div class="bh"><span>🛍️ Bolsa 1 · Distribuidora Sur</span><span class="pill amber">28/40</span></div>
-        <div class="li"><span class="t">NEGRO · M</span><span class="ok">12/12 ✓</span></div>
-        <div class="li"><span class="t">NEGRO · L</span><span>16/20 <button class="btn btn-sm">+1</button></span></div>
-        <div class="li"><span class="t">NEGRO · XL</span><span>0/8 <button class="btn btn-sm">+1</button></span></div>
+        <div class="bh"><span>🛍️ Bolsa 1 · Distribuidora Sur</span><span class="pill amber">21/34</span></div>
+        <table class="mini">
+          <thead><tr><th class="left">Color</th><th>S</th><th>M</th><th>L</th><th>XL</th></tr></thead>
+          <tbody>
+            <tr><td class="left">02 - NEGRO</td><td class="na">—</td><td class="ok">6/6</td><td class="ok">8/8</td><td>2/4</td></tr>
+            <tr><td class="left">03 - MARRON</td><td>1/2</td><td class="ok">3/3</td><td class="ok">1/1</td><td class="na">—</td></tr>
+            <tr><td class="left">07 - BLANCO</td><td class="na">—</td><td>0/4</td><td>0/4</td><td>0/2</td></tr>
+          </tbody>
+        </table>
       </div>
       <div class="bolsa">
-        <div class="bh"><span>🛍️ Bolsa 2 · Tienda Luna</span><span class="pill">0/30</span></div>
+        <div class="bh"><span>🛍️ Bolsa 2 · Tienda Luna</span><span class="pill">0/11</span></div>
       </div>
       <div class="bolsa">
         <div class="bh"><span>🛍️ Bolsa 3 · CFR4</span><span class="pill">0/24</span></div>
@@ -328,31 +341,38 @@
 <div class="toast" id="toast"></div>
 
 <script>
+  const SW = { '02 - NEGRO':'#111', '03 - MARRON':'#7c4a2d', '07 - BLANCO':'#f1f5f9' };
   const clientes = [
-    { n:'Distribuidora Sur', p:'Pedido 11298 · hace 41 días', q:{S:0,M:12,L:20,XL:8} },
-    { n:'Tienda Luna',       p:'Pedido 11305 · hace 33 días', q:{S:6,M:10,L:10,XL:4} },
-    { n:'CFR4',              p:'Pedido 11331 · hace 19 días', q:{S:4,M:8,L:8,XL:4} },
-    { n:'Moda Norte',        p:'Pedido 11360 · hace 8 días',  q:{S:4,M:4,L:4,XL:4} },
-    { n:'Boutique Rivera',   p:'Pedido 11402 · hace 2 días',  q:{S:6,M:6,L:6,XL:6}, sin:true },
+    { n:'Distribuidora Sur', p:'Pedido 11298 · hace 41 días', c:{ '02 - NEGRO':{S:0,M:6,L:8,XL:4}, '03 - MARRON':{S:2,M:3,L:1,XL:0}, '07 - BLANCO':{S:0,M:4,L:4,XL:2} } },
+    { n:'Tienda Luna',       p:'Pedido 11305 · hace 33 días', c:{ '02 - NEGRO':{S:1,M:2,L:2,XL:0}, '03 - MARRON':{S:2,M:3,L:1,XL:0} } },
+    { n:'CFR4',              p:'Pedido 11331 · hace 19 días', c:{ '02 - NEGRO':{S:4,M:8,L:8,XL:4} } },
+    { n:'Moda Norte',        p:'Pedido 11360 · hace 8 días',  c:{ '03 - MARRON':{S:2,M:2,L:2,XL:2}, '07 - BLANCO':{S:2,M:2,L:2,XL:2} } },
+    { n:'Boutique Rivera',   p:'Pedido 11402 · hace 2 días',  c:{ '02 - NEGRO':{S:3,M:3,L:3,XL:3} }, sin:true },
   ];
   const T = ['S','M','L','XL'];
   const tb = document.getElementById('tb');
   let enviado = false, modo = 'uno';
 
+  const totCol = q => T.reduce((s,t)=>s+q[t],0);
+  const totCli = c => Object.values(c.c).reduce((s,q)=>s+totCol(q),0);
   function render(){
     tb.innerHTML = clientes.map((c,i)=>{
-      const tot = T.reduce((s,t)=>s+c.q[t],0);
+      const cols = Object.keys(c.c), rs = cols.length;
       const est = c.sin ? '<span class="estado e-pend">Sin stock</span>'
         : enviado ? '<span class="estado e-esp">Esperando legajo</span>' : '<span class="estado e-pend">Sin pedir</span>';
-      return `<tr class="${c.sin?'off':''} ${enviado&&!c.sin?'enviado':''}">
-        <td><input type="checkbox" class="ck" ${c.sin?'':'checked'} ${enviado?'disabled':''} data-i="${i}"></td>
-        <td class="left"><div class="cname">${c.n}</div><div class="cped">${c.p}</div></td>
-        ${T.map(t=>`<td><span class="q ${c.sin?'zero':c.q[t]?'full':'zero'}">${c.sin?0:c.q[t]}</span></td>`).join('')}
-        <td><b>${c.sin?0:tot}</b></td><td>${est}</td></tr>`;
+      return cols.map((col,k)=>{
+        const q = c.c[col], ult = k===rs-1;
+        const cab = k===0 ? `<td rowspan="${rs}"><input type="checkbox" class="ck" ${c.sin?'':'checked'} ${enviado?'disabled':''} data-i="${i}"></td>
+          <td class="left" rowspan="${rs}"><div class="cname">${c.n}</div><div class="cped">${c.p}</div></td>` : '';
+        const fin = k===0 ? `<td rowspan="${rs}" class="ctot">${c.sin?0:totCli(c)}</td><td rowspan="${rs}">${est}</td>` : '';
+        return `<tr class="${c.sin?'off':''} ${enviado&&!c.sin?'enviado':''} ${ult?'':'sigue'}">${cab}
+          <td class="col"><span class="sw" style="background:${SW[col]}"></span>${col}</td>
+          ${T.map(t=>`<td><span class="q ${c.sin||!q[t]?'zero':'full'}">${c.sin?0:q[t]}</span></td>`).join('')}${fin}</tr>`;
+      }).join('');
     }).join('');
     tb.querySelectorAll('.ck').forEach(ck=>ck.onchange=()=>{ clientes[ck.dataset.i].sin=!ck.checked; render(); });
     const act = clientes.filter(c=>!c.sin);
-    const uni = act.reduce((s,c)=>s+T.reduce((a,t)=>a+c.q[t],0),0);
+    const uni = act.reduce((s,c)=>s+totCli(c),0);
     document.getElementById('rCli').textContent = act.length;
     document.getElementById('rUni').textContent = uni;
     document.getElementById('kAsig').textContent = uni;
