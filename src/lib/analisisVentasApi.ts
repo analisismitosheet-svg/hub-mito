@@ -65,7 +65,9 @@ export default async function handler(req: Req, res: Res) {
     modo = typeof b0.modo === 'string' ? b0.modo : ''
   } catch { /* se rechaza abajo */ }
   // El comparativo año contra año también lo ve quien ve todos los objetivos (Locales > Objetivos); Supervisores tiene su permiso
-  const permisos = modo === 'comparativo' ? [PERMISO, 'objetivos.ver_todo'] : modo === 'supervisores' ? ['supervisores.view'] : [PERMISO]
+  // Stock y venta también se ve dentro de Locales > Supervisores (10/12/2026)
+  const permisos = modo === 'comparativo' ? [PERMISO, 'objetivos.ver_todo'] : modo === 'supervisores' ? ['supervisores.view']
+    : modo === 'stock_venta' ? [PERMISO, 'supervisores.view'] : [PERMISO]
   if (!token || !(await autorizado(token, permisos))) return res.status(401).json({ error: 'No autorizado' })
 
   const destino = await urlDestino()

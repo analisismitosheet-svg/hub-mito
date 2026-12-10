@@ -1103,7 +1103,7 @@ export const APPS: AppDef[] = [
     id: 'supervisores',
     areaId: 'locales',
     title: 'Supervisores',
-    description: 'Vendedores y promos, zapas Captain Fin y Converse, y comisiones de los CF (lo del Power BI SUPERVISORES).',
+    description: 'Vendedores y promos, zapas Converse, SR, competencia Queen Juana, semanas y stock y venta (lo del Power BI SUPERVISORES).',
     icon: UserCheck,
     kind: 'internal',
     target: '/supervisores',

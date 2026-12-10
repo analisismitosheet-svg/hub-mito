@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { Loader2, RefreshCw, TriangleAlert, UserCheck } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
@@ -22,13 +22,16 @@ import Competencia from '@/components/supervisores/Competencia'
  * (Zapas CF y CF Vendedores se sacaron el 09/12/2026 a pedido; los componentes siguen y se pueden volver a sumar.)
  *   SR             · artículos que empiezan con SR (u otro comienzo): local › vendedor › SKU (color y talle)
  *   Queen Juana    · competencia de vendedores por unidades del proveedor QUEEN JUANA (QJ)
+ *   Stock y venta  · la misma pantalla de Compras > Stock y venta (StockVenta embebido)
  *   Semanas        · venta por semana o por día y por tienda, con filtros propios como Análisis ventas (componente Semanas)
  * Datos: Puente SQL, accion 'supervisores' (puente-sql/sql/supervisores.sql): venta de Dragon por local, vendedor
  * (FVEN = legajo), artículo y promo (PROMDET). Puesto, clasificación y comisión: legajo en RR. HH. (supervisores_legajos).
  */
 
-type Pestana = 'vendedores' | 'zapas_conv' | 'sr' | 'qj' | 'semanas'
-const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_conv', 'Zapas Converse'], ['sr', 'SR'], ['qj', 'Queen Juana'], ['semanas', 'Semanas']]
+const StockVenta = lazy(() => import('@/pages/StockVenta'))
+
+type Pestana = 'vendedores' | 'zapas_conv' | 'sr' | 'qj' | 'semanas' | 'stock_venta'
+const PESTANAS: [Pestana, string][] = [['vendedores', 'Vendedores'], ['zapas_conv', 'Zapas Converse'], ['sr', 'SR'], ['qj', 'Queen Juana'], ['semanas', 'Semanas'], ['stock_venta', 'Stock y venta']]
 const PROV_QJ = 'QJ' // QUEEN JUANA (Fashion Market S.R.L)
 const LOCALES_CF = ['CFD', 'CFPO', 'CFR4', 'CFR9', 'CFRA']
 // como los filtros de página del PBI: sin depósitos, mayorista, Polo 52 ni MITOSHD / GRALPAZ en las zapas
@@ -75,7 +78,7 @@ export default function Supervisores() {
   }, [opciones])
 
   const pedido = useMemo<PedidoSupervisores | null>(() => {
-    if (pestana === 'semanas') return null // la pestaña Semanas pide sus propios datos
+    if (pestana === 'semanas' || pestana === 'stock_venta') return null // estas pestañas piden sus propios datos
     const base = { desde, hasta, opciones: !opciones }
     if (pestana === 'vendedores') return { ...base, nivel: 'mat', web: 'fuera', filtros: { excluir: NO_MINORISTAS } }
     // competencia Queen Juana: sin la web (no tiene vendedor), por artículo
@@ -114,7 +117,7 @@ export default function Supervisores() {
           <UserCheck size={22} style={{ color: cTit }} aria-hidden /> Supervisores
         </h1>
         <span className="text-xs text-sub/80">Vendedores, promos y zapas · Dragon por el Puente SQL</span>
-        {pestana !== 'semanas' && (
+        {pestana !== 'semanas' && pestana !== 'stock_venta' && (
           <button type="button" onClick={recargar} className="btn-press ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-surface2 px-2.5 text-xs font-semibold text-ink hover:bg-line">
             {cargando || calculando ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Actualizar
           </button>
@@ -130,7 +133,7 @@ export default function Supervisores() {
         ))}
       </div>
 
-      {pestana === 'semanas' ? <Semanas /> : (<>
+      {pestana === 'semanas' ? <Semanas /> : pestana === 'stock_venta' ? <Suspense fallback={null}><StockVenta embebido /></Suspense> : (<>
       <section className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Seg valor={rapido} onChange={(r) => { if (!r) return; const [a, b] = rango(r); setRapido(r); setDesde(a); setHasta(b) }}

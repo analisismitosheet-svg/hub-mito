@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Boxes, Download, Loader2, PackageSearch, RefreshCw, TriangleAlert } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
@@ -150,7 +150,8 @@ function Talles({ filas, elegidos, onTildar, onLimpiar }: {
   )
 }
 
-export default function StockVenta() {
+/** embebido: dentro de otra pantalla (Locales > Supervisores), sin Layout, botón Volver ni título. */
+export default function StockVenta({ embebido = false }: { embebido?: boolean } = {}) {
   const [rapido, setRapido] = useState<Rapido>('30')
   const [desde, setDesde] = useState(() => rango('30')[0])
   const [hasta, setHasta] = useState(() => rango('30')[1])
@@ -270,13 +271,16 @@ export default function StockVenta() {
   const pctTot = k ? vendido(k.unid, k.stock + k.tra) : null
   const alternar = (cod: string) => setAbiertos((p) => { const s = new Set(p); if (s.has(cod)) s.delete(cod); else s.add(cod); return s })
 
+  const Marco = embebido ? Fragment : Layout
   return (
-    <Layout>
-      <BackButton />
-      <header className="mb-4 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
-          <Boxes size={22} style={{ color: cStock }} aria-hidden /> Stock y venta
-        </h1>
+    <Marco>
+      {!embebido && <BackButton />}
+      <header className={`mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 ${embebido ? '' : 'mt-2'}`}>
+        {!embebido && (
+          <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
+            <Boxes size={22} style={{ color: cStock }} aria-hidden /> Stock y venta
+          </h1>
+        )}
         <span className="text-xs text-sub/80">Stock de hoy + tránsito contra la venta en unidades del período · Dragon, todas las bases</span>
         <div className="ml-auto flex gap-2">
           <button type="button" onClick={() => setVuelta((v) => v + 1)} className="btn-press inline-flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-surface2 px-2.5 text-xs font-semibold text-ink hover:bg-line">
@@ -471,6 +475,6 @@ export default function StockVenta() {
           })()}
         </>
       )}
-    </Layout>
+    </Marco>
   )
 }

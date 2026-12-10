@@ -1,4 +1,4 @@
-# Stock y venta (Compras, solo admin)
+# Stock y venta (Compras, solo admin; también en Locales › Supervisores)
 
 - Tarjeta **Stock y venta** en Compras → `/compras/stock-venta` (`src/pages/StockVenta.tsx`), permiso `analisis_ventas.view`. Replica las páginas VENTAS/STOCK y STOCK y VENTA DETALLADO del Power BI «INDONESIA TODO» (07/12/2026).
 - Cadena: `pedirStockVenta` (`src/lib/analisisVentas.ts`) → `/api/sql/analisis-ventas` modo `stock_venta` → puente acción `stock_venta` → `accionStockVenta` en `puente-sql/analisis-ventas.js`.
