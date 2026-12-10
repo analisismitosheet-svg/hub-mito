@@ -1053,6 +1053,91 @@ function crear(deps) {
 
   /* ------------------------------ stock y venta ------------------------------ */
 
+  /* --- bloque «Compras del artículo» (solo Compras › Stock y venta): pedidos, ingresos, cancelaciones y fallas --- */
+  const SQL_COMPRAS_SV = path.join(__dirname, 'sql', 'stock-venta-compras.sql')
+  const COMPRAS_SV_MS = 30 * 60_000
+  const COMPRAS_SV_FILAS = 60
+  const comprasSV = new Map()
+  async function leerComprasSV() {
+    const pool = await deps.conexionLarga()
+    try {
+      const r = await pool.request().query(fs.readFileSync(SQL_COMPRAS_SV, 'utf8'))
+      const [ped = [], rem = [], can = [], fal = []] = r.recordsets ?? []
+      const comun = (x) => ({ ai: idxArt(txt(x.art).toUpperCase()), col: txt(x.col), tal: txt(x.tal), f: txt(x.f) })
+      return {
+        en: Date.now(),
+        pedidos: ped.map((x) => ({ ...comun(x), cod: txt(x.cod), num: Number(x.num) || 0, obs: txt(x.obs), prov: txt(x.prov), ped: Number(x.ped) || 0, pend: Number(x.pend) || 0 })),
+        remitos: rem.map((x) => ({ ...comun(x), base: txt(x.base), cant: Number(x.cant) || 0 })),
+        cancel: can.map((x) => ({ ...comun(x), nro: txt(x.nro), cant: Number(x.cant) || 0 })),
+        fallas: fal.map((x) => ({ ...comun(x), nro: txt(x.nro), cant: Number(x.cant) || 0 })),
+      }
+    } finally {
+      await pool.close().catch(() => {})
+    }
+  }
+  /**
+   * Las 4 tablas de compras con los filtros de artículo y lo tildado (salvo locales: las compras no son por local).
+   * pasa(r) = el renglón (artículo, color, talle) entra. Devuelve totales y los últimos COMPRAS_SV_FILAS movimientos.
+   */
+  async function comprasStockVenta(pasa) {
+    // no frena el resto de la pantalla: mientras lee (~12 s) contesta «calculando» y la pantalla vuelve a pedir
+    const x = cacheLectura(comprasSV, 'todo', leerComprasSV, COMPRAS_SV_MS)
+    const d = x.datos
+    if (!d) {
+      if (x.error && !x.prom) throw new Error(x.error)
+      return { estado: 'calculando' }
+    }
+    const desc = (a, b) => (b.f || '').localeCompare(a.f || '')
+    // pedidos: uno por OC, con sus SKU
+    const ocs = new Map()
+    for (const r of d.pedidos) {
+      if (!pasa(r)) continue
+      let o = ocs.get(r.cod)
+      if (!o) { o = { f: r.f, num: r.num, obs: r.obs, prov: r.prov, ped: 0, pend: 0, skus: [] }; ocs.set(r.cod, o) }
+      o.ped += r.ped; o.pend += r.pend
+      o.skus.push({ art: arts[r.ai], col: r.col, tal: r.tal, ped: r.ped, pend: r.pend })
+    }
+    const listaOc = [...ocs.values()].sort(desc)
+    for (const o of listaOc) o.skus.sort((a, b) => a.art.localeCompare(b.art) || a.col.localeCompare(b.col) || ordenTalle(a.tal, b.tal))
+    // remitos: base › fecha
+    const bases = new Map()
+    for (const r of d.remitos) {
+      if (!pasa(r)) continue
+      let b = bases.get(r.base)
+      if (!b) { b = { base: r.base, cant: 0, fechas: new Map() }; bases.set(r.base, b) }
+      b.cant += r.cant
+      b.fechas.set(r.f, (b.fechas.get(r.f) ?? 0) + r.cant)
+    }
+    const porNro = (filas) => {
+      const m = new Map()
+      for (const r of filas) {
+        if (!pasa(r)) continue
+        const k = `${r.nro}|${r.f}`
+        const x = m.get(k)
+        if (x) x.cant += r.cant
+        else m.set(k, { f: r.f, nro: r.nro, cant: r.cant })
+      }
+      const l = [...m.values()].sort(desc)
+      return { total: l.reduce((t, x) => t + x.cant, 0), n: l.length, filas: l.slice(0, COMPRAS_SV_FILAS) }
+    }
+    return {
+      estado: 'listo', leido: new Date(d.en).toISOString(),
+      pedidos: {
+        total: { ped: listaOc.reduce((t, o) => t + o.ped, 0), pend: listaOc.reduce((t, o) => t + o.pend, 0) }, n: listaOc.length,
+        filas: listaOc.slice(0, COMPRAS_SV_FILAS).map((o) => ({ ...o, skus: o.skus.slice(0, 300) })),
+      },
+      remitos: {
+        total: [...bases.values()].reduce((t, b) => t + b.cant, 0),
+        bases: [...bases.values()].sort((a, b) => b.cant - a.cant).map((b) => ({
+          base: b.base, cant: b.cant,
+          fechas: [...b.fechas.entries()].map(([f, cant]) => ({ f, cant })).sort(desc).slice(0, COMPRAS_SV_FILAS),
+        })),
+      },
+      cancel: porNro(d.cancel),
+      fallas: porNro(d.fallas),
+    }
+  }
+
   const DIMS_SV = ['local', 'prov', 'mat', 'col', 'grupo', 'tal', 'gen', 'flia', 'linea', 'temp']
   /**
    * accion 'stock_venta' (Compras > Stock y venta, páginas VENTAS/STOCK, STOCK y VENTA DETALLADO del PBI):
@@ -1160,7 +1245,18 @@ function crear(deps) {
     // los artículos tildados siempre van, aunque queden fuera del top
     const artSel = sel.find(([d]) => d === 'art')?.[1]
     lista = [...lista.slice(0, top), ...(artSel ? lista.slice(top).filter((a) => artSel.has(arts[a.ai])) : [])]
+    // Compras del artículo: filtros de artículo + todo lo tildado salvo locales (con color y talle del renglón)
+    const selCompras = sel.filter(([d]) => d !== 'local')
+    const compras = body?.compras === true
+      ? await comprasStockVenta((r) => {
+        if (!artOk(r.ai)) return false
+        if (!selCompras.length) return true
+        const inf = info(r.ai)
+        return selCompras.every(([d, v]) => v.has(d === 'col' ? r.col : d === 'tal' ? r.tal : d === 'art' ? arts[r.ai] : inf[POS[d]]))
+      }).catch((e) => ({ estado: 'error', error: e.message }))
+      : undefined
     return {
+      ...(compras ? { compras } : {}),
       estado: 'listo', desde: q.desde, hasta: q.hasta, stock_al: new Date(f.en).toISOString(), con_transito: f.tra.some((v) => v > 0),
       kpis: { stock: tot.stock, tra: tot.tra, unid: tot.unid, monto: Math.round(tot.monto) },
       por: salida,

@@ -109,6 +109,23 @@ export type DimSelSV = DimSV | 'art'
 export interface FilaSV { cod: string; nom: string; stock: number; tra: number; unid: number; monto: number }
 export interface SkuSV { col: string; coln: string; tal: string; stock: number; tra: number; unid: number }
 export interface ArtSV { cod: string; nom: string; prov: string; stock: number; tra: number; unid: number; monto: number; skus: SkuSV[] }
+/** Bloque «Compras del artículo» de Stock y venta (pedidos de compra, ingresos, cancelaciones INDO y fallas) */
+export interface MovCompraSV { f: string; nro: string; cant: number }
+export interface OcSV {
+  f: string; num: number; obs: string; prov: string; ped: number; pend: number
+  skus: { art: string; col: string; tal: string; ped: number; pend: number }[]
+}
+export type ComprasSV =
+  | { estado: 'calculando' }
+  | { estado: 'error'; error: string }
+  | {
+      estado: 'listo'
+      leido: string
+      pedidos: { total: { ped: number; pend: number }; n: number; filas: OcSV[] }
+      remitos: { total: number; bases: { base: string; cant: number; fechas: { f: string; cant: number }[] }[] }
+      cancel: { total: number; n: number; filas: MovCompraSV[] }
+      fallas: { total: number; n: number; filas: MovCompraSV[] }
+    }
 export type StockVenta =
   | { estado: 'calculando'; desde: string }
   | {
@@ -125,6 +142,8 @@ export type StockVenta =
       fallidas: { base: string; error: string | null }[]
       locales: { cod: string; nom: string }[]
       opciones?: Record<DimFiltro, OpcionFiltro[]> | null
+      /** solo si se pidió compras (pantalla de Compras) */
+      compras?: ComprasSV
     }
 export const pedirStockVenta = (
   p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'filtros' | 'camino'> & {
@@ -133,6 +152,8 @@ export const pedirStockVenta = (
     opciones?: boolean
     /** lo tildado en las tarjetas: cada tarjeta respeta lo de las otras (filtro cruzado) */
     sel?: Partial<Record<DimSelSV, string[]>>
+    /** sumar el bloque de compras (solo Compras › Stock y venta) */
+    compras?: boolean
   },
   signal?: AbortSignal,
 ) => postAnalisis<StockVenta>({ modo: 'stock_venta', ...p }, signal)
