@@ -11,6 +11,11 @@
 - Solo busca lo escrito (no carga todo al entrar). Una columna color y otra talle; color como `02 NEGRO`; fondo alterno al cambiar de color; tilde "sin stock"; talles ordenados por tamaño.
 - Permiso `mayorista.articulos.view`.
 
+## F12 Consulta dentro de Mi repo (10/12/2026, maqueta `mockups/mi-repo-f12.html`)
+- `src/components/ConsultaArticuloHoja.tsx`: hoja de abajo con stock MITO por color × talle (colores uno abajo del otro), en pedidos, material · grupo y ubicación del Mapeo depósito. **Sin precio.** Usa `consultarArticulos` (misma vista que el F12); el endpoint `/api/sql/<vista>` solo pide sesión y `mapeo_deposito` ya deja leer con `mayorista.repos_piso`: no hizo falta SQL.
+- Quién: admin o quien tiene `mayorista.repos_piso`, menos los legajos de Depósito Indo (`veF12` en `MiRepo.tsx`). Botón **F12 Consulta** en la cabecera de Mi repo, chico al lado de «Mis repos» en la repo abierta y en el armado (`ArmadoPedido` prop `alConsultar`), y tecla **F12**. Esc cierra.
+- Etiqueta escaneada `ART!COLOR!TALLE` o `ART%CCTALLE`: busca el artículo y resalta la celda. Lo que se consulta no suma al armado.
+
 ## F12 Consulta artículos INDO (`/deposito/consulta-articulos`, 20/11/2026)
 - Pantalla propia de Depósito (`ConsultaArticulosIndo.tsx`, permiso `deposito.view`), copia del F12 del mayorista: misma búsqueda y tabla, pero stock de **DRAGONFISH_INDOD** (`vw_ARTICULOS_INDOD`, `sql/vw_ARTICULOS_INDOD.sql`), columna **Caja** (Mapeo de cajas, `cajasDeArticulos`) y dos precios **Lista 1** y **Lista 4**.
 - Los precios NO están en la vista: calcularlos ahí (ROW_NUMBER u OUTER APPLY sobre ~630 000 filas de PRECIOAR por el linked server) hacía tardar la búsqueda por nombre más de 15 s. Se piden aparte por artículo a `vw_PRECIOS_INDOD` (filtro `ARTICULO =` que viaja a Dragon, 6 en paralelo) y `preciosIndo()` elige el vigente (color o general, FECHAVIG más nueva). Lib: `consultarArticulos(q, { indo: true })` en `articulosConsulta.ts`.

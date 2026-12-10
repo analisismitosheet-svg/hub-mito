@@ -8,6 +8,7 @@ import BackButton from '@/components/BackButton'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import ScannerCamara from '@/components/ScannerCamara'
 import ArmadoPedido from '@/components/ArmadoPedido'
+import ConsultaArticuloHoja, { BotonConsultaF12 } from '@/components/ConsultaArticuloHoja'
 import AvisosCelular from '@/components/AvisosCelular'
 import { Link, Navigate } from 'react-router-dom'
 import MotivoPausaDialog, { nombreMotivoPausa, type MotivoPausa } from '@/components/MotivoPausa'
@@ -130,7 +131,22 @@ function filaDe<T>(data: unknown): T | null {
 }
 
 export default function MiRepo() {
-  const { perfil, soloPiso, isAdmin, esLegajo, veMiRepoDeposito } = useAuth()
+  const { perfil, soloPiso, isAdmin, esLegajo, veMiRepoDeposito, permisos } = useAuth()
+  // F12 Consulta dentro de Mi repo: legajos del piso de Mayorista (y el admin), no los de Depósito Indo
+  const veF12 = isAdmin || (permisos.has('mayorista.repos_piso') && !(esLegajo && perfil?.ubicacion === 'DEPOSITO INDO'))
+  const [consultaF12, setConsultaF12] = useState(false)
+  useEffect(() => {
+    if (!veF12) return
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'F12') return
+      e.preventDefault()
+      setConsultaF12((v) => !v)
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [veF12])
+  const abrirF12 = veF12 ? () => setConsultaF12(true) : undefined
+  const hojaF12 = consultaF12 && veF12 ? <ConsultaArticuloHoja alCerrar={() => setConsultaF12(false)} /> : null
   // El administrador (con su cuenta común) ve TODOS los repos, solo para consultar
   const modoAdmin = isAdmin && !esLegajo
   // Rol deposito sin legajo: Mi repo es solo la lista de transferencias de Depósito Indo
@@ -1050,7 +1066,9 @@ export default function MiRepo() {
           miembros={miembrosSel}
           alVolver={() => setSelArmado(null)}
           alCambiar={() => void cargarArmados()}
+          alConsultar={abrirF12}
         />
+        {hojaF12}
       </Layout>
     )
   }
@@ -1081,12 +1099,13 @@ export default function MiRepo() {
           >
             <ScanLine size={24} aria-hidden />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="font-display text-xl font-bold text-ink sm:text-2xl">Mi repo</h1>
             <p className="truncate text-sm text-sub">
               {empleadoNombre ?? 'Tus locales asignados'}
             </p>
           </div>
+          {abrirF12 && <BotonConsultaF12 onClick={abrirF12} />}
         </div>
       )}
 
@@ -1271,12 +1290,15 @@ export default function MiRepo() {
       {/* ---------- Repo abierto ---------- */}
       {asignacionSel && progresoSel && (
         <div className="space-y-3 pb-4">
-          <button
-            onClick={cerrarRepo}
-            className="-ml-1 inline-flex min-h-[2.5rem] items-center gap-1 px-1 text-sm font-medium text-sub transition hover:text-ink"
-          >
-            <ChevronRight size={16} aria-hidden className="rotate-180" /> {modoAdmin ? 'Todos los repos' : 'Mis repos'}
-          </button>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              onClick={cerrarRepo}
+              className="-ml-1 inline-flex min-h-[2.5rem] items-center gap-1 px-1 text-sm font-medium text-sub transition hover:text-ink"
+            >
+              <ChevronRight size={16} aria-hidden className="rotate-180" /> {modoAdmin ? 'Todos los repos' : 'Mis repos'}
+            </button>
+            {abrirF12 && <BotonConsultaF12 chico onClick={abrirF12} />}
+          </div>
 
           {modoAdmin && (
             <p className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-400">
@@ -1634,6 +1656,7 @@ export default function MiRepo() {
           }}
         />
       )}
+      {hojaF12}
     </Layout>
   )
 }

@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import ScannerCamara from '@/components/ScannerCamara'
 import ConfirmDialog from '@/components/ConfirmDialog'
+import { BotonConsultaF12 } from '@/components/ConsultaArticuloHoja'
 import MotivoPausaDialog, { nombreMotivoPausa, type MotivoPausa } from '@/components/MotivoPausa'
 import { useAuth } from '@/context/AuthContext'
 import { avisarFaltantes, avisarPausa } from '@/lib/push'
@@ -55,11 +56,13 @@ interface Props {
   /** Corte «todo junto» (sql/cortes_pedir_armado.sql): todas las bolsas del grupo, la primera es `armado` */
   miembros?: Armado[]
   alVolver: () => void
+  /** Legajos de Mayorista: abre el F12 Consulta (lo maneja Mi repo) */
+  alConsultar?: () => void
   /** Avisá al padre que cambió algo (para que refresque el estado del pedido). */
   alCambiar: () => void
 }
 
-export default function ArmadoPedido({ armado, miembros, alVolver, alCambiar }: Props) {
+export default function ArmadoPedido({ armado, miembros, alVolver, alCambiar, alConsultar }: Props) {
   const { perfil } = useAuth()
   const P = PRIORIDADES[armado.prioridad] ?? PRIORIDADES.normal
   const terminado = armado.estado === 'hecho'
@@ -512,12 +515,15 @@ export default function ArmadoPedido({ armado, miembros, alVolver, alCambiar }: 
 
   return (
     <div className="space-y-3 pb-4">
-      <button
-        onClick={alVolver}
-        className="-ml-1 inline-flex min-h-[2.5rem] items-center gap-1 px-1 text-sm font-medium text-sub transition hover:text-ink"
-      >
-        <ChevronRight size={16} aria-hidden className="rotate-180" /> Mis repos
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          onClick={alVolver}
+          className="-ml-1 inline-flex min-h-[2.5rem] items-center gap-1 px-1 text-sm font-medium text-sub transition hover:text-ink"
+        >
+          <ChevronRight size={16} aria-hidden className="rotate-180" /> Mis repos
+        </button>
+        {alConsultar && <BotonConsultaF12 chico onClick={alConsultar} />}
+      </div>
 
       {/* Prioridad del pedido */}
       <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
