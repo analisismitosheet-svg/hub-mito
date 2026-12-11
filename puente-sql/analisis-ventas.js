@@ -1931,10 +1931,65 @@ function crear(deps) {
     }
     return { semanas, desde, hasta, arts: out, faltan }
   }
+  /**
+   * Para Planificación por temporada (planificacion.js): venta de una ventana de días (por ejemplo el invierno
+   * 2026: 01/03 a 30/09) de los artículos que pasan `artOk(art)`, en locales + MITO (sin las bases `fuera`).
+   * -> { desde, hasta, meses: ['2026-03', ...], talles: [...] (ordenados), faltan: [días sin leer],
+   *      arts: Map(art -> { unid, monto, mes: number[], tal: Map(idx de talle -> unid), pri, ult }) }
+   * pri / ult = primer y último día con venta (unidades > 0) dentro de la ventana.
+   */
+  async function ventasVentana(desde, hasta, fuera, artOk) {
+    await cargarDisco()
+    const afuera = new Set(locales.map((l, i) => (fuera.has(l) ? i : -1)).filter((i) => i >= 0))
+    const meses = []
+    for (let m = desde.slice(0, 7) + '-01'; m.slice(0, 7) <= hasta.slice(0, 7); m = sumarMeses(m, 1)) meses.push(m.slice(0, 7))
+    const mesIdx = new Map(meses.map((m, i) => [m, i]))
+    const okArt = new Map() // idx de artículo -> bool (cache)
+    const talUsados = new Map() // idx global de talle -> idx de salida (se reordena al final)
+    const out = new Map()
+    const faltan = []
+    for (const d of rango(desde, hasta)) {
+      const r = dias.get(d)
+      if (!r) { faltan.push(d); continue }
+      const k = mesIdx.get(d.slice(0, 7))
+      for (let i = 0; i < r.n; i++) {
+        if (afuera.has(r.l[i])) continue
+        const ai = r.a[i]
+        let ok = okArt.get(ai)
+        if (ok === undefined) { ok = !!artOk(arts[ai]); okArt.set(ai, ok) }
+        if (!ok) continue
+        const art = arts[ai]
+        let x = out.get(art)
+        if (!x) { x = { unid: 0, monto: 0, mes: new Array(meses.length).fill(0), tal: new Map(), pri: null, ult: null }; out.set(art, x) }
+        const c = r.c[i]
+        x.unid += c
+        x.monto += r.m[i]
+        x.mes[k] += c
+        const t = tals[r.t[i]] ?? ''
+        if (t) {
+          if (!talUsados.has(r.t[i])) talUsados.set(r.t[i], -1)
+          x.tal.set(r.t[i], (x.tal.get(r.t[i]) ?? 0) + c)
+        }
+        if (c > 0) {
+          if (!x.pri || d < x.pri) x.pri = d
+          if (!x.ult || d > x.ult) x.ult = d
+        }
+      }
+    }
+    // talles ordenados de chico a grande; los de cada artículo pasan a ese índice
+    const orden = [...talUsados.keys()].sort((a, b) => ordenTalle(tals[a], tals[b]))
+    const nuevo = new Map(orden.map((g, i) => [g, i]))
+    for (const x of out.values()) {
+      const t = new Map()
+      for (const [g, u] of x.tal) t.set(nuevo.get(g), u)
+      x.tal = t
+    }
+    return { desde, hasta, meses, talles: orden.map((g) => tals[g]), arts: out, faltan }
+  }
   const nombreArticulo = (art) => maestro.mapa?.get(art) ?? null
   const nombreProveedor = async () => { await asegurarMaestro(); return maestro }
 
-  return { accion, accionStock, accionCierres, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, accionListado, iniciar, completar, ventasDe, articuloInfo, resumenVentas, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
+  return { accion, accionStock, accionCierres, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, accionListado, iniciar, completar, ventasDe, articuloInfo, resumenVentas, ventasVentana, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
 }
 
 module.exports = { crear, localDe }

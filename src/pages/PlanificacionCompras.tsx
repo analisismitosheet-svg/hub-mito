@@ -4,6 +4,7 @@ import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import { IngresosVuelanContenido } from '@/pages/IngresosVuelan'
+import PlanTemporada from '@/pages/PlanTemporada'
 import {
   ESTADOS, PARAMS_PLAN, PRIOS, calcular, guardarParamProveedor, leerParamProveedores, pedirPlanificacion, porPrioridad,
   type DatosPlan, type EstadoPlan, type Fila, type ParamProveedor, type ParamsPlan, type Prioridad,
@@ -14,6 +15,8 @@ import {
  * Cobertura, rotación, stock de seguridad, punto de pedido y cantidad sugerida por artículo; quiebres,
  * sobrestock, obsoletos, prioridades, oportunidades y resumen ejecutivo con la inversión. Más «Ingresos que
  * vuelan» y la carga de lead time / MOQ / ofertas por proveedor (Dragon no los tiene).
+ * Modo «Por temporada» (?modo=temporada, src/pages/PlanTemporada.tsx): compra de una temporada con la venta real
+ * de la misma temporada del año anterior.
  * Datos: Puente SQL (puente-sql/planificacion.js: Stock valorizado + memoria de Análisis ventas); cálculos en
  * src/lib/planificacion.ts. Maqueta: mockups/compras-planificacion.html. Ver docs/mapa/Planificación de compras.md.
  */
@@ -157,6 +160,42 @@ function FilaProveedor({ cod, nombre, info, p, onGuardado }: {
 
 /* ------------------------------ pantalla ------------------------------ */
 export default function PlanificacionCompras() {
+  const [modo, setModo] = useState<'continua' | 'temporada'>(new URLSearchParams(window.location.search).get('modo') === 'temporada' ? 'temporada' : 'continua')
+  const elegirModo = (m: 'continua' | 'temporada') => {
+    setModo(m)
+    const u = new URL(window.location.href)
+    if (m === 'temporada') u.searchParams.set('modo', 'temporada')
+    else u.searchParams.delete('modo')
+    window.history.replaceState(null, '', u)
+  }
+  const selectorModo = (
+    <div className="inline-flex overflow-hidden rounded-xl border border-line bg-surface text-xs font-semibold" role="tablist" aria-label="Tipo de planificación">
+      {([['continua', 'Reposición continua'], ['temporada', 'Por temporada']] as const).map(([m, t], i) => (
+        <button key={m} type="button" role="tab" aria-selected={modo === m} onClick={() => elegirModo(m)}
+          className={`h-8 px-3 ${modo === m ? 'bg-violet-500/15 text-violet-300' : 'text-sub hover:text-ink'} ${i ? 'border-l border-line' : ''}`}>
+          {t}
+        </button>
+      ))}
+    </div>
+  )
+  if (modo === 'temporada') {
+    return (
+      <Layout>
+        <BackButton />
+        <header className="mb-4 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
+            <ClipboardList size={22} style={{ color: cTitulo }} aria-hidden /> Planificación de compras
+          </h1>
+          {selectorModo}
+        </header>
+        <PlanTemporada />
+      </Layout>
+    )
+  }
+  return <PlanContinua selectorModo={selectorModo} />
+}
+
+function PlanContinua({ selectorModo }: { selectorModo: ReactNode }) {
   const inicial = (new URLSearchParams(window.location.search).get('tab') as Tab) || 'tabla'
   const [tab, setTab] = useState<Tab>(TABS.some(([t]) => t === inicial) ? inicial : 'tabla')
   const [datos, setDatos] = useState<DatosPlan | null>(null)
@@ -299,6 +338,7 @@ export default function PlanificacionCompras() {
         <h1 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
           <ClipboardList size={22} style={{ color: cTitulo }} aria-hidden /> Planificación de compras
         </h1>
+        {selectorModo}
         {datos && <span className="text-xs text-sub/80">Stock del {hora(datos.stock_en)} · venta del {fecha(datos.venta_desde)} al {fecha(datos.venta_hasta)} (12 semanas)</span>}
         <div className="ml-auto flex gap-2">
           <button type="button" disabled={cargando} onClick={() => { forzar.current = true; setVuelta((v) => v + 1) }}

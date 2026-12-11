@@ -66,7 +66,7 @@
  *   POST /          body: { accion: 'factura_local', op: 'datos'|'articulo'|'cliente'|'emitir', local, ... }  (Locales > Facturación)
  *   POST /          body: { accion: 'ingresos_vuelan', ventana?, min?, pct14?, mult?, lt?, rev?, forzar? }
  *                   (Compras > Planificación: ingresos aceptados por los locales que se venden rápido, ver ingresos-vuelan.js)
- *   POST /          body: { accion: 'planificacion_compras', forzar? }
+ *   POST /          body: { accion: 'planificacion_compras', forzar?, temporada?: { desde, hasta, temps } }
  *                   (Compras > Planificación de compras: stock, tránsito, costo y venta de 12 semanas por artículo, ver planificacion.js)
  *   POST /          body: { accion: 'flexxus', consulta: 'ventas'|'saldos'|'asientos'|'balance', desde?, hasta?, forzar? }
  *                   (Administración > Flexxus: Firebird por el servidor vinculado FLEXXUS del SQL local, ver flexxus.js; cache 2 min)
@@ -1669,6 +1669,7 @@ const planificacion = require('./planificacion').crear({
   stockEnCurso: () => stockValorizadoEnCurso,
   refrescarStock: (forzar) => stockValorizado(forzar).catch((e) => console.error('[puente] planificación, stock valorizado:', e.message)),
   resumenVentas: (hasta, semanas, fuera) => analisisVentas.resumenVentas(hasta, semanas, fuera),
+  ventasVentana: (desde, hasta, fuera, artOk) => analisisVentas.ventasVentana(desde, hasta, fuera, artOk),
   asegurarMaestro: () => analisisVentas.asegurarMaestro(),
   nombreArticulo: (art) => analisisVentas.nombreArticulo(art),
   costoArticulo: (art) => analisisVentas.costoArticulo(art),

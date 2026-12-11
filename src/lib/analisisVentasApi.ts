@@ -9,7 +9,7 @@
  *   POST /api/sql/analisis-ventas  body: { modo: 'horario' | 'comparativo' | 'stock_venta' | 'precios' | 'listado', ... }
  *     (lo replicado del Power BI INDONESIA: rango horario, comparativo año contra año, Stock y venta, Histórico de precios;
  *      'comparativo' también con objetivos.ver_todo)
- *   POST /api/sql/analisis-ventas  body: { modo: 'plan', forzar? }
+ *   POST /api/sql/analisis-ventas  body: { modo: 'plan', forzar?, temporada?: { desde, hasta, temps } }
  *     (Compras > Planificación de compras: stock, tránsito, costo y venta de 12 semanas por artículo)
  *     -> lo que arma el Puente SQL (accion 'analisis_ventas', puente-sql/analisis-ventas.js): KPIs, serie,
  *        día de la semana, tabla «Abrir por», ticket promedio del año y Marcas vs Zimith/Captain Fin.
@@ -113,6 +113,7 @@ export default async function handler(req: Req, res: Res) {
     // Compras > Planificación de compras (accion 'planificacion_compras', puente-sql/planificacion.js)
     accion: 'planificacion_compras',
     forzar: body.forzar === true,
+    temporada: body.temporada, // Planificación por temporada: { desde, hasta, temps } (lo valida el puente)
   } : body.modo === 'vuelan' ? {
     // Compras > Ingresos que vuelan (accion 'ingresos_vuelan', puente-sql/ingresos-vuelan.js)
     accion: 'ingresos_vuelan',
