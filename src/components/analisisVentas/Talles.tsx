@@ -14,7 +14,6 @@ import { pedirTalles, type DimTalles, type PedidoAnalisis, type Talles as DatosT
 const PALETA = ['#a78bfa', '#38bdf8', '#22c55e', '#f59e0b', '#f472b6', '#2dd4bf', '#f87171', '#84cc16', '#fb923c', '#e879f9', '#60a5fa', '#facc15', '#94a3b8']
 const nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
 const num = (n: number) => nf.format(Math.round(n))
-const corto = (n: number) => (Math.abs(n) >= 1e4 ? `${(n / 1e3).toLocaleString('es-AR', { maximumFractionDigits: 1 })} k` : num(n))
 const dec = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })
 
 type Metrica = 'venta' | 'stock' | 'cob'
@@ -144,7 +143,7 @@ export default function Talles({
     return { v, s: st, c, pv: fs.reduce((a, f) => a + f.pv, 0), ps: fs.reduce((a, f) => a + f.ps, 0) }
   }, [tabla, elegidos, hayEleccion])
 
-  const fmtV = (v: number) => (met === 'cob' ? dec(v) : pctCurva ? `${v.toLocaleString('es-AR', { maximumFractionDigits: 0 })} %` : corto(v))
+  const fmtV = (v: number) => (met === 'cob' ? dec(v) : pctCurva ? `${v.toLocaleString('es-AR', { maximumFractionDigits: 0 })} %` : num(v))
 
   // gráfico
   const W = 1300, H = 300, P = { l: 58, r: 40, t: 16, b: 26 }
@@ -379,8 +378,8 @@ function VentaStock({ puntos, js, gran, talles, colores }: {
           {[0, 1, 2, 3, 4].map((k) => (
             <g key={k}>
               <line x1={P.l} x2={W - P.r} y1={yS((mxS * k) / 4)} y2={yS((mxS * k) / 4)} stroke="currentColor" className="text-line" />
-              <text x={P.l - 6} y={yS((mxS * k) / 4) + 4} fontSize="10" textAnchor="end" className="fill-sub">{corto((mxS * k) / 4)}</text>
-              <text x={W - P.r + 6} y={yV((mxV * k) / 4) + 4} fontSize="10" className="fill-sub">{corto((mxV * k) / 4)}</text>
+              <text x={P.l - 6} y={yS((mxS * k) / 4) + 4} fontSize="10" textAnchor="end" className="fill-sub">{num((mxS * k) / 4)}</text>
+              <text x={W - P.r + 6} y={yV((mxV * k) / 4) + 4} fontSize="10" className="fill-sub">{num((mxV * k) / 4)}</text>
             </g>
           ))}
           <text x={P.l - 6} y={yTop - 8} fontSize="9" textAnchor="end" fontWeight="800" className="fill-sub">STOCK</text>

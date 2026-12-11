@@ -69,6 +69,8 @@ interface Linea {
 /** soloUnidades: Análisis unidades (sin el selector de métrica: siempre unidades) */
 export default function EvolucionAnios({ anios, color, soloUnidades = false }: { anios: VentaAnio[] | undefined; color: string; soloUnidades?: boolean }) {
   const [metrica, setMetrica] = useState<Metrica>(soloUnidades ? 'unid' : 'monto')
+  // Análisis unidades: las unidades completas (28.345), no «28 k»
+  const fmtM = (v: number, m: Metrica) => (soloUnidades ? nf.format(Math.round(v)) : fmt(v, m))
   const [gran, setGran] = useState<Gran>('mes')
   const [apagados, setApagados] = useState<Set<number>>(new Set())
   const [acum, setAcum] = useState(false)
@@ -198,7 +200,7 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
             return (
               <g key={k}>
                 <line x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} stroke="currentColor" className="text-line" />
-                <text x={P.l - 6} y={y(v) + 4} fontSize="10" textAnchor="end" className="fill-sub">{fmt(v, metrica)}</text>
+                <text x={P.l - 6} y={y(v) + 4} fontSize="10" textAnchor="end" className="fill-sub">{fmtM(v, metrica)}</text>
               </g>
             )
           })}
@@ -235,7 +237,7 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
                       {(gran === 'mes' || hueco || sobre === i) && (
                         <circle cx={x(i)} cy={y(v)} r={hueco ? 4.5 : 3.2} fill={hueco ? 'var(--paper, #050508)' : l.color} stroke={l.color} strokeWidth="1.8" />
                       )}
-                      {conValores && <text x={x(i)} y={y(v) - 8} fontSize="9.5" textAnchor="middle" fontWeight="700" fill={l.color}>{fmt(v, metrica)}</text>}
+                      {conValores && <text x={x(i)} y={y(v) - 8} fontSize="9.5" textAnchor="middle" fontWeight="700" fill={l.color}>{fmtM(v, metrica)}</text>}
                     </g>
                   )
                 })}
@@ -257,7 +259,7 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
                     <i className="inline-block h-2 w-2 rounded-full" style={{ background: l.color }} />{l.anio}
                     {parcial && <span className="text-sub">(al {corteTxt(anios.find((z) => z.anio === l.anio)?.hasta ?? '')})</span>}
                   </span>
-                  <span>{fmt(valor(t, metrica), metrica)} <Var v={comparar(l, sobre)} /></span>
+                  <span>{fmtM(valor(t, metrica), metrica)} <Var v={comparar(l, sobre)} /></span>
                 </div>
               )
             })}
@@ -270,13 +272,13 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
         <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
           <div className="rounded-xl border border-line px-3 py-2">
             <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-sub">{resumen.cur.anio} al {corteTxt(resumen.corte)}</div>
-            <div className="text-lg font-extrabold tabular-nums text-ink">{fmt(valor(resumen.a, metrica), metrica)}</div>
+            <div className="text-lg font-extrabold tabular-nums text-ink">{fmtM(valor(resumen.a, metrica), metrica)}</div>
             {resumen.prev && <div className="text-[11px]"><Var v={pct(valor(resumen.a, metrica), valor(resumen.b, metrica))} /> <span className="text-sub">vs {resumen.prev.anio} mismo día</span></div>}
           </div>
           {resumen.prev && (
             <div className="rounded-xl border border-line px-3 py-2">
               <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-sub">{resumen.prev.anio} completo</div>
-              <div className="text-lg font-extrabold tabular-nums text-ink">{fmt(valor(resumen.totPrev, metrica), metrica)}</div>
+              <div className="text-lg font-extrabold tabular-nums text-ink">{fmtM(valor(resumen.totPrev, metrica), metrica)}</div>
               {resumen.totPrev2 && <div className="text-[11px]"><Var v={pct(valor(resumen.totPrev, metrica), valor(resumen.totPrev2, metrica))} /> <span className="text-sub">vs {resumen.prev.anio - 1}</span></div>}
             </div>
           )}
