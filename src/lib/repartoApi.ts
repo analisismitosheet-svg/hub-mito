@@ -14,7 +14,8 @@
  * (RPC reparto_cargar_transferencias); lo que sale de MITO va a Dragon como pedido de venta
  * (API REST de Dragon, solo altas). Nunca se escribe directo en el SQL Server.
  *
- * Cuelga del router api/sql/[ruta].ts (tope de funciones de Vercel). Permiso: transferencias.import.
+ * Cuelga del router api/sql/[ruta].ts (tope de funciones de Vercel). Permiso: transferencias.import
+ * (o transferencias.reparto; el GET de opciones también tiendanube.view, para los nombres en Ventas web).
  */
 
 import { postAlPuente } from './puenteRetry.js'
@@ -35,6 +36,8 @@ type Res = {
 const PERMISO = 'transferencias.import'
 /** Reparto manual sin el resto de Transferencias (rol mayorista): ver, cargar el lote y los pedidos en Dragon */
 const PERMISO_REPARTO = 'transferencias.reparto'
+/** Ventas web usa solo los nombres de los filtros (GET sin ?articulos): proveedor, línea, grupo… */
+const PERMISO_VENTAS_WEB = 'tiendanube.view'
 
 /** URL efectiva del Puente: la guardada en sql_conexion, si no el env (igual que repoDiariaApi). */
 async function urlDestino(): Promise<string> {
@@ -62,7 +65,9 @@ export default async function handler(req: Req, res: Res) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
 
   const token = tokenDe(req.headers.authorization as string | undefined)
-  if (!token || !(await autorizado(token, [PERMISO, PERMISO_REPARTO]))) return res.status(401).json({ error: 'No autorizado' })
+  const soloNombres = req.method === 'GET' && !req.query.articulos
+  const permisos = soloNombres ? [PERMISO, PERMISO_REPARTO, PERMISO_VENTAS_WEB] : [PERMISO, PERMISO_REPARTO]
+  if (!token || !(await autorizado(token, permisos))) return res.status(401).json({ error: 'No autorizado' })
 
   const destino = await urlDestino()
   if (!destino) return res.status(500).json({ error: 'Falta configurar la URL del Puente SQL' })
