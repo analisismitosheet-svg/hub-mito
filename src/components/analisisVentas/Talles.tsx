@@ -220,7 +220,13 @@ export default function Talles({
             {hayEleccion && <button type="button" className="text-sky-400 underline" onClick={() => setElegidos(new Set())}>Ver todos</button>}
             <button type="button" className="text-sky-400 underline" onClick={() => setElegidos(new Set(series.map((_, j) => j).filter((j) => !elegidos.has(j))))}>Invertir</button>
           </div>
-          {vista === 'vs' && <VentaStock puntos={listo.puntos} js={hayEleccion ? [...elegidos].sort((a, b) => a - b) : listo.talles.map((_, j) => j)} gran={listo.gran}
+          {vista === 'vs' && dim === 'total' && !hayEleccion && (() => {
+            // «Total talles» sin talles elegidos: una sola línea de stock y una de venta con la suma de todos
+            const suma = (arr: (number | null)[]) => (arr.every((v) => v == null) ? null : arr.reduce<number>((a, v) => a + (v ?? 0), 0))
+            const puntos = listo.puntos.map((p) => ({ ...p, venta: [suma(p.venta)], stock: [suma(p.stock)] }))
+            return <VentaStock puntos={puntos} js={[0]} gran={listo.gran} talles={['Total']} colores={['#f59e0b']} total />
+          })()}
+          {vista === 'vs' && !(dim === 'total' && !hayEleccion) && <VentaStock puntos={listo.puntos} js={hayEleccion ? [...elegidos].sort((a, b) => a - b) : listo.talles.map((_, j) => j)} gran={listo.gran}
             talles={listo.talles} colores={series.map((x) => x.color)} />}
           {vista === 'talle' && <div className="relative">
             <svg viewBox={`0 0 ${W} ${H}`} className="h-[300px] w-full" preserveAspectRatio="none" onMouseLeave={() => setSobre(null)}>
@@ -357,14 +363,18 @@ export default function Talles({
  * Por cada talle elegido, su stock al cierre (línea llena, eje izq.) y su venta (punteada, eje der.), del color del talle.
  * No suma talles: cada uno tiene sus dos líneas.
  */
-function VentaStock({ puntos, js, gran, talles, colores }: {
+function VentaStock({ puntos, js, gran, talles, colores, total = false }: {
   puntos: { lab: string; desde: string; hasta: string; cierre: string; venta: (number | null)[]; stock: (number | null)[] }[]
   js: number[]
   gran: 'mes' | 'sem' | 'dia'
   talles: string[]
   colores: string[]
+  /** suma de todos los talles: stock ámbar y venta verde, las dos llenas (como «Stock a fecha vs venta») */
+  total?: boolean
 }) {
   const [sobre, setSobre] = useState<number | null>(null)
+  const cS = (j: number) => (total ? '#f59e0b' : colores[j])
+  const cV = (j: number) => (total ? '#a3e635' : colores[j])
   const n = puntos.length
   const unidad = gran === 'mes' ? 'meses' : gran === 'sem' ? 'semanas' : 'días'
   const W = 1300, H = 320, P = { l: 58, r: 58, t: 22, b: 26 }
@@ -382,9 +392,9 @@ function VentaStock({ puntos, js, gran, talles, colores }: {
   return (
     <div>
       <div className="mb-1 flex flex-wrap items-center gap-3 text-[11px] text-sub">
-        <span><svg width="22" height="6" className="mr-1 inline align-middle"><line x1="0" x2="22" y1="3" y2="3" stroke="currentColor" strokeWidth="2.6" /></svg>Stock al cierre (eje izq.)</span>
-        <span><svg width="22" height="6" className="mr-1 inline align-middle"><line x1="0" x2="22" y1="3" y2="3" stroke="currentColor" strokeWidth="2" strokeDasharray="5 3" /></svg>Venta (eje der.)</span>
-        <span>Cada talle con su color.{muchos ? ' Con muchos talles se vuelve difícil de leer: elegí algunos arriba.' : ''}</span>
+        <span><svg width="22" height="6" className="mr-1 inline align-middle"><line x1="0" x2="22" y1="3" y2="3" stroke={total ? '#f59e0b' : 'currentColor'} strokeWidth="2.6" /></svg>Stock al cierre (eje izq.)</span>
+        <span><svg width="22" height="6" className="mr-1 inline align-middle"><line x1="0" x2="22" y1="3" y2="3" stroke={total ? '#a3e635' : 'currentColor'} strokeWidth={total ? 2.6 : 2} strokeDasharray={total ? undefined : '5 3'} /></svg>Venta (eje der.)</span>
+        <span>{total ? 'Suma de todos los talles. Tocá talles arriba para verlos por separado.' : `Cada talle con su color.${muchos ? ' Con muchos talles se vuelve difícil de leer: elegí algunos arriba.' : ''}`}</span>
       </div>
       <div className="relative">
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full" onMouseLeave={() => setSobre(null)}
@@ -408,18 +418,18 @@ function VentaStock({ puntos, js, gran, talles, colores }: {
           {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={yTop} y2={yBot} stroke="currentColor" className="text-sub" strokeDasharray="3 3" opacity=".5" />}
           {js.map((j) => (
             <g key={j}>
-              <polyline points={linea((jj, i) => puntos[i].stock[jj], j, yS)} fill="none" stroke={colores[j]} strokeWidth="2.6" strokeLinejoin="round" />
-              <polyline points={linea((jj, i) => puntos[i].venta[jj], j, yV)} fill="none" stroke={colores[j]} strokeWidth="2" strokeDasharray="6 4" strokeLinejoin="round" />
+              <polyline points={linea((jj, i) => puntos[i].stock[jj], j, yS)} fill="none" stroke={cS(j)} strokeWidth="2.6" strokeLinejoin="round" />
+              <polyline points={linea((jj, i) => puntos[i].venta[jj], j, yV)} fill="none" stroke={cV(j)} strokeWidth={total ? 2.6 : 2} strokeDasharray={total ? undefined : '6 4'} strokeLinejoin="round" />
               {n <= 24 && puntos.map((q, i) => (
                 <g key={i}>
-                  {q.stock[j] != null && <circle cx={x(i)} cy={yS(q.stock[j] as number)} r="3.2" fill={colores[j]} />}
-                  {q.venta[j] != null && <circle cx={x(i)} cy={yV(q.venta[j] as number)} r="3.2" fill="var(--surface-solid)" stroke={colores[j]} strokeWidth="1.8" />}
+                  {q.stock[j] != null && <circle cx={x(i)} cy={yS(q.stock[j] as number)} r="3.2" fill={cS(j)} />}
+                  {q.venta[j] != null && <circle cx={x(i)} cy={yV(q.venta[j] as number)} r="3.2" fill={total ? cV(j) : 'var(--surface-solid)'} stroke={cV(j)} strokeWidth="1.8" />}
                 </g>
               ))}
               {(() => {
                 let u = n - 1
                 while (u >= 0 && puntos[u].stock[j] == null) u--
-                return u >= 0 && !muchos ? <text x={x(u) + 5} y={yS(puntos[u].stock[j] as number) + 3} fontSize="10" fontWeight="800" fill={colores[j]}>{talles[j]}</text> : null
+                return u >= 0 && !muchos && !total ? <text x={x(u) + 5} y={yS(puntos[u].stock[j] as number) + 3} fontSize="10" fontWeight="800" fill={colores[j]}>{talles[j]}</text> : null
               })()}
             </g>
           ))}
