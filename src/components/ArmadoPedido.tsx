@@ -551,7 +551,7 @@ export default function ArmadoPedido({ armado, miembros, alVolver, alCambiar, al
               {tituloArmado({ ...armado, miembros: bolsas ?? undefined })}
             </span>
             <span className="flex flex-wrap items-center gap-1.5 text-xs text-sub">
-              <span className="truncate">{bolsas ? `${bolsas.length} bolsas, una por cliente` : armado.cliente_nombre || armado.cliente || 'Cliente'}</span>
+              <span className="truncate">{bolsas ? `${bolsas.length} bolsas, una por cliente` : armado.corte_articulo ? armado.cliente_nombre || armado.cliente || 'Cliente' : `Pedido N° ${nroDePedido(armado)}`}</span>
               {armado.aceptado_nombre && (
                 <span className="rounded-md bg-line px-1.5 py-px text-[11px] font-semibold text-ink">
                   {armado.aceptado_legajo ? `#${armado.aceptado_legajo} ` : ''}

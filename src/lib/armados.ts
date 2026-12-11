@@ -165,8 +165,18 @@ export function juntarCortes<T extends Armado>(lista: T[]): (T & { miembros?: T[
   return out
 }
 
-/** «Corte ZH265706» / «Pedido N° 10032» */
-export const tituloArmado = (a: Pick<Armado, 'pedido_numero' | 'pedido_codigo' | 'corte_articulo'> & { miembros?: unknown[] }): string =>
+/** «GPAZD · Nombre del cliente» (o «Pedido N° 10032» si el armado no trae cliente). */
+export const clienteDeArmado = (a: Pick<Armado, 'pedido_numero' | 'pedido_codigo' | 'cliente' | 'cliente_nombre'>): string => {
+  const cod = (a.cliente ?? '').trim()
+  const nom = (a.cliente_nombre ?? '').trim()
+  if (cod && nom && cod.toUpperCase() !== nom.toUpperCase()) return `${cod} · ${nom}`
+  return cod || nom || `Pedido N° ${nroDePedido(a)}`
+}
+
+/** «Corte ZH265706» / «GPAZD · Nombre del cliente» */
+export const tituloArmado = (
+  a: Pick<Armado, 'pedido_numero' | 'pedido_codigo' | 'corte_articulo' | 'cliente' | 'cliente_nombre'> & { miembros?: unknown[] },
+): string =>
   a.corte_articulo
     ? `Corte ${a.corte_articulo}${a.miembros && a.miembros.length > 1 ? ` · ${a.miembros.length} clientes` : ''}`
-    : `Pedido N° ${nroDePedido(a)}`
+    : clienteDeArmado(a)

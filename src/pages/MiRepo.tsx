@@ -911,7 +911,10 @@ export default function MiRepo() {
     const av = avs.length
       ? avs.reduce((t, x) => ({ lineas: t.lineas + x.lineas, lineasOk: t.lineasOk + x.lineasOk, unidades: t.unidades + x.unidades, unidadesOk: t.unidadesOk + x.unidadesOk }))
       : undefined
-    const clientes = miembros.map((m) => m.cliente_nombre || m.cliente || 'Cliente').join(' · ')
+    // El título ya dice el cliente: abajo va el N° de pedido (en un corte, los clientes de las bolsas)
+    const clientes = a.corte_articulo
+      ? miembros.map((m) => m.cliente_nombre || m.cliente || 'Cliente').join(' · ')
+      : `Pedido N° ${nroDePedido(a)}`
     const mio = a.estado === 'aceptado'
     const pct = av && av.unidades > 0 ? Math.round((av.unidadesOk / av.unidades) * 100) : 0
 
