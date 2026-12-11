@@ -142,6 +142,25 @@
     </div>
   </div>
 
+  <!-- ===== Talles ===== -->
+  <div class="card">
+    <div class="row between" style="margin-bottom:8px">
+      <div class="row">
+        <h3>Talles · venta y stock en el tiempo</h3>
+        <select id="tLinea"><option value="rem">Remeras</option><option value="jean">Jeans</option><option value="zap">Zapatillas</option></select>
+      </div>
+      <div class="row">
+        <div class="seg" id="tMet"><button data-m="venta" class="on">Venta</button><button data-m="stock">Stock</button><button data-m="cob">Semanas de stock</button></div>
+        <div class="seg" id="tVal"><button data-v="u" class="on">Unidades</button><button data-v="p">% de la curva</button></div>
+        <div class="seg" id="tGran"><button data-g="mes" class="on">Meses</button><button data-g="sem">Semanas</button></div>
+      </div>
+    </div>
+    <div class="legend" id="tLeg" style="margin-bottom:4px"></div>
+    <svg id="tEvo" width="100%" height="250" viewBox="0 0 900 250" preserveAspectRatio="none"></svg>
+    <div class="scroll" style="margin-top:10px"><table id="tTabla"></table></div>
+    <div class="sub small" style="margin-top:8px">Tocá un talle en la leyenda o en la tabla para resaltarlo. Curva de venta vs curva de stock: si un talle vende más % del que tiene en stock (diferencia en rojo) se está quedando corto; si tiene más stock que venta (ámbar), sobra. Stock = al cierre de cada mes / domingo (como el cuadro Stock a fecha vs venta). Respeta período y filtros de arriba; el gráfico muestra los últimos 12 meses.</div>
+  </div>
+
   <!-- ===== Marcas vs MITO ===== -->
   <div class="card">
     <div class="row between" style="margin-bottom:10px">
@@ -184,7 +203,8 @@
     • Usa los mismos datos que Análisis ventas (memoria del puente en D:\memoria ia), así que no suma carga al SQL ni hace falta reiniciar el puente si no se agrega nada nuevo.<br/>
     • <b>Unidades netas</b> = <code>FCANT × SIGNOMOV</code> de TFC/FEN/FCV menos TNC/CEN/NCV. <b>Vendidas</b> = solo las facturas; <b>Devueltas</b> = solo las notas de crédito (en positivo).<br/>
     • <b>Prom. por día</b> = netas / días del período. <b>Unid. por ticket</b> = netas / tickets de venta distintos. <b>Artículos distintos</b> = códigos con al menos una unidad neta vendida.<br/>
-    • <b>Stock hoy</b> y <b>semanas de stock</b> como en Análisis ventas (último stock valorizado, todas las bases). Ningún número en pesos en toda la pantalla.
+    • <b>Stock hoy</b> y <b>semanas de stock</b> como en Análisis ventas (último stock valorizado, todas las bases). Ningún número en pesos en toda la pantalla.<br/>
+    • <b>Talles</b>: lo único que pide trabajo nuevo en el puente. Hoy la memoria guarda la venta por artículo, sin talle, y el stock a fecha también es por artículo. Hay que sumar el talle (de la COMB) a la venta guardada y a los cierres de stock; el primer armado del historial va a tardar más.
   </div>
 </div>
 <div class="tt" id="tt"></div>
@@ -276,6 +296,85 @@ const ins = [
   ['◆', 'var(--violet)', 'rgba(167,139,250,.15)', `<b>Remeras y Bermudas</b> son el 41 % de las unidades; Bermudas con 1,8 semanas de stock (reponer).`],
 ]
 $('#insights').innerHTML = ins.map(([ic, c, bg, t]) => `<div class="ins"><b class="i" style="color:${c};background:${bg}">${ic}</b><div>${t}</div></div>`).join('')
+
+/* ---------- talles ---------- */
+{
+  const CURVAS = {
+    rem: { t: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'], v: [.04, .14, .26, .27, .18, .08, .03], s: [.07, .17, .24, .21, .15, .11, .05], base: 9800 },
+    jean: { t: ['36', '38', '40', '42', '44', '46', '48', '50'], v: [.05, .11, .19, .23, .19, .12, .07, .04], s: [.08, .13, .17, .18, .17, .13, .09, .05], base: 4200 },
+    zap: { t: ['37', '38', '39', '40', '41', '42', '43', '44', '45'], v: [.03, .05, .09, .15, .2, .2, .15, .09, .04], s: [.05, .07, .1, .13, .16, .17, .15, .11, .06], base: 3100 },
+  }
+  const COL = ['#a78bfa', '#38bdf8', '#22c55e', '#f59e0b', '#f472b6', '#2dd4bf', '#f87171', '#84cc16', '#fb923c']
+  const MES12 = ['Dic', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov']
+  const est = [1.75, .8, .72, .85, .9, 1.0, 1.15, 1.2, .95, .92, 1.0, 1.02]
+  let lin = 'rem', met = 'venta', modo = 'u', tg = 'mes', foco = null
+  function datos() {
+    const C = CURVAS[lin], n = tg === 'mes' ? 12 : 52
+    seed = lin.length * 31 + n
+    return C.t.map((t, k) => {
+      const venta = [], stock = []
+      for (let i = 0; i < n; i++) {
+        const e = tg === 'mes' ? est[i] : est[Math.min(11, Math.floor(i / 4.34))] / 4.3
+        // el talle central se va quedando corto hacia el final (para que se vea el efecto)
+        const deriva = (k === 2 || k === 3) ? 1 - i / n * .45 : 1 + i / n * .15
+        venta.push(Math.round(C.base * e * C.v[k] * (0.88 + rnd() * .24)))
+        stock.push(Math.round(C.base * 1.6 * C.s[k] * deriva * (0.92 + rnd() * .16)))
+      }
+      return { t, venta, stock, c: COL[k] }
+    })
+  }
+  function valores(ds) {
+    const n = ds[0].venta.length
+    return ds.map(d => d.venta.map((_, i) => {
+      if (met === 'cob') { const vs = tg === 'mes' ? d.venta[i] / 4.3 : d.venta[i]; return d.stock[i] / (vs || 1) }
+      const v = d[met][i]
+      if (modo === 'p') return v / ds.reduce((a, x) => a + x[met][i], 0) * 100
+      return v
+    }))
+  }
+  function dibujar() {
+    const ds = datos(), V = valores(ds), n = V[0].length
+    const W = 900, H = 250, P = { l: 52, r: 14, t: 14, b: 26 }
+    const mx = Math.max(...V.flat()) * 1.1
+    const x = (i) => P.l + i * (W - P.l - P.r) / (n - 1), y = (v) => H - P.b - (v / mx) * (H - P.t - P.b)
+    const fv = (v) => met === 'cob' ? v.toFixed(1).replace('.', ',') : modo === 'p' ? v.toFixed(0) + ' %' : fmtK(v)
+    let g = ''
+    for (let i = 0; i <= 4; i++) { const v = mx * i / 4; g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.06)"/><text x="${P.l - 6}" y="${y(v) + 4}" fill="#64748b" font-size="10" text-anchor="end">${fv(v)}</text>` }
+    for (let i = 0; i < n; i++) if (tg === 'mes' || i % 4 === 0) g += `<text x="${x(i)}" y="${H - 8}" fill="#64748b" font-size="10" text-anchor="middle">${tg === 'mes' ? MES12[i] : 'S' + (i + 1)}</text>`
+    ds.forEach((d, k) => {
+      const op = foco == null || foco === k ? 1 : .15, w = foco === k ? 3 : 1.8
+      g += `<polyline points="${V[k].map((v, i) => `${x(i)},${y(v)}`).join(' ')}" fill="none" stroke="${d.c}" stroke-width="${w}" opacity="${op}"/>`
+      g += `<text x="${x(n - 1) - 4}" y="${y(V[k][n - 1]) - 5}" fill="${d.c}" font-size="10" font-weight="800" text-anchor="end" opacity="${op}">${d.t}</text>`
+    })
+    for (let i = 0; i < n; i++) g += `<rect class="hz" data-i="${i}" x="${x(i) - (W - P.l - P.r) / (n - 1) / 2}" y="${P.t}" width="${(W - P.l - P.r) / (n - 1)}" height="${H - P.t - P.b}" fill="transparent"/>`
+    $('#tEvo').innerHTML = g
+    $('#tLeg').innerHTML = ds.map((d, k) => `<span data-k="${k}" style="cursor:pointer;${foco != null && foco !== k ? 'opacity:.4' : ''}"><i style="background:${d.c}"></i>${d.t}</span>`).join('')
+    document.querySelectorAll('#tLeg span').forEach(s => s.onclick = () => { const k = +s.dataset.k; foco = foco === k ? null : k; dibujar() })
+    const tt = $('#tt')
+    document.querySelectorAll('#tEvo .hz').forEach(r => {
+      r.onmousemove = (e) => { const i = +r.dataset.i; tt.style.display = 'block'; tt.style.left = e.clientX + 14 + 'px'; tt.style.top = e.clientY + 10 + 'px'
+        tt.innerHTML = `<b>${tg === 'mes' ? MES12[i] : 'Semana ' + (i + 1)} · ${$('#tLinea').selectedOptions[0].text}</b><br>` + ds.map((d, k) => `<span style="color:${d.c}">●</span> ${d.t}: venta ${fmtN(d.venta[i])} · stock ${fmtN(d.stock[i])}`).join('<br>') }
+      r.onmouseleave = () => tt.style.display = 'none'
+    })
+    // tabla del período (último mes) con curva de venta vs curva de stock
+    const i = n - 1, tv = ds.reduce((a, d) => a + d.venta[i], 0), ts = ds.reduce((a, d) => a + d.stock[i], 0)
+    let h = `<thead><tr><th class="l">Talle</th><th>Venta período</th><th>Var. vs año ant.</th><th>% curva venta</th><th>Stock hoy</th><th>% curva stock</th><th>Dif. pp</th><th>Semanas stock</th><th class="l">Curva venta vs stock</th></tr></thead><tbody>`
+    seed = 5
+    ds.forEach((d, k) => {
+      const pv = d.venta[i] / tv * 100, ps = d.stock[i] / ts * 100, dif = ps - pv, sem = d.stock[i] / ((tg === 'mes' ? d.venta[i] / 4.3 : d.venta[i]) || 1)
+      h += `<tr data-k="${k}" style="cursor:pointer;${foco === k ? 'background:rgba(167,139,250,.1)' : ''}"><td class="l"><b style="color:${d.c}">${d.t}</b></td><td><b>${fmtN(d.venta[i])}</b></td><td>${flecha(-25 + rnd() * 40)}</td><td>${pv.toFixed(1).replace('.', ',')} %</td><td>${fmtN(d.stock[i])}</td><td>${ps.toFixed(1).replace('.', ',')} %</td><td style="font-weight:800;color:${dif < -2 ? 'var(--red)' : dif > 2 ? 'var(--amber)' : 'var(--sub)'}">${dif.toLocaleString('es-AR', { maximumFractionDigits: 1, signDisplay: 'always' })}</td><td style="${sem < 2 ? 'color:var(--red);font-weight:800' : sem > 12 ? 'color:var(--amber)' : ''}">${sem.toFixed(1).replace('.', ',')}</td><td class="l"><div style="display:grid;gap:2px;min-width:140px"><div class="bar" style="height:5px"><i style="width:${pv * 3}%;background:${d.c}"></i></div><div class="bar" style="height:5px"><i style="width:${ps * 3}%;background:#475569"></i></div></div></td></tr>`
+    })
+    h += `</tbody><tfoot><tr><td class="l">Total</td><td>${fmtN(tv)}</td><td></td><td>100 %</td><td>${fmtN(ts)}</td><td>100 %</td><td></td><td>${(ts / (tg === 'mes' ? tv / 4.3 : tv)).toFixed(1).replace('.', ',')}</td><td class="l small sub"><span style="color:var(--ink)">▬</span> venta · <span style="color:#475569">▬</span> stock</td></tr></tfoot>`
+    $('#tTabla').innerHTML = h
+    document.querySelectorAll('#tTabla tbody tr').forEach(tr => tr.onclick = () => { const k = +tr.dataset.k; foco = foco === k ? null : k; dibujar() })
+  }
+  const seg = (id, fn) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => { fn(b); document.querySelectorAll(`#${id} button`).forEach(z => z.classList.toggle('on', z === b)); dibujar() })
+  seg('tMet', b => met = b.dataset.m)
+  seg('tVal', b => modo = b.dataset.v)
+  seg('tGran', b => tg = b.dataset.g)
+  $('#tLinea').onchange = (e) => { lin = e.target.value; foco = null; dibujar() }
+  dibujar()
+}
 
 /* ---------- marcas vs MITO (unidades) ---------- */
 {
