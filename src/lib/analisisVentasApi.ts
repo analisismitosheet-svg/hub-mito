@@ -95,7 +95,7 @@ export default async function handler(req: Req, res: Res) {
     accion: 'analisis_cierres', filtros: body.filtros, camino: body.camino, anio: body.anio, gran: body.gran,
   } : body.modo === 'stock_venta' ? {
     // Compras > Stock y venta (accion 'stock_venta')
-    accion: 'stock_venta', ...base, buscar: body.buscar, top: body.top, sel: body.sel, opciones: body.opciones === true,
+    accion: 'stock_venta', ...base, buscar: body.buscar, top: body.top, sel: body.sel, opciones: body.opciones === true, orden: body.orden,
     // bloque «Compras del artículo»: solo la pantalla de Compras (no Supervisores)
     compras: body.compras === true && (await autorizado(token, [PERMISO])),
   } : body.modo === 'precios' ? {

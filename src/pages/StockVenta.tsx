@@ -4,11 +4,12 @@ import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import FiltroDesplegable from '@/components/reparto/FiltroDesplegable'
 import { coloresUnicos } from '@/lib/coloresUnicos'
+import { descripcionesMaestro } from '@/lib/descripcionArticulos'
 import { FILTROS } from '@/lib/reparto'
 import { Seg, millones, num, pct1, fechaCorta } from '@/components/analisisVentas/comun'
 import {
   NO_MINORISTAS, ayerISO, ordenTalle, pedirStockVenta, sumarDias,
-  type ArtMovSV, type ArtSV, type ComprasSV, type MovCompraSV, type DimFiltro, type DimSelSV, type DimSV, type FilaSV, type PedidoAnalisis, type StockVenta as Datos,
+  type ArtMovSV, type ArtSV, type ComprasSV, type OrdenSV, type MovCompraSV, type DimFiltro, type DimSelSV, type DimSV, type FilaSV, type PedidoAnalisis, type StockVenta as Datos,
 } from '@/lib/analisisVentas'
 
 /**
@@ -55,6 +56,52 @@ function Destildar({ n, onClick }: { n: number; onClick: () => void }) {
 }
 const VACIO = new Set<string>()
 
+/* ---------- orden y Excel de cada visual (11/12/2026) ---------- */
+/** '' = orden de siempre (tarjetas: stock + venta; talles: por talle; tabla: más vendidos) */
+type OrdenSel = '' | 'venta_desc' | 'venta_asc' | 'stock_desc' | 'stock_asc'
+const aOrden = (o: OrdenSel): OrdenSV | undefined =>
+  o ? { campo: o.startsWith('venta') ? 'venta' : 'stock', asc: o.endsWith('asc') } : undefined
+function ordenar<T extends { stock: number; tra: number; unid: number }>(filas: T[], o: OrdenSel): T[] {
+  const x = aOrden(o)
+  if (!x) return filas
+  const v = (f: T) => (x.campo === 'venta' ? f.unid : f.stock + f.tra)
+  const w = (f: T) => (x.campo === 'venta' ? f.stock + f.tra : f.unid)
+  return [...filas].sort((a, b) => (x.asc ? v(a) - v(b) || w(a) - w(b) : v(b) - v(a) || w(b) - w(a)))
+}
+/** Desplegable chico «Ordenar»: venta o stock, de mayor a menor o al revés. */
+function ControlOrden({ valor, onCambio, base = 'Stock + venta' }: { valor: OrdenSel; onCambio: (o: OrdenSel) => void; base?: string }) {
+  return (
+    <select value={valor} onChange={(e) => onCambio(e.target.value as OrdenSel)} onClick={(e) => e.stopPropagation()}
+      title="Ordenar por venta o por stock" aria-label="Ordenar"
+      className="h-6 rounded border border-line bg-surface2 px-1 text-[10.5px] font-normal normal-case tracking-normal text-ink">
+      <option value="">Orden: {base}</option>
+      <option value="venta_desc">Venta ↓ (mayor a menor)</option>
+      <option value="venta_asc">Venta ↑ (menor a mayor)</option>
+      <option value="stock_desc">Stock ↓ (mayor a menor)</option>
+      <option value="stock_asc">Stock ↑ (menor a mayor)</option>
+    </select>
+  )
+}
+/** Baja una hoja de Excel con las filas de una visual. */
+async function excelVisual(nombre: string, filas: Record<string, unknown>[]) {
+  const XLSX = await import('xlsx')
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), nombre.slice(0, 31))
+  XLSX.writeFile(wb, `stock-y-venta-${nombre.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/gi, '-')}.xlsx`)
+}
+const filasExcel = (titulo: string, filas: FilaSV[], etiqueta: (f: FilaSV) => string) => filas.map((f) => ({
+  [titulo]: etiqueta(f), Stock: f.stock, Tránsito: f.tra, 'Stock + tránsito': f.stock + f.tra, Vendido: f.unid, 'Venta $': f.monto,
+  '% vendido': f.unid > 0 ? f.unid / (f.unid + Math.max(0, f.stock + f.tra)) : '',
+}))
+function BotonExcel({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={(e) => { e.stopPropagation(); onClick() }} title="Bajar esta visual a Excel" aria-label="Bajar a Excel"
+      className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-line bg-surface2 px-1.5 text-[10.5px] font-normal normal-case tracking-normal text-ink hover:bg-line">
+      <Download size={11} /> Excel
+    </button>
+  )
+}
+
 /**
  * Tarjeta «Stock y venta x …»: por fila, barra amarilla (stock + tránsito) y verde (vendido) con su número al final.
  * Tocar una fila la tilda (filtra el resto de la pantalla, como el PBI); tocarla de nuevo la destilda.
@@ -69,20 +116,26 @@ function Barras({ titulo, filas, etiqueta, elegidos, onTildar, onLimpiar, limite
   limite?: number
 }) {
   const [todas, setTodas] = useState(false)
+  const [orden, setOrden] = useState<OrdenSel>('')
+  const ord = useMemo(() => ordenar(filas, orden), [filas, orden])
   const max = Math.max(1, ...filas.map((f) => Math.max(f.stock + f.tra, f.unid)))
   // lo tildado siempre se ve, aunque quede fuera de las primeras
-  const vis = todas ? filas : [...filas.slice(0, limite), ...filas.slice(limite).filter((f) => elegidos.has(f.cod))]
+  const vis = todas ? ord : [...ord.slice(0, limite), ...ord.slice(limite).filter((f) => elegidos.has(f.cod))]
   const hay = elegidos.size > 0
   return (
     <div className={`rounded-xl border bg-surface2/40 p-2.5 ${hay ? 'border-sky-500/60' : 'border-line'}`}>
-      <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sub">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold uppercase tracking-wider text-sub">
         Stock y venta x {titulo}
         {hay && <Destildar n={elegidos.size} onClick={onLimpiar} />}
-        {filas.length > limite && (
-          <button type="button" className="ml-auto shrink-0 text-[11px] font-normal normal-case text-sky-400" onClick={() => setTodas(!todas)}>
-            {todas ? 'Ver menos' : `Ver ${filas.length}`}
-          </button>
-        )}
+        <span className="ml-auto flex items-center gap-1.5">
+          {filas.length > limite && (
+            <button type="button" className="shrink-0 text-[11px] font-normal normal-case text-sky-400" onClick={() => setTodas(!todas)}>
+              {todas ? 'Ver menos' : `Ver ${filas.length}`}
+            </button>
+          )}
+          <ControlOrden valor={orden} onCambio={setOrden} />
+          <BotonExcel onClick={() => excelVisual(titulo, filasExcel(titulo, ord, etiqueta))} />
+        </span>
       </div>
       {!filas.length && <div className="py-4 text-center text-xs text-sub">Sin datos</div>}
       {vis.map((f) => {
@@ -118,17 +171,23 @@ function Talles({ filas, elegidos, onTildar, onLimpiar }: {
   onTildar: (cod: string) => void
   onLimpiar: () => void
 }) {
+  const [orden, setOrden] = useState<OrdenSel>('')
+  const ord = useMemo(() => ordenar(filas, orden), [filas, orden])
   const max = Math.max(1, ...filas.map((f) => Math.max(f.stock + f.tra, f.unid)))
   const hay = elegidos.size > 0
   return (
     <div className={`rounded-xl border bg-surface2/40 p-2.5 ${hay ? 'border-sky-500/60' : 'border-line'}`}>
-      <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sub">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold uppercase tracking-wider text-sub">
         Stock y venta x talle
         {hay && <Destildar n={elegidos.size} onClick={onLimpiar} />}
+        <span className="ml-auto flex items-center gap-1.5">
+          <ControlOrden valor={orden} onCambio={setOrden} base="Talle" />
+          <BotonExcel onClick={() => excelVisual('Talle', filasExcel('Talle', ord, (f) => f.cod || '(sin dato)'))} />
+        </span>
       </div>
       {!filas.length && <div className="py-4 text-center text-xs text-sub">Sin datos</div>}
       <div className="flex items-end gap-2 overflow-x-auto pb-1">
-        {filas.map((f) => {
+        {ord.map((f) => {
           const st = Math.max(0, f.stock + f.tra)
           return (
             <button type="button" key={f.cod || '(vacío)'} onClick={() => onTildar(f.cod)} aria-pressed={elegidos.has(f.cod)}
@@ -167,7 +226,7 @@ function TablaCompra({ titulo, color, total, children }: { titulo: string; color
   )
 }
 /** Renglones de los artículos de un ingreso / cancelación / falla (▸ abre color y talle). cols = columnas de la tabla. */
-function filasArts(clave: string, lista: ArtMovSV[] | null, cols: number, abiertos: Set<string>, alternar: (k: string) => void) {
+function filasArts(clave: string, lista: ArtMovSV[] | null, cols: number, abiertos: Set<string>, alternar: (k: string) => void, desc: DescArt) {
   if (!lista) {
     return [
       <tr key={`${clave}|sin`} className="bg-white/[.02] text-[11px]">
@@ -178,10 +237,11 @@ function filasArts(clave: string, lista: ArtMovSV[] | null, cols: number, abiert
   return lista.flatMap((a) => {
     const k = `${clave}|${a.art}`
     const ab = abiertos.has(k)
+    const d = desc(a.art, a.nom)
     return [
-      <tr key={k} className="cursor-pointer bg-white/[.02] text-[11.5px] hover:bg-white/[.05]" onClick={() => alternar(k)} aria-expanded={ab} title={`${a.art} · ${a.nom}`}>
+      <tr key={k} className="cursor-pointer bg-white/[.02] text-[11.5px] hover:bg-white/[.05]" onClick={() => alternar(k)} aria-expanded={ab} title={`${a.art} · ${d}`}>
         <td className={`${tdC} max-w-[260px] truncate pl-6`} colSpan={cols - 1}>
-          <span className="mr-1 text-sub">{ab ? '▾' : '▸'}</span><b className="text-ink">{a.art}</b> <span className="text-sub">{a.nom}</span>
+          <span className="mr-1 text-sub">{ab ? '▾' : '▸'}</span><b className="text-ink">{a.art}</b> <span className="text-sub">{d}</span>
         </td>
         <td className={`${tdC} text-right text-ink`}>{num(a.cant)}</td>
       </tr>,
@@ -194,6 +254,8 @@ function filasArts(clave: string, lista: ArtMovSV[] | null, cols: number, abiert
     ]
   })
 }
+/** Descripción de un artículo: la adicional del maestro (como en todo el hub); si no está, la que mandó el puente. */
+type DescArt = (cod: string, nom?: string) => string
 const thC = 'sticky top-0 bg-[#0b0b10] px-1.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sub'
 const tdC = 'border-b border-line px-1.5 py-1'
 
@@ -202,7 +264,7 @@ const tdC = 'border-b border-line px-1.5 py-1'
  * pedidos de compra de INDOD (con el pendiente de Dragon), remitos de compra por base, cancelaciones INDO y fallas.
  * Respeta los filtros y lo tildado arriba, salvo locales (las compras no son por local).
  */
-function ComprasArticulo({ c }: { c: ComprasSV | undefined }) {
+function ComprasArticulo({ c, desc }: { c: ComprasSV | undefined; desc: DescArt }) {
   const [abiertas, setAbiertas] = useState<Set<string>>(new Set())
   const [basesCerradas, setBasesCerradas] = useState<Set<string>>(new Set())
   const [movAbiertos, setMovAbiertos] = useState<Set<string>>(new Set())
@@ -224,7 +286,7 @@ function ComprasArticulo({ c }: { c: ComprasSV | undefined }) {
                 <td className={`${tdC} text-ink`}>{x.nro}</td>
                 <td className={`${tdC} text-right text-ink`}>{num(x.cant)}</td>
               </tr>,
-              ...(ab ? filasArts(k, x.arts, 3, movAbiertos, abrirMov) : []),
+              ...(ab ? filasArts(k, x.arts, 3, movAbiertos, abrirMov, desc) : []),
             ]
           })}
           {m.n > m.filas.length && <tr><td colSpan={3} className="px-1.5 py-1 text-[11px] text-sub">Últimos {m.filas.length} de {num(m.n)}</td></tr>}
@@ -265,7 +327,9 @@ function ComprasArticulo({ c }: { c: ComprasSV | undefined }) {
                       </tr>,
                       ...(ab ? o.skus.map((s, i) => (
                         <tr key={`${k}|${i}`} className="bg-white/[.02] text-[11.5px]">
-                          <td className={`${tdC} pl-5 text-sub`} colSpan={2}>{s.art} · {s.col || '—'} · talle <b className="text-ink">{s.tal || '—'}</b></td>
+                          <td className={`${tdC} max-w-[300px] truncate pl-5 text-sub`} colSpan={2} title={`${s.art} · ${desc(s.art)}`}>
+                            <b className="text-ink">{s.art}</b> {desc(s.art)} · {s.col || '—'} · talle <b className="text-ink">{s.tal || '—'}</b>
+                          </td>
                           <td className={`${tdC} text-right text-ink`}>{num(s.ped)}</td>
                           <td className={`${tdC} text-right ${s.pend > 0 ? 'text-amber-300' : 'text-sub'}`}>{num(s.pend)}</td>
                         </tr>
@@ -301,7 +365,7 @@ function ComprasArticulo({ c }: { c: ComprasSV | undefined }) {
                             <td className={`${tdC} pl-4 text-sub`}><span className="mr-1">{abF ? '▾' : '▸'}</span>{fechaLarga(x.f)}</td>
                             <td className={`${tdC} text-right text-ink`}>{num(x.cant)}</td>
                           </tr>,
-                          ...(abF ? filasArts(k, x.arts, 2, movAbiertos, abrirMov) : []),
+                          ...(abF ? filasArts(k, x.arts, 2, movAbiertos, abrirMov, desc) : []),
                         ]
                       }) : []),
                     ]
@@ -339,6 +403,7 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
   const [buscar, setBuscar] = useState('')
   const [buscarD, setBuscarD] = useState('')
   const [top, setTop] = useState(100)
+  const [ordenArt, setOrdenArt] = useState<OrdenSel>('')
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set())
   // lo tildado en las tarjetas (filtro cruzado como el PBI: cada tarjeta respeta lo tildado en las otras)
   const [tild, setTild] = useState<Partial<Record<DimSelSV, Set<string>>>>({})
@@ -375,13 +440,13 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
     return f
   }, [sel, locSel, bases, artD])
 
-  const clave = JSON.stringify({ desde, hasta, filtros, buscarD, top, selPedido })
+  const clave = JSON.stringify({ desde, hasta, filtros, buscarD, top, selPedido, ordenArt })
   useEffect(() => {
     const yo = ++id.current
     const ctrl = new AbortController()
     setCargando(true)
     const t = setTimeout(() => {
-      pedirStockVenta({ desde, hasta, filtros, camino: [], buscar: buscarD, top, sel: selPedido, opciones: !opciones, compras: !embebido }, ctrl.signal)
+      pedirStockVenta({ desde, hasta, filtros, camino: [], buscar: buscarD, top, sel: selPedido, opciones: !opciones, compras: !embebido, orden: aOrden(ordenArt) }, ctrl.signal)
         .then((d) => {
           if (yo !== id.current) return
           if (d.estado !== 'listo' && d.estado !== 'calculando') throw new Error('El Puente SQL no tiene Stock y venta todavía: hay que reiniciarlo.')
@@ -403,6 +468,33 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
   }, [clave, vuelta])
 
   const listo = datos?.estado === 'listo' ? datos : null
+
+  // Descripción adicional del maestro (public.articulos) de todos los artículos en pantalla; se guarda la ya leída.
+  const [adic, setAdic] = useState<Map<string, string>>(new Map())
+  const pedidosAdic = useRef(new Set<string>())
+  const codigosEnPantalla = useMemo(() => {
+    const s = new Set<string>()
+    for (const a of listo?.arts ?? []) s.add(a.cod.toUpperCase())
+    const c = listo?.compras?.estado === 'listo' ? listo.compras : null
+    if (c) {
+      for (const o of c.pedidos.filas) for (const x of o.skus) s.add(x.art.toUpperCase())
+      const deMovs = (l: ArtMovSV[] | null) => { for (const a of l ?? []) s.add(a.art.toUpperCase()) }
+      for (const b of c.remitos.bases) for (const x of b.fechas) deMovs(x.arts)
+      for (const x of c.cancel.filas) deMovs(x.arts)
+      for (const x of c.fallas.filas) deMovs(x.arts)
+    }
+    return [...s]
+  }, [listo])
+  useEffect(() => {
+    const faltan = codigosEnPantalla.filter((c) => !pedidosAdic.current.has(c))
+    if (!faltan.length) return
+    for (const c of faltan) pedidosAdic.current.add(c)
+    descripcionesMaestro(faltan).then((m) => {
+      if (m.size) setAdic((p) => { const n = new Map(p); for (const [k, v] of m) n.set(k, v); return n })
+    }).catch(() => { for (const c of faltan) pedidosAdic.current.delete(c) })
+  }, [codigosEnPantalla])
+  const desc: DescArt = (cod, nom = '') => adic.get(cod.toUpperCase()) || nom
+
   const nombres = useMemo(() => {
     const m = new Map<string, string>()
     if (opciones) for (const k of Object.keys(opciones) as DimFiltro[]) for (const o of opciones[k] ?? []) m.set(`${k}|${o.cod}`, o.nom)
@@ -428,7 +520,7 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
     const XLSX = await import('xlsx')
     const wb = XLSX.utils.book_new()
     const filas = listo.arts.flatMap((a) => a.skus.map((s) => ({
-      Artículo: a.cod, Descripción: a.nom, Proveedor: a.prov, Color: s.col, 'Nombre color': s.coln, Talle: s.tal,
+      Artículo: a.cod, Descripción: desc(a.cod, a.nom), Proveedor: a.prov, Color: s.col, 'Nombre color': s.coln, Talle: s.tal,
       Stock: s.stock, Tránsito: s.tra, 'Stock + tránsito': s.stock + s.tra, Vendido: s.unid,
       '% vendido': s.unid > 0 ? s.unid / (s.unid + Math.max(0, s.stock + s.tra)) : '',
     })))
@@ -441,9 +533,9 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
     const c = listo.compras?.estado === 'listo' ? listo.compras : null
     if (c) {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.pedidos.filas.flatMap((o) => o.skus.map((s) => ({
-        Fecha: o.f, OC: o.num, Proveedor: o.prov, Observación: o.obs, Artículo: s.art, Color: s.col, Talle: s.tal, Pedido: s.ped, Pendiente: s.pend,
+        Fecha: o.f, OC: o.num, Proveedor: o.prov, Observación: o.obs, Artículo: s.art, Descripción: desc(s.art), Color: s.col, Talle: s.tal, Pedido: s.ped, Pendiente: s.pend,
       })))), 'Pedidos de compra')
-      const detalle = (a: ArtMovSV) => a.skus.map((x) => ({ Artículo: a.art, Descripción: a.nom, Color: x.col, Talle: x.tal, Cantidad: x.cant }))
+      const detalle = (a: ArtMovSV) => a.skus.map((x) => ({ Artículo: a.art, Descripción: desc(a.art, a.nom), Color: x.col, Talle: x.tal, Cantidad: x.cant }))
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.remitos.bases.flatMap((b) => b.fechas.flatMap((x) => (x.arts ?? []).flatMap((a) => detalle(a).map((d) => ({ Base: b.base, Fecha: x.f, ...d })))))), 'Remitos de compra')
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.cancel.filas.flatMap((x) => (x.arts ?? []).flatMap((a) => detalle(a).map((d) => ({ Fecha: x.f, 'Nro cancelado': x.nro, ...d }))))), 'INDO cancelaciones')
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(c.fallas.filas.flatMap((x) => (x.arts ?? []).flatMap((a) => detalle(a).map((d) => ({ Fecha: x.f, 'Nro cancelado': x.nro, ...d }))))), 'Fallas devoluciones')
@@ -592,6 +684,15 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
                       <select value={top} onChange={(e) => setTop(Number(e.target.value))} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
                         <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option><option value={1000}>1000</option>
                       </select>
+                      <ControlOrden valor={ordenArt} onCambio={setOrdenArt} base="Más vendidos" />
+                      <BotonExcel onClick={() => excelVisual('Articulos', ordenar(listo.arts, ordenArt).flatMap((a) => [
+                        { Artículo: a.cod, Descripción: desc(a.cod, a.nom), Proveedor: a.prov, Color: '', 'Nombre color': '', Talle: '',
+                          Stock: a.stock, Tránsito: a.tra, 'Stock + tránsito': a.stock + a.tra, Vendido: a.unid, 'Venta $': a.monto,
+                          '% vendido': a.unid > 0 ? a.unid / (a.unid + Math.max(0, a.stock + a.tra)) : '' },
+                        ...a.skus.map((s) => ({ Artículo: a.cod, Descripción: desc(a.cod, a.nom), Proveedor: a.prov, Color: s.col, 'Nombre color': s.coln, Talle: s.tal,
+                          Stock: s.stock, Tránsito: s.tra, 'Stock + tránsito': s.stock + s.tra, Vendido: s.unid, 'Venta $': '',
+                          '% vendido': s.unid > 0 ? s.unid / (s.unid + Math.max(0, s.stock + s.tra)) : '' })),
+                      ]))} />
                     </div>
                   </div>
                   <div className="overflow-x-auto">
@@ -608,19 +709,19 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
                         </tr>
                       </thead>
                       <tbody>
-                        {listo.arts.map((a: ArtSV) => {
+                        {ordenar(listo.arts, ordenArt).map((a: ArtSV) => {
                           const p = vendido(a.unid, a.stock + a.tra)
                           const ab = abiertos.has(a.cod)
                           const si = !!tild.art?.has(a.cod)
                           return [
                             <tr key={a.cod} className={`cursor-pointer border-b border-line transition-opacity hover:bg-white/[.04] ${tono(si, !!tild.art?.size)}`}
                               onClick={() => tildar('art', a.cod)} aria-selected={si}
-                              title={`${si ? 'Tocá para destildar' : 'Tocá para filtrar la pantalla por este artículo'} · ${a.cod} · ${a.nom}`}>
+                              title={`${si ? 'Tocá para destildar' : 'Tocá para filtrar la pantalla por este artículo'} · ${a.cod} · ${desc(a.cod, a.nom)}`}>
                               <td className="max-w-[420px] truncate px-2 py-1.5 text-ink">
                                 <button type="button" className="mr-1 rounded px-1 text-sub hover:bg-white/10 hover:text-ink"
                                   onClick={(e) => { e.stopPropagation(); alternar(a.cod) }} title={ab ? 'Cerrar colores y talles' : 'Abrir por color y talle'}
                                   aria-expanded={ab}>{ab ? '▾' : '▸'}</button>
-                                <b className={si ? 'text-sky-200' : ''}>{si && '✓ '}{a.cod}</b> <span className="text-sub">{a.nom}</span>
+                                <b className={si ? 'text-sky-200' : ''}>{si && '✓ '}{a.cod}</b> <span className="text-sub">{desc(a.cod, a.nom)}</span>
                               </td>
                               <td className="px-2 py-1.5 text-right text-ink">{num(a.stock)}</td>
                               <td className="px-2 py-1.5 text-right text-amber-300">{a.tra ? num(a.tra) : ''}</td>
@@ -649,7 +750,7 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
                     </table>
                   </div>
                   <p className="mt-2 text-[11px] text-sub">
-                    {num(listo.arts.length)} de {num(listo.encontrados)} artículos, de los que más se vendieron. Tocá un artículo para filtrar el resto de la pantalla (otra vez para destildarlo); ▸ lo abre por color y talle.
+                    {num(listo.arts.length)} de {num(listo.encontrados)} artículos, {ordenArt ? `ordenados por ${ordenArt.startsWith('venta') ? 'venta' : 'stock + tránsito'} de ${ordenArt.endsWith('asc') ? 'menor a mayor' : 'mayor a menor'}` : 'de los que más se vendieron'}. Tocá un artículo para filtrar el resto de la pantalla (otra vez para destildarlo); ▸ lo abre por color y talle.
                     Stock = stock de hoy de cada base (COMB); tránsito = lo que viaja hacia esa base; vendido = unidades vendidas menos devueltas en el período.
                     Stock de las {new Date(listo.stock_al).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} (se renueva cada media hora).
                   </p>
@@ -657,7 +758,7 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
               </div>
             )
           })()}
-          {!embebido && <ComprasArticulo c={listo.compras} />}
+          {!embebido && <ComprasArticulo c={listo.compras} desc={desc} />}
         </>
       )}
     </Marco>

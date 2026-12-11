@@ -148,6 +148,8 @@ export const pedirComparativo = (p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'fi
 export type DimSV = 'local' | 'prov' | 'mat' | 'col' | 'grupo' | 'tal' | 'gen' | 'flia' | 'linea' | 'temp'
 /** lo que se puede tildar en Stock y venta: las tarjetas y los artículos de la tabla */
 export type DimSelSV = DimSV | 'art'
+/** orden de una visual de Stock y venta: por venta (unidades) o por stock + tránsito, de mayor a menor o al revés */
+export interface OrdenSV { campo: 'venta' | 'stock'; asc: boolean }
 export interface FilaSV { cod: string; nom: string; stock: number; tra: number; unid: number; monto: number }
 export interface SkuSV { col: string; coln: string; tal: string; stock: number; tra: number; unid: number }
 export interface ArtSV { cod: string; nom: string; prov: string; stock: number; tra: number; unid: number; monto: number; skus: SkuSV[] }
@@ -199,6 +201,8 @@ export const pedirStockVenta = (
     sel?: Partial<Record<DimSelSV, string[]>>
     /** sumar el bloque de compras (solo Compras › Stock y venta) */
     compras?: boolean
+    /** orden de la tabla de artículos (se aplica antes del tope); por defecto más vendidos */
+    orden?: OrdenSV
   },
   signal?: AbortSignal,
 ) => postAnalisis<StockVenta>({ modo: 'stock_venta', ...p }, signal)

@@ -1353,7 +1353,7 @@ function crear(deps) {
    * accion 'stock_venta' (Compras > Stock y venta, páginas VENTAS/STOCK, STOCK y VENTA DETALLADO del PBI):
    * stock de hoy + tránsito (foto de stock, todas las bases salvo las congeladas) contra la venta en unidades del período,
    * por local, proveedor, material, color, grupo, talle, género, familia, línea y temporada, y por artículo › color › talle.
-   * body: { desde, hasta, filtros, camino, buscar, top, sel }
+   * body: { desde, hasta, filtros, camino, buscar, top, sel, orden: { campo: 'venta'|'stock', asc } (solo tabla de artículos) }
    *   sel: { dim: [cods] } lo tildado en las tarjetas (como el filtro cruzado del PBI): los KPIs y la tabla de artículos
    *   respetan todo lo tildado; cada tarjeta respeta lo tildado en las OTRAS, así la tocada sigue mostrando todos sus valores.
    *   sel.art: artículos tildados en la tabla (filtran KPIs y tarjetas; la tabla sigue mostrando todos, con los tildados siempre).
@@ -1446,12 +1446,18 @@ function crear(deps) {
         .map(([cod, y]) => ({ cod, nom: nombreDe(d, cod), stock: y.stock, tra: y.tra, unid: y.unid, monto: Math.round(y.monto) }))
         .filter((y) => y.stock || y.tra || y.unid)
         .sort((a, b) => (d === 'tal' ? ordenTalle(a.cod, b.cod) : (b.stock + b.tra + b.unid) - (a.stock + a.tra + a.unid)))
-        .slice(0, d === 'tal' ? 60 : 40)
+        // todas (hasta 600) para que el hub pueda ordenarlas por venta o stock, de mayor a menor o al revés (11/12/2026)
+        .slice(0, d === 'tal' ? 200 : 600)
     }
     let lista = [...porArt.values()].filter((a) => a.stock || a.tra || a.unid)
     if (buscar) lista = lista.filter((a) => arts[a.ai].toUpperCase().includes(buscar) || info(a.ai)[0].toUpperCase().includes(buscar))
     const encontrados = lista.length
-    lista = lista.sort((a, b) => b.unid - a.unid || (b.stock + b.tra) - (a.stock + a.tra))
+    // orden de la tabla: { campo: 'venta' | 'stock', asc } (por defecto más vendidos); se ordena antes del tope
+    const ordCampo = body?.orden?.campo === 'stock' ? 'stock' : 'venta'
+    const ordAsc = body?.orden?.asc === true
+    const valor = (a) => (ordCampo === 'stock' ? a.stock + a.tra : a.unid)
+    const otro = (a) => (ordCampo === 'stock' ? a.unid : a.stock + a.tra)
+    lista = lista.sort((a, b) => (ordAsc ? valor(a) - valor(b) || otro(a) - otro(b) : valor(b) - valor(a) || otro(b) - otro(a)))
     // los artículos tildados siempre van, aunque queden fuera del top
     const artSel = sel.find(([d]) => d === 'art')?.[1]
     lista = [...lista.slice(0, top), ...(artSel ? lista.slice(top).filter((a) => artSel.has(arts[a.ai])) : [])]
