@@ -407,6 +407,11 @@ const CSS = `
 .rp-tabla tr.rp-ng td{border-top:2px solid rgba(148,163,184,.7)}
 tr.rp-alt>td{background:rgba(148,163,184,.24)}
 .light .rp-wrap{background:#fff}
+.light .rp-pos{color:#4d7c0f!important}.light .rp-neg{color:#dc2626!important}
+.light .rp-tabla td.rp-c0:hover{color:#c2410c}
+.light .rp-delta.mas{color:#15803d}.light .rp-delta.menos{color:#b91c1c}
+.light .rp-trmk{color:#0369a1}.light .rp-rem.on{color:#b45309}
+.light .rp-tabla tr.rp-sel-art td.rp-c0,.light .rp-tabla tr.rp-sel-art td.rp-c1,.light .rp-tabla tr.rp-sel-art td.rp-c2,.light .rp-tabla tr.rp-sel-art td.rp-c3{color:#9a3412}
 .light tr.rp-alt>td{background:rgba(100,116,139,.17)}
 .light .rp-tabla tr.rp-ng td{border-top-color:rgba(71,85,105,.6)}
 .rp-tabla tr.rp-sel-art td.rp-c0,.rp-tabla tr.rp-sel-art td.rp-c1,.rp-tabla tr.rp-sel-art td.rp-c2,.rp-tabla tr.rp-sel-art td.rp-c3{background:rgba(249,115,22,.16);color:#fed7aa}
