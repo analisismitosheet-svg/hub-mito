@@ -49,7 +49,13 @@ export default function Talles({
   const [gran, setGran] = useState<'mes' | 'sem'>('mes')
   const [met, setMet] = useState<Metrica>('venta')
   const [pctCurva, setPctCurva] = useState(false)
-  const [foco, setFoco] = useState<number | null>(null)
+  // talles elegidos (vacío = todos)
+  const [elegidos, setElegidos] = useState<Set<number>>(new Set())
+  // «vs»: una línea de stock y una de venta de los talles elegidos (como Stock a fecha vs venta); «talle»: una línea por talle
+  const [vista, setVista] = useState<'vs' | 'talle'>('vs')
+  const alternar = (j: number) => setElegidos((s) => { const t = new Set(s); if (t.has(j)) t.delete(j); else t.add(j); return t })
+  const hayEleccion = elegidos.size > 0
+  const visible = (j: number) => !hayEleccion || elegidos.has(j)
   const [sobre, setSobre] = useState<number | null>(null)
   const [datos, setDatos] = useState<DatosTalles | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -83,7 +89,7 @@ export default function Talles({
     return () => clearTimeout(t)
   }, [datos])
 
-  useEffect(() => setFoco(null), [datos && datos.estado === 'listo' ? datos.cod : ''])
+  useEffect(() => setElegidos(new Set()), [datos && datos.estado === 'listo' ? datos.cod : ''])
 
   const listo = datos?.estado === 'listo' ? datos : null
   const lineas = datos?.valores ?? []
@@ -114,6 +120,7 @@ export default function Talles({
     })
   }, [listo, met, pctCurva])
 
+
   const tabla = useMemo(() => {
     if (!listo) return null
     const tv = listo.tabla.reduce((a, f) => a + Math.max(0, f.venta), 0)
@@ -130,12 +137,19 @@ export default function Talles({
     }
   }, [listo])
 
+  const selTabla = useMemo(() => {
+    if (!tabla || !hayEleccion) return null
+    const fs = tabla.filas.filter((f) => elegidos.has(f.j))
+    const v = fs.reduce((a, f) => a + f.venta, 0), st = fs.reduce((a, f) => a + f.stock, 0), c = fs.reduce((a, f) => a + (f.comp ?? 0), 0)
+    return { v, s: st, c, pv: fs.reduce((a, f) => a + f.pv, 0), ps: fs.reduce((a, f) => a + f.ps, 0) }
+  }, [tabla, elegidos, hayEleccion])
+
   const fmtV = (v: number) => (met === 'cob' ? dec(v) : pctCurva ? `${v.toLocaleString('es-AR', { maximumFractionDigits: 0 })} %` : corto(v))
 
   // gráfico
   const W = 1300, H = 300, P = { l: 58, r: 40, t: 16, b: 26 }
   const n = listo?.puntos.length ?? 0
-  const vis = series.filter((_, j) => foco == null || foco === j)
+  const vis = series.filter((_, j) => visible(j))
   const mx = Math.max(1, ...vis.flatMap((s) => s.vals.filter((v): v is number => v != null))) * 1.1
   const x = (i: number) => P.l + (n > 1 ? (i * (W - P.l - P.r)) / (n - 1) : 0)
   const y = (v: number) => H - P.b - (v / mx) * (H - P.t - P.b)
@@ -153,8 +167,9 @@ export default function Talles({
         </select>
         {cargando && <Loader2 size={14} className="animate-spin text-sub" />}
         <div className="ml-auto flex flex-wrap gap-2">
-          <Seg valor={met} onChange={setMet} opciones={[['venta', 'Venta'], ['stock', 'Stock'], ['cob', 'Semanas de stock']]} />
-          {met !== 'cob' && <Seg valor={pctCurva ? 'p' : 'u'} onChange={(v) => setPctCurva(v === 'p')} opciones={[['u', 'Unidades'], ['p', '% de la curva']]} />}
+          <Seg valor={vista} onChange={setVista} opciones={[['vs', 'Venta y stock'], ['talle', 'Por talle']]} />
+          {vista === 'talle' && <Seg valor={met} onChange={setMet} opciones={[['venta', 'Venta'], ['stock', 'Stock'], ['cob', 'Semanas de stock']]} />}
+          {vista === 'talle' && met !== 'cob' && <Seg valor={pctCurva ? 'p' : 'u'} onChange={(v) => setPctCurva(v === 'p')} opciones={[['u', 'Unidades'], ['p', '% de la curva']]} />}
           <Seg valor={gran} onChange={setGran} opciones={[['mes', 'Meses'], ['sem', 'Semanas']]} />
         </div>
       </div>
@@ -175,15 +190,22 @@ export default function Talles({
 
       {listo && series.length > 0 && tabla && (
         <>
-          <div className="mb-1 flex flex-wrap gap-1.5 text-xs">
+          <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
             {series.map((s, j) => (
-              <button key={s.tal} type="button" aria-pressed={foco === j} onClick={() => setFoco(foco === j ? null : j)}
-                className={`inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-0.5 font-bold text-ink ${foco != null && foco !== j ? 'opacity-35' : ''}`}>
+              <button key={s.tal} type="button" aria-pressed={elegidos.has(j)} onClick={() => alternar(j)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-bold text-ink ${elegidos.has(j) ? 'border-violet-400/70 bg-violet-500/15' : 'border-line'} ${hayEleccion && !elegidos.has(j) ? 'opacity-35' : ''}`}>
                 <i className="inline-block h-[3px] w-3.5 rounded" style={{ background: s.color }} />{s.tal}
               </button>
             ))}
           </div>
-          <div className="relative">
+          <div className="mb-1 flex flex-wrap items-center gap-3 text-xs text-sub">
+            <span>{hayEleccion ? `${elegidos.size} talle${elegidos.size > 1 ? 's' : ''} elegido${elegidos.size > 1 ? 's' : ''}` : 'Tocá uno o varios talles para ver solo esos'}</span>
+            {hayEleccion && <button type="button" className="text-sky-400 underline" onClick={() => setElegidos(new Set())}>Ver todos</button>}
+            <button type="button" className="text-sky-400 underline" onClick={() => setElegidos(new Set(series.map((_, j) => j).filter((j) => !elegidos.has(j))))}>Invertir</button>
+          </div>
+          {vista === 'vs' && <VentaStock puntos={listo.puntos} js={hayEleccion ? [...elegidos].sort((a, b) => a - b) : listo.talles.map((_, j) => j)} gran={gran}
+            talles={listo.talles} colores={series.map((x) => x.color)} />}
+          {vista === 'talle' && <div className="relative">
             <svg viewBox={`0 0 ${W} ${H}`} className="h-[300px] w-full" preserveAspectRatio="none" onMouseLeave={() => setSobre(null)}>
               {[0, 1, 2, 3, 4].map((k) => {
                 const v = (mx * k) / 4
@@ -199,13 +221,13 @@ export default function Talles({
               ))}
               {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={P.t} y2={H - P.b} stroke="rgba(255,255,255,.18)" />}
               {series.map((s, j) => {
-                const op = foco == null || foco === j ? 1 : 0.12
+                if (!visible(j)) return null
                 const pts = s.vals.map((v, i) => (v == null ? null : `${x(i)},${y(v)}`)).filter(Boolean).join(' ')
                 let ult = s.vals.length - 1
                 while (ult >= 0 && s.vals[ult] == null) ult--
                 return (
-                  <g key={s.tal} opacity={op}>
-                    <polyline points={pts} fill="none" stroke={s.color} strokeWidth={foco === j ? 3 : 1.8} />
+                  <g key={s.tal}>
+                    <polyline points={pts} fill="none" stroke={s.color} strokeWidth={hayEleccion ? 2.4 : 1.8} />
                     {ult >= 0 && <text x={x(ult) + 4} y={y(s.vals[ult] as number) + 3} fontSize="10" fontWeight="800" fill={s.color}>{s.tal}</text>}
                   </g>
                 )
@@ -216,17 +238,17 @@ export default function Talles({
               ))}
             </svg>
             {sobre != null && listo.puntos[sobre] && (
-              <div className="pointer-events-none absolute top-2 z-10 rounded-xl border border-line2 bg-[#0b0f17] p-2 text-xs shadow-xl"
+              <div className="pointer-events-none absolute top-2 z-10 rounded-lg border border-line bg-[var(--surface-solid)] px-3 py-2 text-xs shadow-xl"
                 style={sobre > n / 2 ? { right: `${((W - x(sobre)) / W) * 100 + 1}%` } : { left: `${(x(sobre) / W) * 100 + 1}%` }}>
                 <b className="text-ink">{listo.puntos[sobre].lab}</b> <span className="text-sub">· stock al {listo.puntos[sobre].cierre.slice(8)}/{listo.puntos[sobre].cierre.slice(5, 7)}</span>
-                {listo.talles.map((t, j) => (
+                {listo.talles.map((t, j) => visible(j) && (
                   <div key={t} className="tabular-nums text-ink">
                     <span style={{ color: series[j]?.color }}>●</span> {t}: venta {listo.puntos[sobre].venta[j] == null ? '—' : num(listo.puntos[sobre].venta[j] as number)} · stock {listo.puntos[sobre].stock[j] == null ? '—' : num(listo.puntos[sobre].stock[j] as number)}
                   </div>
                 ))}
               </div>
             )}
-          </div>
+          </div>}
 
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[860px] text-[13px] tabular-nums [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
@@ -245,8 +267,8 @@ export default function Talles({
               </thead>
               <tbody>
                 {tabla.filas.map((f) => (
-                  <tr key={f.tal} onClick={() => setFoco(foco === f.j ? null : f.j)}
-                    className={`cursor-pointer border-b border-line hover:bg-white/[.04] ${foco === f.j ? 'bg-violet-500/10' : ''}`}>
+                  <tr key={f.tal} onClick={() => alternar(f.j)}
+                    className={`cursor-pointer border-b border-line hover:bg-white/[.04] ${elegidos.has(f.j) ? 'bg-violet-500/10' : ''}`}>
                     <td className="px-2 py-1.5 font-bold" style={{ color: series[f.j]?.color }}>{f.tal}</td>
                     <td className="px-2 py-1.5 text-right font-semibold text-ink">{num(f.venta)}</td>
                     {listo.comparado && <td className="px-2 py-1.5 text-right"><Var v={f.comp ? (f.venta / f.comp - 1) * 100 : null} /></td>}
@@ -269,6 +291,21 @@ export default function Talles({
                 ))}
               </tbody>
               <tfoot>
+                {selTabla && (
+                  <tr className="border-b border-line bg-violet-500/10 font-bold text-ink">
+                    <td className="px-2 py-2">Selección ({elegidos.size})</td>
+                    <td className="px-2 py-2 text-right">{num(selTabla.v)}</td>
+                    {listo.comparado && <td className="px-2 py-2 text-right"><Var v={selTabla.c ? (selTabla.v / selTabla.c - 1) * 100 : null} /></td>}
+                    <td className="px-2 py-2 text-right">{dec(selTabla.pv)} %</td>
+                    <td className="px-2 py-2 text-right">{num(selTabla.s)}</td>
+                    <td className="px-2 py-2 text-right">{dec(selTabla.ps)} %</td>
+                    <td className={`px-2 py-2 text-right ${selTabla.ps - selTabla.pv < -2 ? 'text-red-400' : selTabla.ps - selTabla.pv > 2 ? 'text-amber-400' : 'text-sub'}`}>
+                      {(Math.round((selTabla.ps - selTabla.pv) * 10) / 10 || 0).toLocaleString('es-AR', { maximumFractionDigits: 1, signDisplay: 'always' })}
+                    </td>
+                    <td className="px-2 py-2 text-right">{selTabla.v > 0 ? dec(selTabla.s / (selTabla.v / listo.semanas)) : '—'}</td>
+                    <td />
+                  </tr>
+                )}
                 <tr className="font-bold text-ink">
                   <td className="px-2 py-2">Total</td>
                   <td className="px-2 py-2 text-right">{num(tabla.tv)}</td>
@@ -284,7 +321,7 @@ export default function Talles({
             </table>
           </div>
           <p className="mt-2 text-[11px] text-sub">
-            Tocá un talle (leyenda o tabla) para resaltarlo. Dif. pp en rojo: el talle vende más % del que tiene en stock (se queda corto); en ámbar: sobra.
+            Tocá uno o varios talles (arriba o en la tabla) para ver solo esos: «Venta y stock» muestra de cada talle su stock (línea llena) y su venta (punteada); la fila «Selección» de la tabla los suma. Dif. pp en rojo: el talle vende más % del que tiene en stock (se queda corto); en ámbar: sobra.
             Stock al cierre de cada mes / domingo (stock de hoy menos los movimientos posteriores); el del período en curso es el de hoy.
             La tabla es del período elegido arriba; el gráfico, de los últimos {gran === 'mes' ? '12 meses' : '52 semanas'} hasta esa fecha.
             {listo.tabla.some((f) => f.otros) && ' «Otros» junta los talles con menos del 0,3 % de la venta y del stock.'}
@@ -295,5 +332,104 @@ export default function Talles({
         </>
       )}
     </section>
+  )
+}
+
+
+/**
+ * Por cada talle elegido, su stock al cierre (línea llena, eje izq.) y su venta (punteada, eje der.), del color del talle.
+ * No suma talles: cada uno tiene sus dos líneas.
+ */
+function VentaStock({ puntos, js, gran, talles, colores }: {
+  puntos: { lab: string; desde: string; hasta: string; cierre: string; venta: (number | null)[]; stock: (number | null)[] }[]
+  js: number[]
+  gran: 'mes' | 'sem'
+  talles: string[]
+  colores: string[]
+}) {
+  const [sobre, setSobre] = useState<number | null>(null)
+  const n = puntos.length
+  const unidad = gran === 'mes' ? 'meses' : 'semanas'
+  const W = 1300, H = 320, P = { l: 58, r: 58, t: 22, b: 26 }
+  const yTop = P.t, yBot = H - P.b
+  const x = (i: number) => P.l + (n > 1 ? (i * (W - P.l - P.r)) / (n - 1) : 0)
+  const mxS = Math.max(1, ...puntos.flatMap((p) => js.map((j) => p.stock[j] ?? 0))) * 1.1
+  const mxV = Math.max(1, ...puntos.flatMap((p) => js.map((j) => p.venta[j] ?? 0))) * 1.1
+  const yS = (v: number) => yBot - (v / mxS) * (yBot - yTop)
+  const yV = (v: number) => yBot - (v / mxV) * (yBot - yTop)
+  const linea = (arr: (j: number, i: number) => number | null, j: number, yf: (v: number) => number) =>
+    puntos.map((_, i) => { const v = arr(j, i); return v == null ? null : `${x(i)},${yf(v)}` }).filter(Boolean).join(' ')
+  const p = sobre != null ? puntos[sobre] : null
+  const muchos = js.length > 8
+
+  return (
+    <div>
+      <div className="mb-1 flex flex-wrap items-center gap-3 text-[11px] text-sub">
+        <span><svg width="22" height="6" className="mr-1 inline align-middle"><line x1="0" x2="22" y1="3" y2="3" stroke="currentColor" strokeWidth="2.6" /></svg>Stock al cierre (eje izq.)</span>
+        <span><svg width="22" height="6" className="mr-1 inline align-middle"><line x1="0" x2="22" y1="3" y2="3" stroke="currentColor" strokeWidth="2" strokeDasharray="5 3" /></svg>Venta (eje der.)</span>
+        <span>Cada talle con su color.{muchos ? ' Con muchos talles se vuelve difícil de leer: elegí algunos arriba.' : ''}</span>
+      </div>
+      <div className="relative">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" onMouseLeave={() => setSobre(null)}
+          onMouseMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            const sx = ((e.clientX - r.left) / r.width) * W
+            setSobre(Math.max(0, Math.min(n - 1, Math.round(((sx - P.l) / (W - P.l - P.r)) * (n - 1)))))
+          }}>
+          {[0, 1, 2, 3, 4].map((k) => (
+            <g key={k}>
+              <line x1={P.l} x2={W - P.r} y1={yS((mxS * k) / 4)} y2={yS((mxS * k) / 4)} stroke="currentColor" className="text-line" />
+              <text x={P.l - 6} y={yS((mxS * k) / 4) + 4} fontSize="10" textAnchor="end" className="fill-sub">{corto((mxS * k) / 4)}</text>
+              <text x={W - P.r + 6} y={yV((mxV * k) / 4) + 4} fontSize="10" className="fill-sub">{corto((mxV * k) / 4)}</text>
+            </g>
+          ))}
+          <text x={P.l - 6} y={yTop - 8} fontSize="9" textAnchor="end" fontWeight="800" className="fill-sub">STOCK</text>
+          <text x={W - P.r + 6} y={yTop - 8} fontSize="9" fontWeight="800" className="fill-sub">VENTA</text>
+          {puntos.map((q, i) => (gran === 'mes' || i % 4 === 0) && (
+            <text key={i} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" className="fill-sub">{q.lab}</text>
+          ))}
+          {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={yTop} y2={yBot} stroke="currentColor" className="text-sub" strokeDasharray="3 3" opacity=".5" />}
+          {js.map((j) => (
+            <g key={j}>
+              <polyline points={linea((jj, i) => puntos[i].stock[jj], j, yS)} fill="none" stroke={colores[j]} strokeWidth="2.6" strokeLinejoin="round" />
+              <polyline points={linea((jj, i) => puntos[i].venta[jj], j, yV)} fill="none" stroke={colores[j]} strokeWidth="2" strokeDasharray="6 4" strokeLinejoin="round" />
+              {gran === 'mes' && puntos.map((q, i) => (
+                <g key={i}>
+                  {q.stock[j] != null && <circle cx={x(i)} cy={yS(q.stock[j] as number)} r="3.2" fill={colores[j]} />}
+                  {q.venta[j] != null && <circle cx={x(i)} cy={yV(q.venta[j] as number)} r="3.2" fill="var(--surface-solid)" stroke={colores[j]} strokeWidth="1.8" />}
+                </g>
+              ))}
+              {(() => {
+                let u = n - 1
+                while (u >= 0 && puntos[u].stock[j] == null) u--
+                return u >= 0 && !muchos ? <text x={x(u) + 5} y={yS(puntos[u].stock[j] as number) + 3} fontSize="10" fontWeight="800" fill={colores[j]}>{talles[j]}</text> : null
+              })()}
+            </g>
+          ))}
+        </svg>
+        {p && sobre != null && (
+          <div className="pointer-events-none absolute top-0 z-10 rounded-lg border border-line bg-[var(--surface-solid)] px-3 py-2 text-xs shadow-xl"
+            style={sobre > n / 2 ? { right: `${((W - x(sobre)) / W) * 100 + 1}%` } : { left: `${(x(sobre) / W) * 100 + 1}%` }}>
+            <b className="text-ink">{p.lab}</b> <span className="text-sub">· stock al {p.cierre.slice(8)}/{p.cierre.slice(5, 7)}{sobre === n - 1 ? ' (venta a medias)' : ''}</span>
+            <table className="mt-1 tabular-nums">
+              <thead className="text-[10px] uppercase text-sub"><tr><th className="pr-3 text-left">Talle</th><th className="pr-3 text-right">Stock</th><th className="pr-3 text-right">Venta</th><th className="text-right">Cobert.</th></tr></thead>
+              <tbody>
+                {js.map((j) => {
+                  const st = p.stock[j], v = p.venta[j]
+                  return (
+                    <tr key={j} className="text-ink">
+                      <td className="pr-3 font-bold" style={{ color: colores[j] }}>{talles[j]}</td>
+                      <td className="pr-3 text-right">{st == null ? '—' : num(st)}</td>
+                      <td className="pr-3 text-right">{v == null ? '—' : num(v)}</td>
+                      <td className="text-right">{st != null && v ? `${dec(st / v)} ${unidad === 'meses' ? 'm' : 'sem'}` : '—'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
