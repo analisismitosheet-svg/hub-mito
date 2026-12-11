@@ -1,13 +1,15 @@
 /**
  * PLANIFICACIÓN DE COMPRAS (hub: Compras > Planificación de compras). SOLO LECTURA.
  *
- *   accion 'planificacion_compras' body: { forzar?: true (vuelve a pedir el stock valorizado) }
+ *   accion 'planificacion_compras' body: { forzar?: true (vuelve a pedir el stock valorizado), locales?: ['DINOD', ...] }
  *   -> { estado: 'listo', columnas, filas: [[...], ...], proveedores: [{cod, nombre}], stock_en, venta_desde, venta_hasta, faltan_dias, ... }
  *    | { estado: 'calculando' } (el stock valorizado se está leyendo: la pantalla vuelve a preguntar)
  *
  * El puente solo junta los datos por artículo; cobertura, stock de seguridad, punto de pedido, cantidad
- * sugerida, prioridad, sobrestock y obsoletos los calcula la pantalla con el lead time y MOQ de cada
- * proveedor (tabla compras_proveedor_param del hub) y los parámetros que elija el comprador.
+ * sugerida, prioridad, sobrestock y obsoletos los calcula la pantalla con el MOQ de cada proveedor (tabla
+ * compras_proveedor_param del hub) y los parámetros que elija el comprador.
+ * Con `locales` (códigos como los de Análisis ventas: NVOCED2 cuenta como NVOCED) la venta es solo la de esos
+ * locales y el stock (con tránsito) solo el de sus bases, del detalle por base del mismo Stock valorizado.
  *
  * De dónde sale cada columna:
  *   stock, transito, costo, proveedor: último Stock valorizado (todas las bases que lee esa pantalla;
@@ -15,7 +17,9 @@
  *   sem (12 semanas), unid, monto: memoria de Análisis ventas (días cerrados hasta ayer), locales + MITO
  *     mayorista, sin depósitos ni bases internas. monto con IVA; la pantalla saca el precio neto ÷ 1,21.
  *   ult: último día con venta (memoria desde 2024; null = no vendió desde entonces).
- *   nombre, linea, grupo: maestro de artículos de Análisis ventas.
+ *   nombre, linea, grupo, mat, temp, anio, flia, gen: maestro de artículos de Análisis ventas (los filtros de
+ *     siempre de Dragon); sus nombres van en `nombres` (los mismos del Reparto manual).
+ *   locales: [{ cod, base }] los locales con stock en el Stock valorizado (para el filtro de la pantalla).
  *
  *   accion 'planificacion_compras' body: { temporada: { desde, hasta, temps: ['3'] } }  (Planificación por temporada)
  *   -> { estado: 'listo', modo: 'temporada', columnas, filas, meses, talles, nombres, ... }
@@ -30,18 +34,24 @@ const ESPERA_MS = 20_000
 // depósitos y bases internas: no son venta al público ni al mayorista (las mismas de «Solo locales», menos MITO)
 const FUERA = new Set(['POLO52', 'INDO', 'INDOD', 'TX-POLO', 'FABRICA', 'CENTRALD', 'NOMED', 'OUTLETD'])
 const EXCLUIR = /^REDO/ // redondeos (y las bolsas por nombre)
+// igual que analisis-ventas.js: las bases nuevas de un local suman con la vieja
+const LOCAL_ALIAS = { NVOCED2: 'NVOCED', '9DEJUL2': '9DEJULIO', RUTA9D2: 'RUTA9D' }
+const localDe = (base) => {
+  const b = String(base ?? '').trim().toUpperCase().replace(/^DRAGONFISH_/, '')
+  return LOCAL_ALIAS[b] ?? b
+}
 
 const txt = (v) => (v == null ? '' : String(v).trim())
 const esDia = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s ?? ''))
 const TEMPS = new Set(['0', '1', '2', '3', '4'])
 const MAX_VENTANA_DIAS = 400
 
-/** Nombres de proveedor, material, línea, grupo y temporada (filtros del Reparto manual, guardados por reparto.js). */
+/** Nombres de proveedor, material, línea, grupo, temporada, año, familia y género (filtros del Reparto manual, guardados por reparto.js). */
 function nombres() {
   const d = memoria.leer('reparto-opciones')
   const op = d?.datos ?? d ?? {}
   const out = {}
-  for (const k of ['prov', 'mat', 'linea', 'grupo', 'temp']) {
+  for (const k of ['prov', 'mat', 'linea', 'grupo', 'temp', 'anio', 'flia', 'gen']) {
     out[k] = Object.fromEntries((Array.isArray(op[k]) ? op[k] : []).filter((x) => x?.nom).map((x) => [txt(x.cod), txt(x.nom)]))
   }
   return out
@@ -62,9 +72,39 @@ function crear(deps) {
     await deps.asegurarMaestro()
     if (body?.temporada) return temporada(body.temporada, st)
     const hasta = deps.diaLocal(1) // ayer: el último día cerrado
-    const ventas = await deps.resumenVentas(hasta, SEMANAS, FUERA)
+    const elegidos = new Set((Array.isArray(body?.locales) ? body.locales : []).map((l) => localDe(l)).filter(Boolean))
+    // locales con stock (detalle por base del stock valorizado) para el filtro de la pantalla
+    const locales = new Map()
+    for (const base of st.porBase instanceof Map ? st.porBase.keys() : []) {
+      const cod = localDe(base)
+      if (!locales.has(cod)) locales.set(cod, String(base))
+    }
+    // venta: sin locales elegidos, locales + MITO sin depósitos; con locales, solo esos
+    const fueraVenta = elegidos.size ? { has: (l) => !elegidos.has(localDe(l)) } : FUERA
+    const ventas = await deps.resumenVentas(hasta, SEMANAS, fueraVenta)
+    // stock: sin locales elegidos, el total por artículo; con locales, la suma de sus bases
+    let stockArts = st.datos.articulos ?? []
+    if (elegidos.size) {
+      const suma = new Map()
+      for (const [base, lista] of st.porBase instanceof Map ? st.porBase : []) {
+        if (!elegidos.has(localDe(base))) continue
+        for (const f of lista) {
+          const x = suma.get(f.articulo) ?? { articulo: f.articulo, unidades: 0, transito: 0, costo: f.costo }
+          x.unidades += Number(f.unidades) || 0
+          x.transito += Number(f.transito) || 0
+          if (x.costo == null) x.costo = f.costo
+          suma.set(f.articulo, x)
+        }
+      }
+      const general = new Map((st.datos.articulos ?? []).map((s) => [txt(s.articulo), s]))
+      stockArts = [...suma.values()].map((x) => {
+        const g = general.get(txt(x.articulo))
+        return { ...x, descripcion: g?.descripcion, proveedor: g?.proveedor, costo: g?.costo ?? x.costo }
+      })
+    }
 
-    const columnas = ['art', 'nombre', 'prov', 'linea', 'grupo', 'stock', 'transito', 'costo', 'sem', 'unid', 'monto', 'ult']
+    // [nombre, prov, mat, temp, anio, linea, flia, gen, grupo] del maestro
+    const columnas = ['art', 'nombre', 'prov', 'linea', 'grupo', 'stock', 'transito', 'costo', 'sem', 'unid', 'monto', 'ult', 'mat', 'temp', 'anio', 'flia', 'gen']
     const filas = []
     const vistos = new Set()
     const fila = (art, s) => {
@@ -76,9 +116,10 @@ function crear(deps) {
         art, txt(s?.descripcion) || txt(m?.[0]), txt(s?.proveedor) || txt(m?.[1]), txt(m?.[5]), txt(m?.[8]),
         Math.round(Number(s?.unidades) || 0), Math.round(Number(s?.transito) || 0), costo > 0 ? Math.round(costo * 100) / 100 : null,
         v && v.unid !== 0 ? v.sem : null, v ? v.unid : 0, v ? Math.round(v.monto) : 0, v?.ult ?? null,
+        txt(m?.[2]), txt(m?.[3]), txt(m?.[4]), txt(m?.[6]), txt(m?.[7]),
       ])
     }
-    for (const s of st.datos.articulos ?? []) {
+    for (const s of stockArts) {
       const art = txt(s.articulo)
       if (!art || EXCLUIR.test(art) || vistos.has(art) || !(Number(s.unidades) > 0)) continue
       vistos.add(art)
@@ -95,6 +136,9 @@ function crear(deps) {
       estado: 'listo',
       actualizando: !!deps.stockEnCurso(),
       columnas, filas, proveedores,
+      nombres: nombres(),
+      locales: [...locales].sort((a, b) => a[0].localeCompare(b[0])).map(([cod, base]) => ({ cod, base })),
+      elegidos: [...elegidos],
       semanas: SEMANAS,
       stock_en: new Date(st.en).toISOString(),
       venta_desde: ventas.desde, venta_hasta: ventas.hasta, faltan_dias: ventas.faltan,

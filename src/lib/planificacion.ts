@@ -1,7 +1,8 @@
 /**
  * Compras > Planificación de compras: datos del Puente SQL (accion 'planificacion_compras', puente-sql/planificacion.js)
- * por POST /api/sql/analisis-ventas { modo: 'plan' } + lead time / MOQ / ofertas por proveedor (tabla
- * compras_proveedor_param). Todos los cálculos (cobertura, rotación, stock de seguridad, punto de pedido,
+ * por POST /api/sql/analisis-ventas { modo: 'plan', locales? } + MOQ / múltiplo / ofertas por proveedor (tabla
+ * compras_proveedor_param; su columna lead_time ya no se usa: el 11/12/2026 se sacó, no le servía a Compras).
+ * Todos los cálculos (cobertura, rotación, stock de seguridad, punto de pedido,
  * cantidad sugerida, prioridad, sobrestock, obsoletos) se hacen acá, al instante, con los parámetros elegidos.
  * Maqueta: mockups/compras-planificacion.html. Ver docs/mapa/Planificación de compras.md.
  */
@@ -18,7 +19,10 @@ export interface ArticuloPlan {
   sem: number[] | null // unidades vendidas por semana (12, la última termina ayer)
   unid: number; monto: number // 12 semanas; monto con IVA
   ult: string | null // último día con venta (desde 2024)
+  mat: string; temp: string; anio: string; flia: string; gen: string // tipificaciones de Dragon (filtros)
 }
+/** Filtros de siempre de Dragon (los del Reparto manual / Análisis ventas), por artículo. */
+export type DimPlan = 'prov' | 'mat' | 'temp' | 'anio' | 'linea' | 'flia' | 'gen' | 'grupo'
 export interface DatosPlan {
   estado: 'listo'
   actualizando: boolean
@@ -30,11 +34,14 @@ export interface DatosPlan {
   venta_hasta: string
   faltan_dias: string[]
   fuera: string[]
+  nombres: Partial<Record<DimPlan, Record<string, string>>>
+  locales: { cod: string; base: string }[] // locales con stock (filtro Locales)
+  elegidos: string[] // locales con los que vino calculado (vacío = todos)
 }
 type Crudo = Omit<DatosPlan, 'articulos'> & { columnas: string[]; filas: unknown[][] }
 
-export async function pedirPlanificacion(forzar = false, signal?: AbortSignal): Promise<DatosPlan | { estado: 'calculando' }> {
-  const r = await postAnalisis<Crudo | { estado: 'calculando' } | { estado?: string }>({ modo: 'plan', forzar }, signal)
+export async function pedirPlanificacion(forzar = false, signal?: AbortSignal, locales: string[] = []): Promise<DatosPlan | { estado: 'calculando' }> {
+  const r = await postAnalisis<Crudo | { estado: 'calculando' } | { estado?: string }>({ modo: 'plan', forzar, ...(locales.length ? { locales } : {}) }, signal)
   if (r.estado === 'calculando') return { estado: 'calculando' }
   if (r.estado !== 'listo' || !('filas' in r)) throw new Error('El Puente SQL no tiene la planificación de compras todavía: hay que reiniciarlo.')
   const i = Object.fromEntries(r.columnas.map((c, k) => [c, k])) as Record<string, number>
@@ -42,13 +49,16 @@ export async function pedirPlanificacion(forzar = false, signal?: AbortSignal): 
     art: f[i.art] as string, nombre: f[i.nombre] as string, prov: f[i.prov] as string, linea: f[i.linea] as string, grupo: f[i.grupo] as string,
     stock: f[i.stock] as number, transito: f[i.transito] as number, costo: f[i.costo] as number | null,
     sem: f[i.sem] as number[] | null, unid: f[i.unid] as number, monto: f[i.monto] as number, ult: f[i.ult] as string | null,
+    // un puente sin reiniciar no manda estas columnas: quedan vacías y los filtros no las ofrecen
+    mat: i.mat == null ? '' : (f[i.mat] as string), temp: i.temp == null ? '' : (f[i.temp] as string), anio: i.anio == null ? '' : (f[i.anio] as string),
+    flia: i.flia == null ? '' : (f[i.flia] as string), gen: i.gen == null ? '' : (f[i.gen] as string),
   }))
   const { columnas: _c, filas: _f, ...resto } = r
-  return { ...resto, articulos }
+  return { ...resto, nombres: resto.nombres ?? {}, locales: resto.locales ?? [], elegidos: resto.elegidos ?? [], articulos }
 }
 
 export interface ParamProveedor {
-  proveedor: string; lead_time: number | null; moq: number | null; multiplo: number | null
+  proveedor: string; moq: number | null; multiplo: number | null
   oferta: string | null; oferta_hasta: string | null; nota: string | null; updated_at?: string
 }
 export async function leerParamProveedores(): Promise<Map<string, ParamProveedor>> {
@@ -59,14 +69,14 @@ export async function leerParamProveedores(): Promise<Map<string, ParamProveedor
 }
 export async function guardarParamProveedor(p: ParamProveedor): Promise<void> {
   if (!supabase) throw new Error('Supabase no está configurado.')
-  const vacio = p.lead_time == null && p.moq == null && p.multiplo == null && !p.oferta && !p.nota
+  const vacio = p.moq == null && p.multiplo == null && !p.oferta && !p.nota
   if (vacio) {
     const { error } = await supabase.from('compras_proveedor_param').delete().eq('proveedor', p.proveedor)
     if (error) throw new Error(error.message)
     return
   }
   const { error } = await supabase.from('compras_proveedor_param').upsert({
-    proveedor: p.proveedor, lead_time: p.lead_time, moq: p.moq, multiplo: p.multiplo,
+    proveedor: p.proveedor, moq: p.moq, multiplo: p.multiplo,
     oferta: p.oferta || null, oferta_hasta: p.oferta_hasta || null, nota: p.nota || null,
   })
   if (error) throw new Error(error.message)
@@ -76,13 +86,13 @@ export async function guardarParamProveedor(p: ParamProveedor): Promise<void> {
 
 export interface ParamsPlan {
   z: number // nivel de servicio (1,28 / 1,65 / 2,05)
-  rev: number // ciclo de revisión (días)
+  cubrir: number // días de venta que tiene que cubrir la compra (stock + tránsito + lo que se compra)
+  critico: number // crítico si la cobertura es menor a estos días
   sobre: number // sobrestock si cobertura > días
   obs: number // obsoleto si sin venta > días
-  ltDef: number // lead time si el proveedor no lo tiene
   agotado: number // en 0 y sin venta hace más de estos días: agotado viejo (fin de temporada o discontinuado), no se sugiere comprar
 }
-export const PARAMS_PLAN: ParamsPlan = { z: 1.65, rev: 14, sobre: 120, obs: 90, ltDef: 30, agotado: 28 }
+export const PARAMS_PLAN: ParamsPlan = { z: 1.65, cubrir: 45, critico: 15, sobre: 120, obs: 90, agotado: 28 }
 
 export type EstadoPlan = 'quiebre' | 'critico' | 'reponer' | 'ok' | 'sobre' | 'obsoleto'
 export type Prioridad = 'P1' | 'P2' | 'P3' | 'NO' | 'LIQ'
@@ -111,7 +121,6 @@ export interface Fila extends ArticuloPlan {
   sd: number // desvío diario
   cob: number // días (Infinity sin venta)
   rot: number | null // vueltas por año
-  lt: number; ltSupuesto: boolean
   moq: number | null; multiplo: number | null
   ss: number; rop: number
   q: number // cantidad sugerida (la corregida a mano si la hay)
@@ -127,7 +136,7 @@ export interface Fila extends ArticuloPlan {
   diasSinVenta: number | null
   estado: EstadoPlan
   abc: 'A' | 'B' | 'C'
-  partes: { riesgo: number; margen: number; lt: number; venta: number }
+  partes: { riesgo: number; margen: number; venta: number }
   score: number
   prio: Prioridad
   flags: [string, string][] // [título, detalle] de datos faltantes o inconsistentes
@@ -153,17 +162,16 @@ export function calcular(datos: DatosPlan, provs: Map<string, ParamProveedor>, p
     const sdSem = Math.sqrt(sem.reduce((t, x) => t + (x - media) ** 2, 0) / Math.max(1, datos.semanas - 1))
     const sd = sdSem / Math.sqrt(7)
     const pp = provs.get(a.prov)
-    const lt = pp?.lead_time ?? p.ltDef
     const fisico = Math.max(0, a.stock - a.transito)
     const cob = d > 0 ? a.stock / d : Infinity
-    const ss = p.z * sd * Math.sqrt(lt)
-    const rop = d * lt + ss
+    const ss = p.z * sd * Math.sqrt(p.cubrir)
+    const rop = d * p.cubrir + ss
     // venta cortada por quiebre: la demanda real es la de las semanas con venta
     const ultimas = sem.slice(-3)
     const cortada = a.stock <= 0 && d > 0 && ultimas.every((x) => x <= 0)
     const conVenta = sem.filter((x) => x > 0)
     const dEst = cortada && conVenta.length ? conVenta.reduce((t, x) => t + x, 0) / conVenta.length / 7 : d
-    let q = Math.max(0, dEst * (lt + p.rev) + ss - a.stock)
+    let q = Math.max(0, dEst * p.cubrir + ss - a.stock)
     let redondeo = ''
     const moq = pp?.moq ?? null, mult = pp?.multiplo ?? null
     if (q > 0) {
@@ -185,13 +193,12 @@ export function calcular(datos: DatosPlan, provs: Map<string, ParamProveedor>, p
     if (a.costo == null && a.stock > 0) flags.push(['Sin costo', 'No tiene costo en la lista: no se puede valorizar ni medir el margen.'])
     if (margen != null && margen < 0) flags.push(['Costo mayor al precio', `Costo $ ${n0(a.costo ?? 0)} contra precio real $ ${n0(precio ?? 0)} sin IVA (cobra menos del 80 % del costo): lista de costo o precio mal cargado.`])
     if (costoEsPrecio) flags.push(['Costo ≈ precio de venta', `La lista Compra dice $ ${n0(a.costo ?? 0)} y se cobró $ ${n0(precio ?? 0)} sin IVA: parece el precio de venta, no el costo. Margen sin medir e inversión sobreestimada.`])
-    if (pp?.lead_time == null) flags.push(['Lead time faltante', `Se usó ${p.ltDef} días (supuesto).`])
     if (cortada) flags.push(['Venta cortada por quiebre', 'Las últimas semanas en 0 son por falta de stock: se usó la venta de las semanas con stock.'])
 
     let estado: EstadoPlan
     if (a.stock > 0 && (diasSinVenta == null || diasSinVenta > p.obs)) estado = 'obsoleto'
     else if (a.stock <= 0) estado = 'quiebre'
-    else if (cob < lt) estado = 'critico'
+    else if (cob < p.critico) estado = 'critico'
     else if (a.stock <= rop) estado = 'reponer'
     else if (cob > p.sobre) estado = 'sobre'
     else estado = 'ok'
@@ -201,9 +208,9 @@ export function calcular(datos: DatosPlan, provs: Map<string, ParamProveedor>, p
     const qFinal = manual[a.art] ?? (estado === 'sobre' || estado === 'obsoleto' || datoRoto || agotadoViejo ? 0 : q)
     const fila: Fila = {
       ...a, provNombre: nombres.get(a.prov) ?? '', fisico, d, dEst, sd, cob, rot: a.stock > 0 ? (d * 365) / a.stock : null,
-      lt, ltSupuesto: pp?.lead_time == null, moq, multiplo: mult, ss, rop, q: qFinal, inv: a.costo ? qFinal * a.costo : null,
+      moq, multiplo: mult, ss, rop, q: qFinal, inv: a.costo ? qFinal * a.costo : null,
       precio, margen, costoEsPrecio, margenMes: precio && a.costo && !costoEsPrecio ? Math.max(0, precio - a.costo) * dEst * 30 : 0, capital: Math.max(0, a.stock) * (a.costo ?? 0),
-      tend, diasSinVenta, estado, abc: 'C', partes: { riesgo: 0, margen: 0, lt: 0, venta: 0 }, score: 0, prio: 'NO',
+      tend, diasSinVenta, estado, abc: 'C', partes: { riesgo: 0, margen: 0, venta: 0 }, score: 0, prio: 'NO',
       flags, redondeo, motivo: '', accion: '', oferta: pp?.oferta ? `${pp.oferta}${pp.oferta_hasta ? ` (hasta ${pp.oferta_hasta.slice(8, 10)}/${pp.oferta_hasta.slice(5, 7)})` : ''}` : null,
       qCalc: q, agotadoViejo,
     }
@@ -214,12 +221,12 @@ export function calcular(datos: DatosPlan, provs: Map<string, ParamProveedor>, p
   const total = orden.reduce((t, f) => t + f.margenMes, 0) || 1
   let acum = 0
   for (const f of orden) { acum += f.margenMes; f.abc = acum / total <= 0.7 ? 'A' : acum / total <= 0.9 ? 'B' : 'C' }
-  const maxM = Math.max(1, ...filas.map((f) => f.margenMes)), maxD = Math.max(1e-9, ...filas.map((f) => f.dEst)), maxLt = Math.max(1, ...filas.map((f) => f.lt))
+  const maxM = Math.max(1, ...filas.map((f) => f.margenMes)), maxD = Math.max(1e-9, ...filas.map((f) => f.dEst))
   for (const f of filas) {
     const riesgo = f.estado === 'quiebre' ? (f.agotadoViejo ? 0 : 1) : f.estado === 'critico' ? 0.85 : f.estado === 'reponer' ? 0.55 : 0
     const castigo = f.estado === 'sobre' || f.estado === 'obsoleto' ? 30 : 0
-    f.partes = { riesgo: 40 * riesgo, margen: 30 * (f.margenMes / maxM), lt: 15 * (f.lt / maxLt) * (riesgo > 0 ? 1 : 0.3), venta: 15 * (f.dEst / maxD) }
-    f.score = Math.max(0, Math.round(f.partes.riesgo + f.partes.margen + f.partes.lt + f.partes.venta - castigo))
+    f.partes = { riesgo: 45 * riesgo, margen: 35 * (f.margenMes / maxM), venta: 20 * (f.dEst / maxD) }
+    f.score = Math.max(0, Math.round(f.partes.riesgo + f.partes.margen + f.partes.venta - castigo))
     if (f.estado === 'obsoleto') f.prio = 'LIQ'
     else if (f.estado === 'sobre') f.prio = f.cob > 2 * p.sobre ? 'LIQ' : 'NO'
     else if (f.q <= 0) f.prio = 'NO'
@@ -240,7 +247,7 @@ function motivo(f: Fila): string {
   const cobT = f.cob === Infinity ? 'sin venta' : `${n0(f.cob)} días`
   switch (f.estado) {
     case 'quiebre': return f.agotadoViejo ? `Sin stock y sin venta hace ${f.diasSinVenta ?? 'mucho'} días (vendía ${n1(f.dEst)} u./día cuando había).` : f.dEst > 0 ? `Sin stock en ninguna base. Vendía ${n1(f.dEst)} u./día: se pierden ventas.` : 'Sin stock.'
-    case 'critico': return `Cubre ${cobT} y el proveedor tarda ${f.lt}${f.ltSupuesto ? ' (supuesto)' : ''}: el faltante llega antes que la mercadería.${t}`
+    case 'critico': return `Cubre solo ${cobT}: se queda sin stock enseguida.${t}`
     case 'reponer': return `Stock + tránsito (${n0(f.stock)}) por debajo del punto de pedido (${n0(f.rop)}).${t}`
     case 'ok': return `Cobertura de ${cobT}, arriba del punto de pedido.${t}`
     case 'sobre': return `${cobT} de cobertura, rotación ${f.rot != null ? n1(f.rot) : '—'}x/año. ${plata(f.capital)} inmovilizados.${t}`

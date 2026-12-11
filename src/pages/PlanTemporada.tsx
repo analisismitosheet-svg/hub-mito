@@ -384,7 +384,7 @@ export default function PlanTemporada() {
             <Barras valores={tot.meses} etiquetas={datos.meses.map(mesTxt)} color={cVenta} alto={80} marca={ini} />
             {ini >= 0 && (
               <p className="mt-1 text-[11px] text-sub">
-                La venta arrancó en <b className="text-ink">{mesTxt(datos.meses[ini])}</b> (pasó el 5 % de la temporada): para {titulo} la mercadería tiene que estar en los locales antes de ese mes, contando el lead time de cada proveedor.
+                La venta arrancó en <b className="text-ink">{mesTxt(datos.meses[ini])}</b> (pasó el 5 % de la temporada): para {titulo} la mercadería tiene que estar en los locales antes de ese mes, contando lo que tarda el proveedor.
               </p>
             )}
           </Caja>
