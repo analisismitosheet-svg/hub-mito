@@ -44,6 +44,10 @@ const SQL_ARTS = path.join(__dirname, 'sql', 'analisis-articulos.sql')
 const SQL_STOCK = path.join(__dirname, 'sql', 'stock-fecha.sql')
 const FORMATO = 2 // 2 = renglones con color y talle
 const STOCK_MS = 30 * 60_000 // una foto de stock a una fecha se reusa media hora
+// si alguna base no se pudo leer (p. ej. estaba un momento fuera de línea), se reintenta a los 3 minutos
+// en vez de mostrar el faltante media hora; mientras tanto se sigue mostrando lo que ya se leyó
+const STOCK_FALLA_MS = 3 * 60_000
+const vigente = (d, vida) => Date.now() - d.en < (d.bases?.some((b) => !b.ok) ? Math.min(vida, STOCK_FALLA_MS) : vida)
 const STOCK_ESPERA_MS = 22_000 // lo que espera el pedido antes de contestar «calculando»
 const STOCK_PARALELO = 4 // bases leídas a la vez por servidor
 const STOCK_FECHA_MIN = '2020-01-01'
@@ -664,7 +668,7 @@ function crear(deps) {
   /** La foto de esa fecha: la guardada si es reciente; si no, la pide (una sola vez aunque pregunten varios). */
   function foto(fecha) {
     let x = fotos.get(fecha)
-    if (x?.datos && Date.now() - x.datos.en < STOCK_MS) return x
+    if (x?.datos && vigente(x.datos, STOCK_MS)) return x
     if (x?.prom) return x
     if (x?.error && Date.now() - x.en < 60_000) return x
     x = { en: Date.now(), prom: null, datos: x?.datos ?? null, error: null }
@@ -998,7 +1002,7 @@ function crear(deps) {
   /** Cache «una sola lectura a la vez» con el patrón calculando/listo de la foto de stock. */
   function cacheLectura(mapa, clave, leer, vida) {
     let x = mapa.get(clave)
-    if (x?.datos && Date.now() - x.datos.en < vida) return x
+    if (x?.datos && vigente(x.datos, vida)) return x
     if (x?.prom) return x
     if (x?.error && Date.now() - x.en < 60_000) return x
     x = { en: Date.now(), prom: null, datos: x?.datos ?? null, error: null }
