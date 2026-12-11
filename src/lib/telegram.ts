@@ -9,6 +9,8 @@
  * Dos bots (11/12/2026): el de informes (TELEGRAM_BOT_TOKEN, @informes_mito_bot) manda informes, avisos
  * y franquicias; el de autorizaciones (TELEGRAM_BOT_TOKEN_AUTORIZACIONES) pide las autorizaciones de OC
  * y la aprobación de clientes de la tienda. Sin ese segundo token, todo sale por el de informes.
+ * (Cargado en Vercel, production, el 11/12/2026. Después de crear o cambiar la variable hace falta un deploy
+ *  que toque código: el Redeploy del mismo commit lo cancela scripts/vercel-ignore.sh.)
  * El chat privado de una persona tiene el mismo id en cualquier bot (es su id de usuario), así que
  * telegram_vinculos sirve para los dos; solo hace falta que la persona abra el bot nuevo una vez.
  */
