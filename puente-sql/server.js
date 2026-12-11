@@ -2310,6 +2310,7 @@ const server = http.createServer(async (req, res) => {
       analisis_horario: (b) => analisisVentas.accionHorario(b),
       analisis_comparativo: (b) => analisisVentas.accionComparativo(b),
       analisis_cierres: (b) => analisisVentas.accionCierres(b), // Análisis ventas > Stock a fecha vs venta
+      analisis_talles: (b) => analisisVentas.accionTalles(b), // Análisis unidades > talles: venta y stock en el tiempo
       stock_venta: (b) => analisisVentas.accionStockVenta(b),
       historico_precios: (b) => analisisVentas.accionPrecios(b),
       listado_articulos: (b) => analisisVentas.accionListado(b), // Compras > Listado de artículos

@@ -13,7 +13,11 @@ export type Origen = '' | 'MITO' | 'MARCAS'
 
 export interface Totales { monto: number; unid: number; tickets: number }
 export interface PuntoSerie extends Totales { lab: string; desde: string; hasta: string; dow?: number; comp: Totales | null }
-export interface FilaTabla { cod: string; nom: string; monto: number; unid: number; tickets: number; comp: number | null; stock: number | null }
+export interface FilaTabla {
+  cod: string; nom: string; monto: number; unid: number; tickets: number; comp: number | null; stock: number | null
+  comp_unid?: number | null // unidades del comparado (falta si el puente no está actualizado)
+  dev?: number // unidades devueltas, en positivo
+}
 export interface AnioMarcas {
   anio: number
   hasta: string
@@ -59,7 +63,47 @@ export interface Analisis {
   // Lo replicado del Power BI INDONESIA (faltan si el puente no está actualizado)
   part?: Record<DimPart, FilaPart[]>
   canal?: MesCanal[]
-  locmat?: { mats: string[]; locales: { cod: string; nom: string }[]; celdas: [string, string, number, number][] }
+  locmat?: LocMat
+  /** Análisis unidades (pedido con unidades: true; falta si el puente no está actualizado) */
+  uni?: {
+    kpis: { actual: TotUnidades; comp: TotUnidades | null }
+    dow_comp: number[] | null // unidades promedio por día de la semana del comparado (0 = domingo)
+  }
+}
+export interface LocMat { mats: string[]; locales: { cod: string; nom: string }[]; celdas: [string, string, number, number][] }
+export interface TotUnidades { vend: number; dev: number; arts: number }
+
+/* ---------------- Talles (Análisis unidades) ---------------- */
+export type DimTalles = 'mat' | 'linea' | 'grupo' | 'flia'
+export interface FilaTalle { tal: string; otros: boolean; venta: number; comp: number | null; stock: number }
+export type Talles =
+  | { estado: 'calculando'; desde: string; dim: DimTalles; cod: string; valores: { cod: string; unid: number }[] }
+  | {
+      estado: 'listo'
+      gran: 'mes' | 'sem'
+      dim: DimTalles
+      cod: string
+      valores: { cod: string; unid: number }[]
+      calculado: string
+      desde: string
+      hasta: string
+      comparado: { desde: string; hasta: string } | null
+      semanas: number
+      talles: string[]
+      puntos: { lab: string; desde: string; hasta: string; cierre: string; venta: (number | null)[]; stock: (number | null)[] }[]
+      tabla: FilaTalle[]
+      sin_talle: number
+      fallidas: { base: string; error: string | null }[]
+      sin_historial: { base: string; desde: string }[]
+    }
+export async function pedirTalles(
+  p: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'comparar' | 'filtros' | 'camino'> & { dim: DimTalles; cod: string; gran: 'mes' | 'sem' },
+  signal?: AbortSignal,
+): Promise<Talles> {
+  const r = await postAnalisis<Talles & { estado?: string }>({ modo: 'talles', ...p }, signal)
+  if (r.estado === 'calculando') return r
+  if (r.estado !== 'listo' || !('puntos' in r)) throw new Error('El Puente SQL no tiene el cuadro de talles todavía: hay que reiniciarlo.')
+  return r
 }
 
 /* ---------------- Evolución año contra año y stock al cierre vs venta ---------------- */
@@ -331,6 +375,7 @@ export interface PedidoAnalisis {
   filtros: Partial<Record<DimFiltro, string[]>> & { locales?: string[]; excluir?: string[]; origen?: Origen; art?: string }
   opciones?: boolean
   arts?: OpcionesArts
+  unidades?: boolean // Análisis unidades
 }
 
 /* ---------------- Stock a una fecha ---------------- */

@@ -584,7 +584,7 @@ function crear(deps) {
     const filas = new Map()
     const fila = (k) => {
       let f = filas.get(k)
-      if (!f) { f = { cod: k, monto: 0, unid: 0, tickets: 0, comp: 0, artsSet: new Set() }; filas.set(k, f) }
+      if (!f) { f = { cod: k, monto: 0, unid: 0, tickets: 0, comp: 0, compU: 0, dev: 0, artsSet: new Set() }; filas.set(k, f) }
       return f
     }
     let actual = null, vistos = null
@@ -593,13 +593,14 @@ function crear(deps) {
       const k = claveDim(q.dim, r, i)
       const f = fila(k)
       f.monto += r.m[i]; f.unid += r.c[i]
+      if (r.c[i] < 0) f.dev -= r.c[i]
       f.artsSet.add(r.a[i])
       const kt = `${k}|${r.k[i]}`
       if (r.v[i] && !vistos.has(kt)) { vistos.add(kt); f.tickets++ }
     })
     if (cmp) recorrer(cmp[0], cmp[1], artOk, locOk, (r, i) => {
       const f = filas.get(claveDim(q.dim, r, i))
-      if (f) f.comp += r.m[i]
+      if (f) { f.comp += r.m[i]; f.compU += r.c[i] }
     })
     const stock = q.dim === 'local' ? null : deps.stock()
     const lista = [...filas.values()].sort((a, b) => b.monto - a.monto).slice(0, MAX_FILAS_TABLA)
@@ -607,7 +608,9 @@ function crear(deps) {
       let st = null
       if (stock) { st = 0; for (const ai of f.artsSet) st += stock.get(arts[ai]) ?? 0 }
       const nom = q.dim === 'art' ? info(artIdx.get(f.cod) ?? -1)?.[0] ?? '' : q.dim === 'local' ? NOMBRE_LOCAL[f.cod] ?? '' : ''
-      return { cod: f.cod, nom, monto: Math.round(f.monto), unid: f.unid, tickets: f.tickets, comp: cmp ? Math.round(f.comp) : null, stock: st }
+      // comp_unid y dev: para Análisis unidades (unidades del comparado y devueltas, en positivo)
+      return { cod: f.cod, nom, monto: Math.round(f.monto), unid: f.unid, tickets: f.tickets, comp: cmp ? Math.round(f.comp) : null, stock: st,
+        comp_unid: cmp ? f.compU : null, dev: f.dev }
     })
   }
 
@@ -939,11 +942,11 @@ function crear(deps) {
     })
   }
 
-  /** Unidades y $ por local × material (cuadro «Cantidad por local y material» del PBI). */
-  function localPorMaterial(q, artOk, locOk) {
+  /** Unidades y $ por local × material (cuadro «Cantidad por local y material» del PBI). dim: otra tipificación (Análisis unidades: línea). */
+  function localPorMaterial(q, artOk, locOk, dim = 'mat') {
     const celdas = new Map(), mats = new Map(), locs = new Map()
     recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => {
-      const l = locales[r.l[i]], m = info(r.a[i])[POS.mat]
+      const l = locales[r.l[i]], m = info(r.a[i])[POS[dim]]
       const k = `${l}|${m}`
       let x = celdas.get(k)
       if (!x) { x = { unid: 0, monto: 0 }; celdas.set(k, x) }
@@ -1674,6 +1677,190 @@ function crear(deps) {
     }
   }
 
+  /**
+   * Lo que suma Análisis unidades (body.unidades): vendidas y devueltas por separado, artículos distintos,
+   * y el día de la semana del comparado. Todo de la venta guardada (sin ir al SQL).
+   */
+  function unidadesExtra(q, artOk, locOk, cmp) {
+    const sumar = (a, b) => {
+      const t = { vend: 0, dev: 0, arts: 0 }
+      recorrer(a, b, artOk, locOk, (r, i) => {
+        const c = r.c[i]
+        if (c > 0) t.vend += c
+        else t.dev -= c
+      })
+      // artículos con al menos una unidad neta en el período
+      const neto = new Map()
+      recorrer(a, b, artOk, locOk, (r, i) => { neto.set(r.a[i], (neto.get(r.a[i]) ?? 0) + r.c[i]) })
+      for (const v of neto.values()) if (v > 0) t.arts++
+      return t
+    }
+    let dowComp = null
+    if (cmp) {
+      const w = Array.from({ length: 7 }, () => ({ unid: 0, dias: 0 }))
+      for (const d of rango(cmp[0] < DESDE_MIN ? DESDE_MIN : cmp[0], cmp[1])) {
+        if (!dias.has(d)) continue
+        const x = w[fecha(d).getDay()]
+        x.unid += totales(d, d, artOk, locOk).unid; x.dias++
+      }
+      dowComp = w.map((x) => (x.dias ? Math.round(x.unid / x.dias) : 0))
+    }
+    return {
+      kpis: { actual: sumar(q.desde, q.hasta), comp: cmp ? sumar(cmp[0] < DESDE_MIN ? DESDE_MIN : cmp[0], cmp[1]) : null },
+      dow_comp: dowComp,
+    }
+  }
+
+  /* ------------------------------ talles: venta y stock en el tiempo (Análisis unidades) ------------------------------ */
+
+  const SQL_CIERRES_TALLE = path.join(__dirname, 'sql', 'stock-cierres-talle.sql')
+  const cierresTalle = new Map()
+  const TALLE_MIN_PART = 0.003 // talles con menos del 0,3 % de la venta y del stock van a «Otros»
+
+  async function leerCierresTalle(desde) {
+    const { filas, bases } = await leerPorBase(fs.readFileSync(SQL_CIERRES_TALLE, 'utf8'), { desde }, STOCK_FUERA)
+    const n = filas.length
+    const d = { desde, en: Date.now(), n, l: new Int16Array(n), a: new Int32Array(n), t: new Int32Array(n), b: new Int32Array(n), q: new Int32Array(n), bases }
+    filas.forEach((f, i) => {
+      d.l[i] = idxLocal(localDe(f.Tienda)); d.a[i] = idxArt(txt(f.art)); d.t[i] = idxTal(txt(f.tal))
+      const b = txt(f.b)
+      d.b[i] = esDia(b) ? diasEntre(desde, b) : -1
+      d.q[i] = Number(f.q) || 0
+    })
+    return d
+  }
+
+  /**
+   * accion 'analisis_talles' body: { desde, hasta, comparar, filtros, camino, dim: 'mat'|'linea'|'grupo'|'flia' (def. mat), cod, gran: 'mes'|'sem' }
+   * -> { estado: 'listo', dim, cod, valores: [{ cod, unid }], talles: [...], puntos: [{ lab, desde, hasta, cierre, venta: [..], stock: [..] }],
+   *      tabla: [{ tal, venta, comp, stock }], semanas } | { estado: 'calculando' }
+   * Venta por talle (de la venta guardada) y stock por talle al cierre de cada mes / domingo de los últimos 12 meses
+   * (o 52 semanas) hasta «hasta». El stock sale de sql/stock-cierres-talle.sql (como stock-cierres.sql pero por talle).
+   * Un valor por vez (cada material —remeras, pantalones, calzado— tiene sus talles); sin «cod» va el de más unidades del período.
+   */
+  async function accionTalles(body) {
+    await cargarDisco()
+    await asegurarMaestro()
+    const q = normalizar(body)
+    const gran = body?.gran === 'sem' ? 'sem' : 'mes'
+    const hoy = hoyDia()
+    const artBase = pruebaArt(q)
+    const locOk = pruebaLocal(q)
+    const cmp = comparado(q, q.desde, q.hasta)
+
+    // valores del período (para el selector) y el elegido
+    const dimT = ['mat', 'linea', 'grupo', 'flia'].includes(body?.dim) ? body.dim : 'mat'
+    const porValor = new Map()
+    recorrer(q.desde, q.hasta, artBase, locOk, (r, i) => {
+      const l = info(r.a[i])[POS[dimT]]
+      porValor.set(l, (porValor.get(l) ?? 0) + r.c[i])
+    })
+    const valores = [...porValor.entries()].filter(([, u]) => u > 0).sort((a, b) => b[1] - a[1]).map(([cod, unid]) => ({ cod, unid }))
+    const pedido = txt(body?.cod).toUpperCase()
+    const cod = pedido || valores[0]?.cod || ''
+    const artOk = (ai) => artBase(ai) && info(ai)[POS[dimT]] === cod
+
+    // períodos: los últimos 12 meses / 52 semanas que terminan en «hasta»
+    const periodos = []
+    if (gran === 'mes') {
+      for (let k = 11; k >= 0; k--) {
+        const ini = sumarMeses(`${q.hasta.slice(0, 8)}01`, -k)
+        const fin = sumarDia(sumarMeses(ini, 1), -1)
+        periodos.push({ lab: `${MESES[Number(ini.slice(5, 7)) - 1]} ${ini.slice(2, 4)}`, desde: ini, hasta: fin > q.hasta ? q.hasta : fin })
+      }
+    } else {
+      const lunes = sumarDia(q.hasta, -((fecha(q.hasta).getDay() + 6) % 7))
+      for (let k = 51; k >= 0; k--) {
+        const ini = sumarDia(lunes, -7 * k)
+        const fin = sumarDia(ini, 6)
+        periodos.push({ lab: `${ini.slice(8)}/${ini.slice(5, 7)}`, desde: ini, hasta: fin > q.hasta ? q.hasta : fin })
+      }
+    }
+
+    // stock: una lectura desde 13 meses antes del mes en curso (sirve para cualquier «hasta» de ese año)
+    const desdeStock = sumarMeses(`${hoy.slice(0, 8)}01`, -13)
+    const x = cacheLectura(cierresTalle, desdeStock, () => leerCierresTalle(desdeStock), CIERRES_MS)
+    const d = await esperar(x)
+    if (!d) return { estado: 'calculando', desde: new Date(x.en).toISOString(), dim: dimT, cod, valores }
+
+    // venta por talle y período (más el período pedido y su comparado para la tabla)
+    const ventaT = new Map() // ti -> Float64Array(periodos)
+    const filaV = (ti) => { let v = ventaT.get(ti); if (!v) { v = new Float64Array(periodos.length); ventaT.set(ti, v) } return v }
+    periodos.forEach((p, k) => {
+      if (p.desde < DESDE_MIN) return
+      recorrer(p.desde, p.hasta, artOk, locOk, (r, i) => { filaV(r.t[i])[k] += r.c[i] })
+    })
+    const per = new Map(), perComp = new Map()
+    recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => { per.set(r.t[i], (per.get(r.t[i]) ?? 0) + r.c[i]) })
+    if (cmp) recorrer(cmp[0] < DESDE_MIN ? DESDE_MIN : cmp[0], cmp[1], artOk, locOk, (r, i) => { perComp.set(r.t[i], (perComp.get(r.t[i]) ?? 0) + r.c[i]) })
+
+    // stock por talle: hoy y movimientos por tramo
+    const stockHoy = new Map()
+    const movs = new Map() // ti -> Map(tramo -> q)
+    for (let i = 0; i < d.n; i++) {
+      if (!locOk[d.l[i]] || !artOk(d.a[i])) continue
+      const ti = d.t[i]
+      if (d.b[i] < 0) stockHoy.set(ti, (stockHoy.get(ti) ?? 0) + d.q[i])
+      else { let m = movs.get(ti); if (!m) { m = new Map(); movs.set(ti, m) } m.set(d.b[i], (m.get(d.b[i]) ?? 0) + d.q[i]) }
+    }
+    const stockAl = (ti, dia) => {
+      let s = stockHoy.get(ti) ?? 0
+      if (dia >= hoy) return s
+      const idx = diasEntre(d.desde, dia)
+      for (const [b, qq] of movs.get(ti) ?? []) if (b > idx) s -= qq
+      return s
+    }
+
+    // talles: los que tienen venta o stock; los muy chicos a «Otros»
+    const todos = new Set([...ventaT.keys(), ...stockHoy.keys(), ...movs.keys(), ...per.keys()])
+    const totV = [...ventaT.values()].reduce((a, v) => a + v.reduce((x, y) => x + y, 0), 0) || 1
+    const totS = [...stockHoy.values()].reduce((a, v) => a + Math.max(0, v), 0) || 1
+    const grandes = [], chicos = []
+    for (const ti of todos) {
+      const v = (ventaT.get(ti) ?? []).reduce((a, x) => a + x, 0)
+      const s = Math.max(0, stockHoy.get(ti) ?? 0)
+      if (v / totV >= TALLE_MIN_PART || s / totS >= TALLE_MIN_PART) grandes.push(ti)
+      else chicos.push(ti)
+    }
+    grandes.sort((a, b) => ordenTalle(tals[a], tals[b]))
+    const grupos = grandes.map((ti) => ({ tal: tals[ti] || '(sin talle)', tis: [ti] }))
+    if (chicos.length) grupos.push({ tal: `Otros (${chicos.length})`, tis: chicos, otros: true })
+
+    const sumaG = (g, f) => g.tis.reduce((a, ti) => a + f(ti), 0)
+    const puntos = periodos.map((p, k) => {
+      const cierre = p.hasta >= hoy ? hoy : p.hasta
+      const antes = p.hasta < desdeStock // sin movimientos tan viejos: no hay stock confiable
+      return {
+        lab: p.lab, desde: p.desde, hasta: p.hasta, cierre,
+        venta: grupos.map((g) => (p.desde < DESDE_MIN ? null : Math.round(sumaG(g, (ti) => ventaT.get(ti)?.[k] ?? 0)))),
+        stock: grupos.map((g) => (antes ? null : sumaG(g, (ti) => stockAl(ti, cierre)))),
+      }
+    })
+    let viejos = 0
+    for (const dd of rango(q.desde, q.hasta)) if (dias.get(dd)?.viejo) viejos++
+    const ok = d.bases.filter((b) => b.ok)
+    return {
+      estado: 'listo', gran, dim: dimT, cod, valores, calculado: new Date(d.en).toISOString(),
+      desde: q.desde, hasta: q.hasta, comparado: cmp ? { desde: cmp[0], hasta: cmp[1] } : null,
+      semanas: (diasEntre(q.desde, q.hasta) + 1) / 7,
+      talles: grupos.map((g) => g.tal),
+      puntos,
+      tabla: grupos.map((g) => ({
+        tal: g.tal, otros: !!g.otros,
+        venta: sumaG(g, (ti) => per.get(ti) ?? 0),
+        comp: cmp ? sumaG(g, (ti) => perComp.get(ti) ?? 0) : null,
+        stock: sumaG(g, (ti) => stockHoy.get(ti) ?? 0),
+      })),
+      sin_talle: viejos,
+      fallidas: d.bases
+        .filter((b) => { const l = localDe(b.base); return !b.ok && (!q.locales || q.locales.has(l)) && !q.excluir.has(l) })
+        .map((b) => ({ base: localDe(b.base), error: b.error })),
+      sin_historial: ok
+        .filter((b) => { const l = localDe(b.base); return b.desde && (!q.locales || q.locales.has(l)) && !q.excluir.has(l) })
+        .map((b) => ({ base: localDe(b.base), desde: b.desde })),
+    }
+  }
+
   async function accion(body) {
     await cargarDisco()
     await asegurarMaestro()
@@ -1758,6 +1945,7 @@ function crear(deps) {
       maestro: maestro.en ? new Date(maestro.en).toISOString() : null,
       locales: [...locales].sort().map((l) => ({ cod: l, nom: NOMBRE_LOCAL[l] ?? '' })),
     }
+    if (body?.unidades) out.uni = unidadesExtra(q, artOk, locOk, cmp)
     if (body?.arts) {
       const a = body.arts
       out.articulos = articulosVendidos(q, artOk, cmp, {
@@ -1999,7 +2187,7 @@ function crear(deps) {
   const nombreArticulo = (art) => maestro.mapa?.get(art) ?? null
   const nombreProveedor = async () => { await asegurarMaestro(); return maestro }
 
-  return { accion, accionStock, accionCierres, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, accionListado, iniciar, completar, ventasDe, articuloInfo, resumenVentas, ventasVentana, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
+  return { accion, accionStock, accionCierres, accionTalles, accionHorario, accionSupervisores, accionComparativo, accionStockVenta, accionPrecios, accionListado, iniciar, completar, ventasDe, articuloInfo, resumenVentas, ventasVentana, asegurarMaestro, nombreArticulo, costoArticulo: (a) => maestro.costos.get(a) ?? null }
 }
 
 module.exports = { crear, localDe }

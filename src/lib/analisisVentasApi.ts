@@ -93,6 +93,9 @@ export default async function handler(req: Req, res: Res) {
   } : body.modo === 'cierres' ? {
     // Stock al cierre de cada mes/semana vs venta (accion 'analisis_cierres')
     accion: 'analisis_cierres', filtros: body.filtros, camino: body.camino, anio: body.anio, gran: body.gran,
+  } : body.modo === 'talles' ? {
+    // Compras > Análisis unidades: venta y stock por talle en el tiempo (accion 'analisis_talles')
+    accion: 'analisis_talles', ...base, comparar: body.comparar, dim: body.dim, cod: body.cod, gran: body.gran,
   } : body.modo === 'stock_venta' ? {
     // Compras > Stock y venta (accion 'stock_venta')
     accion: 'stock_venta', ...base, buscar: body.buscar, top: body.top, sel: body.sel, opciones: body.opciones === true, orden: body.orden,
@@ -146,6 +149,7 @@ export default async function handler(req: Req, res: Res) {
     corte: body.corte,
     opciones: body.opciones === true,
     arts: body.arts, // cuadro «Artículos vendidos»: { orden, top, buscar }
+    unidades: body.unidades === true, // Análisis unidades: vendidas/devueltas, artículos distintos, día de la semana comparado
   }
 
   const r0 = await postAlPuente(

@@ -66,8 +66,9 @@ interface Linea {
   antCorte: Tri | null
 }
 
-export default function EvolucionAnios({ anios, color }: { anios: VentaAnio[] | undefined; color: string }) {
-  const [metrica, setMetrica] = useState<Metrica>('monto')
+/** soloUnidades: Análisis unidades (sin el selector de métrica: siempre unidades) */
+export default function EvolucionAnios({ anios, color, soloUnidades = false }: { anios: VentaAnio[] | undefined; color: string; soloUnidades?: boolean }) {
+  const [metrica, setMetrica] = useState<Metrica>(soloUnidades ? 'unid' : 'monto')
   const [gran, setGran] = useState<Gran>('mes')
   const [apagados, setApagados] = useState<Set<number>>(new Set())
   const [acum, setAcum] = useState(false)
@@ -159,10 +160,10 @@ export default function EvolucionAnios({ anios, color }: { anios: VentaAnio[] | 
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
-          <TrendingUp size={15} style={{ color }} aria-hidden /> Evolución año contra año
+          <TrendingUp size={15} style={{ color }} aria-hidden /> {soloUnidades ? 'Unidades · año contra año' : 'Evolución año contra año'}
         </h2>
         <div className="ml-auto flex flex-wrap gap-2">
-          <Seg valor={metrica} onChange={setMetrica} opciones={[['monto', '$ Venta'], ['tickets', 'Tickets'], ['unid', 'Unidades'], ['tprom', 'Ticket prom.']]} />
+          {!soloUnidades && <Seg valor={metrica} onChange={setMetrica} opciones={[['monto', '$ Venta'], ['tickets', 'Tickets'], ['unid', 'Unidades'], ['tprom', 'Ticket prom.']]} />}
           <Seg valor={gran} onChange={setGran} opciones={[['mes', 'Meses'], ['sem', 'Semanas']]} />
         </div>
       </div>
