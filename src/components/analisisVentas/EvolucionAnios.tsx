@@ -66,8 +66,20 @@ interface Linea {
   antCorte: Tri | null
 }
 
-/** soloUnidades: Análisis unidades (sin el selector de métrica: siempre unidades) */
-export default function EvolucionAnios({ anios, color, soloUnidades = false }: { anios: VentaAnio[] | undefined; color: string; soloUnidades?: boolean }) {
+/** semana ISO (1-53) de una fecha AAAA-MM-DD */
+const semIso = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00Z`)
+  const jue = new Date(d.getTime() + (3 - ((d.getUTCDay() + 6) % 7)) * 864e5)
+  return Math.ceil(((jue.getTime() - Date.UTC(jue.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7)
+}
+
+/**
+ * soloUnidades: Análisis unidades (sin el selector de métrica: siempre unidades).
+ * rango: el período de arriba; si cae dentro de un mismo año, el gráfico muestra solo esos meses / semanas de cada año.
+ */
+export default function EvolucionAnios({ anios, color, soloUnidades = false, rango }: {
+  anios: VentaAnio[] | undefined; color: string; soloUnidades?: boolean; rango?: { desde: string; hasta: string }
+}) {
   const [metrica, setMetrica] = useState<Metrica>(soloUnidades ? 'unid' : 'monto')
   // Análisis unidades: las unidades completas (28.345), no «28 k»
   const fmtM = (v: number, m: Metrica) => (soloUnidades ? nf.format(Math.round(v)) : fmt(v, m))
@@ -113,10 +125,15 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
 
   const vis = lineas.filter((l) => !apagados.has(l.anio))
   const n = gran === 'mes' ? 12 : Math.max(52, ...lineas.map((l) => l.pts.length))
+  // ventana del período de arriba (solo si desde y hasta son del mismo año; si no, el año entero)
+  const mismoAnio = !!rango && rango.desde.slice(0, 4) === rango.hasta.slice(0, 4)
+  const i0 = !mismoAnio ? 0 : gran === 'mes' ? Number(rango!.desde.slice(5, 7)) - 1 : Math.min(n - 1, semIso(rango!.desde) > 50 && rango!.desde.slice(5, 7) === '01' ? 0 : semIso(rango!.desde) - 1)
+  const i1 = !mismoAnio ? n - 1 : gran === 'mes' ? Number(rango!.hasta.slice(5, 7)) - 1 : Math.min(n - 1, semIso(rango!.hasta) === 1 && rango!.hasta.slice(5, 7) === '12' ? n - 1 : semIso(rango!.hasta) - 1)
+  const dentro = (i: number) => i >= i0 && i <= i1
   const W = 1300, H = 340, P = { l: 64, r: 16, t: 22, b: 26 }
-  const vals = vis.flatMap((l) => l.pts.filter((t): t is Tri => !!t).map((t) => valor(t, metrica)))
+  const vals = vis.flatMap((l) => l.pts.filter((t, i): t is Tri => !!t && dentro(i)).map((t) => valor(t, metrica)))
   const mx = Math.max(1, ...vals) * 1.12
-  const x = (i: number) => P.l + (i * (W - P.l - P.r)) / (n - 1)
+  const x = (i: number) => (i1 === i0 ? (P.l + W - P.r) / 2 : P.l + ((i - i0) * (W - P.l - P.r)) / (i1 - i0))
   const y = (v: number) => H - P.b - (v / mx) * (H - P.t - P.b)
   const conValores = etiquetas && gran === 'mes'
 
@@ -193,7 +210,7 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
           onMouseMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             const sx = ((e.clientX - r.left) / r.width) * W
-            setSobre(Math.max(0, Math.min(n - 1, Math.round(((sx - P.l) / (W - P.l - P.r)) * (n - 1)))))
+            setSobre(Math.max(i0, Math.min(i1, i0 + Math.round(((sx - P.l) / (W - P.l - P.r)) * (i1 - i0)))))
           }}>
           {[0, 1, 2, 3, 4].map((k) => {
             const v = (mx * k) / 4
@@ -204,7 +221,7 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
               </g>
             )
           })}
-          {Array.from({ length: n }, (_, i) => (gran === 'mes' || i % 4 === 0) && (
+          {Array.from({ length: n }, (_, i) => dentro(i) && (gran === 'mes' || i1 - i0 < 14 || i % 4 === 0) && (
             <text key={i} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" className="fill-sub">{gran === 'mes' ? MESES[i] : `${MESES[mesDeSemana(anioRef, i + 1)]} - S${i + 1}`}</text>
           ))}
           {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={P.t} y2={H - P.b} stroke="rgba(255,255,255,.25)" strokeDasharray="3 3" />}
@@ -214,7 +231,7 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
             const segs: string[][] = []
             let s: string[] = []
             l.pts.forEach((t, i) => {
-              if (!t || i === l.parcial) { if (s.length) segs.push(s); s = []; return }
+              if (!t || i === l.parcial || !dentro(i)) { if (s.length) segs.push(s); s = []; return }
               s.push(`${x(i)},${y(valor(t, metrica))}`)
             })
             if (s.length) segs.push(s)
@@ -225,11 +242,11 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
                 {segs.map((sg, k) => (
                   <polyline key={k} points={sg.join(' ')} fill="none" stroke={l.color} strokeWidth={actual ? 2.6 : 1.8} strokeLinejoin="round" opacity={actual ? 1 : 0.85} />
                 ))}
-                {tp && tAntes && l.parcial != null && (
+                {tp && tAntes && l.parcial != null && dentro(l.parcial) && dentro(l.parcial - 1) && (
                   <line x1={x(l.parcial - 1)} y1={y(valor(tAntes, metrica))} x2={x(l.parcial)} y2={y(valor(tp, metrica))} stroke={l.color} strokeWidth="1.8" strokeDasharray="5 4" />
                 )}
                 {l.pts.map((t, i) => {
-                  if (!t) return null
+                  if (!t || !dentro(i)) return null
                   const hueco = i === l.parcial
                   const v = valor(t, metrica)
                   return (
@@ -299,7 +316,9 @@ export default function EvolucionAnios({ anios, color, soloUnidades = false }: {
         </div>
       )}
       <p className="mt-2 text-[11px] text-sub">
-        Cada línea es un año entero (desde {anios[0]?.anio}), con los filtros de arriba pero sin importar el período. El año actual llega hasta ayer:
+        {mismoAnio
+          ? <>Cada línea es un año (desde {anios[0]?.anio}), mostrando solo {gran === 'mes' ? (i0 === i1 ? MESES[i0] : `de ${MESES[i0]} a ${MESES[i1]}`) : `las semanas ${i0 + 1} a ${i1 + 1}`} (el período de arriba), con los filtros de arriba. Los cuadros de abajo son del año entero. El año actual llega hasta ayer:</>
+          : <>Cada línea es un año entero (desde {anios[0]?.anio}), con los filtros de arriba (el período abarca más de un año). El año actual llega hasta ayer:</>}
         el punto hueco está a medias y se compara con los mismos días del año anterior. Semanas de lunes a domingo (ISO). Tocá un año para prenderlo o apagarlo.
       </p>
     </div>

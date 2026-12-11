@@ -411,7 +411,7 @@ export default function AnalisisUnidades() {
 
           {/* ---------- Año contra año ---------- */}
           <section className="mb-4 rounded-2xl border border-line bg-surface p-3">
-            <EvolucionAnios anios={datos.anios} color={cEvo} soloUnidades />
+            <EvolucionAnios anios={datos.anios} color={cEvo} soloUnidades rango={{ desde: pedido.desde, hasta: pedido.hasta }} />
           </section>
 
           {/* ---------- Talles ---------- */}

@@ -807,7 +807,7 @@ function crear(deps) {
     const yHoy = Number(hoy.slice(0, 4))
     const yMin = Number(DESDE_MIN.slice(0, 4))
     const anio = Math.min(yHoy, Math.max(yMin, Number(body?.anio) || yHoy))
-    const gran = body?.gran === 'sem' ? 'sem' : 'mes'
+    let gran = body?.gran === 'sem' ? 'sem' : 'mes'
     // una sola lectura desde el 1/1 del año anterior al más viejo que se puede pedir (sirve para todos los años)
     const desde = `${yMin}-01-01`
     const x = cacheLectura(cierres, desde, () => leerCierres(desde), CIERRES_MS)
@@ -1731,74 +1731,88 @@ function crear(deps) {
   }
 
   /**
-   * accion 'analisis_talles' body: { desde, hasta, comparar, filtros, camino, dim: 'mat'|'linea'|'grupo'|'flia' (def. mat), cod, gran: 'mes'|'sem' }
+   * accion 'analisis_talles' body: { desde, hasta, comparar, filtros, camino, dim: una de «Abrir por» (prov, mat, …, local, art; def. mat), cod, gran: 'mes'|'sem' }
    * -> { estado: 'listo', dim, cod, valores: [{ cod, unid }], talles: [...], puntos: [{ lab, desde, hasta, cierre, venta: [..], stock: [..] }],
    *      tabla: [{ tal, venta, comp, stock }], semanas } | { estado: 'calculando' }
-   * Venta por talle (de la venta guardada) y stock por talle al cierre de cada mes / domingo de los últimos 12 meses
-   * (o 52 semanas) hasta «hasta». El stock sale de sql/stock-cierres-talle.sql (como stock-cierres.sql pero por talle).
+   * Venta por talle (de la venta guardada) y stock por talle al cierre de cada mes / domingo del período desde..hasta
+   * (si el período no llega a 2 meses va por semanas, y si no llega a 2 semanas, por días: «gran» devuelve la usada).
+   * El stock sale de sql/stock-cierres-talle.sql (como stock-cierres.sql pero por talle).
    * Un valor por vez (cada material —remeras, pantalones, calzado— tiene sus talles); sin «cod» va el de más unidades del período.
    */
   async function accionTalles(body) {
     await cargarDisco()
     await asegurarMaestro()
     const q = normalizar(body)
-    const gran = body?.gran === 'sem' ? 'sem' : 'mes'
+    let gran = body?.gran === 'sem' ? 'sem' : 'mes'
     const hoy = hoyDia()
     const artBase = pruebaArt(q)
     const locOk = pruebaLocal(q)
     const cmp = comparado(q, q.desde, q.hasta)
 
     // valores del período (para el selector) y el elegido
-    const dimT = ['mat', 'linea', 'grupo', 'flia'].includes(body?.dim) ? body.dim : 'mat'
+    const dimT = DIMS_TABLA.includes(body?.dim) ? body.dim : 'mat'
     const porValor = new Map()
     recorrer(q.desde, q.hasta, artBase, locOk, (r, i) => {
-      const l = info(r.a[i])[POS[dimT]]
+      const l = claveDim(dimT, r, i)
       porValor.set(l, (porValor.get(l) ?? 0) + r.c[i])
     })
-    const valores = [...porValor.entries()].filter(([, u]) => u > 0).sort((a, b) => b[1] - a[1]).map(([cod, unid]) => ({ cod, unid }))
+    const valores = [...porValor.entries()].filter(([, u]) => u > 0).sort((a, b) => b[1] - a[1]).slice(0, 300).map(([cod, unid]) => ({ cod, unid }))
     const pedido = txt(body?.cod).toUpperCase()
     const cod = pedido || valores[0]?.cod || ''
-    const artOk = (ai) => artBase(ai) && info(ai)[POS[dimT]] === cod
+    const COD = String(cod).toUpperCase()
+    const artOk = dimT === 'local' ? artBase
+      : dimT === 'art' ? (ai) => artBase(ai) && String(arts[ai]).toUpperCase() === COD
+        : (ai) => artBase(ai) && info(ai)[POS[dimT]] === cod
+    // con «local» el valor elegido es un local (los demás quedan afuera); se recalcula después de leer el stock (suma locales nuevos)
+    const locDe = () => pruebaLocal(q).map((ok, li) => ok && (dimT !== 'local' || String(locales[li]).toUpperCase() === COD))
+    let locT = locDe()
 
-    // períodos: los últimos 12 meses / 52 semanas que terminan en «hasta»
-    const periodos = []
-    if (gran === 'mes') {
-      for (let k = 11; k >= 0; k--) {
-        const ini = sumarMeses(`${q.hasta.slice(0, 8)}01`, -k)
-        const fin = sumarDia(sumarMeses(ini, 1), -1)
-        periodos.push({ lab: `${MESES[Number(ini.slice(5, 7)) - 1]} ${ini.slice(2, 4)}`, desde: ini, hasta: fin > q.hasta ? q.hasta : fin })
+    // períodos: los del rango desde..hasta (meses; si son menos de 2, semanas; si son menos de 2, días)
+    const recortar = (ini, fin) => ({ desde: ini < q.desde ? q.desde : ini, hasta: fin > q.hasta ? q.hasta : fin })
+    const armar = (g) => {
+      const out = []
+      if (g === 'mes') {
+        for (let ini = `${q.desde.slice(0, 8)}01`; ini <= q.hasta; ini = sumarMeses(ini, 1)) {
+          out.push({ lab: `${MESES[Number(ini.slice(5, 7)) - 1]} ${ini.slice(2, 4)}`, ...recortar(ini, sumarDia(sumarMeses(ini, 1), -1)) })
+        }
+      } else if (g === 'sem') {
+        for (let ini = sumarDia(q.desde, -((fecha(q.desde).getDay() + 6) % 7)); ini <= q.hasta; ini = sumarDia(ini, 7)) {
+          const r = recortar(ini, sumarDia(ini, 6))
+          out.push({ lab: `${r.desde.slice(8)}/${r.desde.slice(5, 7)}`, ...r })
+        }
+      } else {
+        for (const dd of rango(q.desde, q.hasta)) out.push({ lab: `${dd.slice(8)}/${dd.slice(5, 7)}`, desde: dd, hasta: dd })
       }
-    } else {
-      const lunes = sumarDia(q.hasta, -((fecha(q.hasta).getDay() + 6) % 7))
-      for (let k = 51; k >= 0; k--) {
-        const ini = sumarDia(lunes, -7 * k)
-        const fin = sumarDia(ini, 6)
-        periodos.push({ lab: `${ini.slice(8)}/${ini.slice(5, 7)}`, desde: ini, hasta: fin > q.hasta ? q.hasta : fin })
-      }
+      return out
     }
+    let periodos = armar(gran)
+    if (periodos.length < 2 && gran === 'mes') { gran = 'sem'; periodos = armar(gran) }
+    if (periodos.length < 2) { gran = 'dia'; periodos = armar(gran) }
 
-    // stock: una lectura desde 13 meses antes del mes en curso (sirve para cualquier «hasta» de ese año)
-    const desdeStock = sumarMeses(`${hoy.slice(0, 8)}01`, -13)
+    // stock: una lectura desde 13 meses antes del mes en curso (o desde el mes de «desde», si es más viejo)
+    const base13 = sumarMeses(`${hoy.slice(0, 8)}01`, -13)
+    const desdeStock = `${q.desde.slice(0, 8)}01` < base13 ? `${q.desde.slice(0, 8)}01` : base13
     const x = cacheLectura(cierresTalle, desdeStock, () => leerCierresTalle(desdeStock), CIERRES_MS)
     const d = await esperar(x)
     if (!d) return { estado: 'calculando', desde: new Date(x.en).toISOString(), dim: dimT, cod, valores }
+    locT = locDe()
 
     // venta por talle y período (más el período pedido y su comparado para la tabla)
     const ventaT = new Map() // ti -> Float64Array(periodos)
     const filaV = (ti) => { let v = ventaT.get(ti); if (!v) { v = new Float64Array(periodos.length); ventaT.set(ti, v) } return v }
     periodos.forEach((p, k) => {
       if (p.desde < DESDE_MIN) return
-      recorrer(p.desde, p.hasta, artOk, locOk, (r, i) => { filaV(r.t[i])[k] += r.c[i] })
+      recorrer(p.desde, p.hasta, artOk, locT, (r, i) => { filaV(r.t[i])[k] += r.c[i] })
     })
     const per = new Map(), perComp = new Map()
-    recorrer(q.desde, q.hasta, artOk, locOk, (r, i) => { per.set(r.t[i], (per.get(r.t[i]) ?? 0) + r.c[i]) })
-    if (cmp) recorrer(cmp[0] < DESDE_MIN ? DESDE_MIN : cmp[0], cmp[1], artOk, locOk, (r, i) => { perComp.set(r.t[i], (perComp.get(r.t[i]) ?? 0) + r.c[i]) })
+    recorrer(q.desde, q.hasta, artOk, locT, (r, i) => { per.set(r.t[i], (per.get(r.t[i]) ?? 0) + r.c[i]) })
+    if (cmp) recorrer(cmp[0] < DESDE_MIN ? DESDE_MIN : cmp[0], cmp[1], artOk, locT, (r, i) => { perComp.set(r.t[i], (perComp.get(r.t[i]) ?? 0) + r.c[i]) })
 
     // stock por talle: hoy y movimientos por tramo
     const stockHoy = new Map()
     const movs = new Map() // ti -> Map(tramo -> q)
     for (let i = 0; i < d.n; i++) {
-      if (!locOk[d.l[i]] || !artOk(d.a[i])) continue
+      if (!locT[d.l[i]] || !artOk(d.a[i])) continue
       const ti = d.t[i]
       if (d.b[i] < 0) stockHoy.set(ti, (stockHoy.get(ti) ?? 0) + d.q[i])
       else { let m = movs.get(ti); if (!m) { m = new Map(); movs.set(ti, m) } m.set(d.b[i], (m.get(d.b[i]) ?? 0) + d.q[i]) }

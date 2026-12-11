@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Ruler, TriangleAlert } from 'lucide-react'
-import { pedirTalles, type DimTalles, type PedidoAnalisis, type Talles as DatosTalles } from '@/lib/analisisVentas'
+import { DIMS_TABLA, TITULO_DIM, pedirTalles, type DimTalles, type PedidoAnalisis, type Talles as DatosTalles } from '@/lib/analisisVentas'
 
 /**
- * Análisis unidades > «Talles · venta y stock en el tiempo»: una línea por talle de UN material (remeras, pantalones,
- * calzado…: cada uno tiene sus talles), mes a mes o semana a semana (últimos 12 meses / 52 semanas hasta el «hasta» de la pantalla).
+ * Análisis unidades > «Talles · venta y stock en el tiempo»: los talles de UN valor de «Abrir por» (un material —remeras,
+ * calzado…—, un proveedor, una línea, un local, un artículo…), mes a mes o semana a semana dentro del período de arriba
+ * (si no da 2 meses va por semanas; si no da 2 semanas, por días).
  * Venta, stock al cierre o semanas de stock, en unidades o como % de la curva. Abajo, la curva de venta del período contra
  * la curva de stock de hoy: talle que vende más % del que tiene en stock = se queda corto (rojo); al revés, sobra (ámbar).
  * Puente: accion 'analisis_talles' (puente-sql/analisis-ventas.js, sql/stock-cierres-talle.sql).
@@ -43,8 +44,9 @@ export default function Talles({
   color: string
   etiqueta: (dim: DimTalles, cod: string) => string
 }) {
-  const dim: DimTalles = 'mat'
+  const [dim, setDimSel] = useState<DimTalles>('mat')
   const [linea, setLinea] = useState('')
+  const setDim = (d: DimTalles) => { setDimSel(d); setLinea('') }
   const [gran, setGran] = useState<'mes' | 'sem'>('mes')
   const [met, setMet] = useState<Metrica>('venta')
   const [pctCurva, setPctCurva] = useState(false)
@@ -63,10 +65,10 @@ export default function Talles({
   const pedidoActual = useRef(0)
 
   // si el material elegido ya no está en el filtro (p. ej. se filtró otro arriba), vuelve a «el que más vende»
-  const filtroLinea = pedido.filtros.mat
+  const filtroLinea = dim === 'local' ? pedido.filtros.locales : dim === 'art' ? undefined : (pedido.filtros as Record<string, string[] | undefined>)[dim]
   useEffect(() => { if (filtroLinea?.length && linea && !filtroLinea.includes(linea)) setLinea('') }, [filtroLinea, linea])
 
-  const clave = JSON.stringify({ pedido, linea, gran })
+  const clave = JSON.stringify({ pedido, dim, linea, gran })
   useEffect(() => {
     const id = ++pedidoActual.current
     const ctrl = new AbortController()
@@ -159,7 +161,7 @@ export default function Talles({
         <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
           <Ruler size={15} style={{ color }} aria-hidden /> Talles · venta y stock en el tiempo
         </h2>
-        <select value={lineaActual} onChange={(e) => setLinea(e.target.value)} aria-label="Material"
+        <select value={lineaActual} onChange={(e) => setLinea(e.target.value)} aria-label={TITULO_DIM[dim]}
           className="h-8 max-w-[260px] rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
           {!lineas.some((l) => l.cod === lineaActual) && <option value={lineaActual}>{lineaActual ? etiqueta(dim, lineaActual) : '—'}</option>}
           {lineas.map((l) => <option key={l.cod} value={l.cod}>{etiqueta(dim, l.cod)} ({num(l.unid)} u.)</option>)}
@@ -171,6 +173,18 @@ export default function Talles({
           {vista === 'talle' && met !== 'cob' && <Seg valor={pctCurva ? 'p' : 'u'} onChange={(v) => setPctCurva(v === 'p')} opciones={[['u', 'Unidades'], ['p', '% de la curva']]} />}
           <Seg valor={gran} onChange={setGran} opciones={[['mes', 'Meses'], ['sem', 'Semanas']]} />
         </div>
+      </div>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-sub">Abrir por</span>
+        {DIMS_TABLA.map((d) => (
+          <button key={d} type="button" aria-pressed={dim === d} onClick={() => setDim(d)}
+            className={`rounded-full border px-3 py-1 text-xs ${dim === d ? 'border-violet-400/70 bg-violet-500/15 font-semibold text-ink' : 'border-line text-sub hover:text-ink'}`}>
+            {TITULO_DIM[d]}
+          </button>
+        ))}
+        {listo && listo.gran !== gran && (
+          <span className="ml-auto text-[11px] text-amber-300">El período es corto: va por {listo.gran === 'sem' ? 'semanas' : 'días'}.</span>
+        )}
       </div>
 
       {error && (
@@ -202,7 +216,7 @@ export default function Talles({
             {hayEleccion && <button type="button" className="text-sky-400 underline" onClick={() => setElegidos(new Set())}>Ver todos</button>}
             <button type="button" className="text-sky-400 underline" onClick={() => setElegidos(new Set(series.map((_, j) => j).filter((j) => !elegidos.has(j))))}>Invertir</button>
           </div>
-          {vista === 'vs' && <VentaStock puntos={listo.puntos} js={hayEleccion ? [...elegidos].sort((a, b) => a - b) : listo.talles.map((_, j) => j)} gran={gran}
+          {vista === 'vs' && <VentaStock puntos={listo.puntos} js={hayEleccion ? [...elegidos].sort((a, b) => a - b) : listo.talles.map((_, j) => j)} gran={listo.gran}
             talles={listo.talles} colores={series.map((x) => x.color)} />}
           {vista === 'talle' && <div className="relative">
             <svg viewBox={`0 0 ${W} ${H}`} className="h-[300px] w-full" preserveAspectRatio="none" onMouseLeave={() => setSobre(null)}>
@@ -215,7 +229,7 @@ export default function Talles({
                   </g>
                 )
               })}
-              {listo.puntos.map((p, i) => (gran === 'mes' || i % 4 === 0) && (
+              {listo.puntos.map((p, i) => (n <= 16 || i % Math.ceil(n / 13) === 0) && (
                 <text key={i} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" className="fill-sub">{p.lab}</text>
               ))}
               {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={P.t} y2={H - P.b} stroke="rgba(255,255,255,.18)" />}
@@ -322,7 +336,7 @@ export default function Talles({
           <p className="mt-2 text-[11px] text-sub">
             Tocá uno o varios talles (arriba o en la tabla) para ver solo esos: «Venta y stock» muestra de cada talle su stock (línea llena) y su venta (punteada); la fila «Selección» de la tabla los suma. Dif. pp en rojo: el talle vende más % del que tiene en stock (se queda corto); en ámbar: sobra.
             Stock al cierre de cada mes / domingo (stock de hoy menos los movimientos posteriores); el del período en curso es el de hoy.
-            La tabla es del período elegido arriba; el gráfico, de los últimos {gran === 'mes' ? '12 meses' : '52 semanas'} hasta esa fecha.
+            La tabla y el gráfico son del período elegido arriba (el gráfico, {listo.gran === 'mes' ? 'mes a mes' : listo.gran === 'sem' ? 'semana a semana' : 'día a día'}; el último tramo puede estar a medias).
             {listo.tabla.some((f) => f.otros) && ' «Otros» junta los talles con menos del 0,3 % de la venta y del stock.'}
             {listo.sin_talle > 0 && ` ${listo.sin_talle} días del período todavía no tienen talle (se releen solos por detrás): esa venta cae en «(sin talle)».`}
             {listo.fallidas.length > 0 && ` Bases sin leer: ${listo.fallidas.map((b) => b.base).join(', ')}.`}
@@ -342,13 +356,13 @@ export default function Talles({
 function VentaStock({ puntos, js, gran, talles, colores }: {
   puntos: { lab: string; desde: string; hasta: string; cierre: string; venta: (number | null)[]; stock: (number | null)[] }[]
   js: number[]
-  gran: 'mes' | 'sem'
+  gran: 'mes' | 'sem' | 'dia'
   talles: string[]
   colores: string[]
 }) {
   const [sobre, setSobre] = useState<number | null>(null)
   const n = puntos.length
-  const unidad = gran === 'mes' ? 'meses' : 'semanas'
+  const unidad = gran === 'mes' ? 'meses' : gran === 'sem' ? 'semanas' : 'días'
   const W = 1300, H = 320, P = { l: 58, r: 58, t: 22, b: 26 }
   const yTop = P.t, yBot = H - P.b
   const x = (i: number) => P.l + (n > 1 ? (i * (W - P.l - P.r)) / (n - 1) : 0)
@@ -384,7 +398,7 @@ function VentaStock({ puntos, js, gran, talles, colores }: {
           ))}
           <text x={P.l - 6} y={yTop - 8} fontSize="9" textAnchor="end" fontWeight="800" className="fill-sub">STOCK</text>
           <text x={W - P.r + 6} y={yTop - 8} fontSize="9" fontWeight="800" className="fill-sub">VENTA</text>
-          {puntos.map((q, i) => (gran === 'mes' || i % 4 === 0) && (
+          {puntos.map((q, i) => (n <= 16 || i % Math.ceil(n / 13) === 0) && (
             <text key={i} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" className="fill-sub">{q.lab}</text>
           ))}
           {sobre != null && <line x1={x(sobre)} x2={x(sobre)} y1={yTop} y2={yBot} stroke="currentColor" className="text-sub" strokeDasharray="3 3" opacity=".5" />}
@@ -392,7 +406,7 @@ function VentaStock({ puntos, js, gran, talles, colores }: {
             <g key={j}>
               <polyline points={linea((jj, i) => puntos[i].stock[jj], j, yS)} fill="none" stroke={colores[j]} strokeWidth="2.6" strokeLinejoin="round" />
               <polyline points={linea((jj, i) => puntos[i].venta[jj], j, yV)} fill="none" stroke={colores[j]} strokeWidth="2" strokeDasharray="6 4" strokeLinejoin="round" />
-              {gran === 'mes' && puntos.map((q, i) => (
+              {n <= 24 && puntos.map((q, i) => (
                 <g key={i}>
                   {q.stock[j] != null && <circle cx={x(i)} cy={yS(q.stock[j] as number)} r="3.2" fill={colores[j]} />}
                   {q.venta[j] != null && <circle cx={x(i)} cy={yV(q.venta[j] as number)} r="3.2" fill="var(--surface-solid)" stroke={colores[j]} strokeWidth="1.8" />}
@@ -420,7 +434,7 @@ function VentaStock({ puntos, js, gran, talles, colores }: {
                       <td className="pr-3 font-bold" style={{ color: colores[j] }}>{talles[j]}</td>
                       <td className="pr-3 text-right">{st == null ? '—' : num(st)}</td>
                       <td className="pr-3 text-right">{v == null ? '—' : num(v)}</td>
-                      <td className="text-right">{st != null && v ? `${dec(st / v)} ${unidad === 'meses' ? 'm' : 'sem'}` : '—'}</td>
+                      <td className="text-right">{st != null && v ? `${dec(st / v)} ${unidad === 'meses' ? 'm' : unidad === 'semanas' ? 'sem' : 'd'}` : '—'}</td>
                     </tr>
                   )
                 })}

@@ -74,13 +74,15 @@ export interface LocMat { mats: string[]; locales: { cod: string; nom: string }[
 export interface TotUnidades { vend: number; dev: number; arts: number }
 
 /* ---------------- Talles (Análisis unidades) ---------------- */
-export type DimTalles = 'mat' | 'linea' | 'grupo' | 'flia'
+/** cualquier dimensión de «Abrir por» */
+export type DimTalles = Dim
 export interface FilaTalle { tal: string; otros: boolean; venta: number; comp: number | null; stock: number }
 export type Talles =
   | { estado: 'calculando'; desde: string; dim: DimTalles; cod: string; valores: { cod: string; unid: number }[] }
   | {
       estado: 'listo'
-      gran: 'mes' | 'sem'
+      /** la usada: si el período no da 2 meses va por semanas, y si no da 2 semanas, por días */
+      gran: 'mes' | 'sem' | 'dia'
       dim: DimTalles
       cod: string
       valores: { cod: string; unid: number }[]
