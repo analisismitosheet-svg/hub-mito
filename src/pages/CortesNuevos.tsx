@@ -79,6 +79,7 @@ interface FilaEnArmado {
   escaneadas: number
 }
 interface EstadoCorte {
+  id: string
   estado: 'pendiente' | 'aceptado' | 'hecho'
   nombre: string | null
   junto: boolean
@@ -157,6 +158,7 @@ export default function CortesNuevos() {
   const [marcando, setMarcando] = useState<string | null>(null)
   const [deshacer, setDeshacer] = useState<Record<string, { c: string; t: string; antes: number }[]>>({})
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
+  const [sacando, setSacando] = useState<string | null>(null)
   const [recarga, setRecarga] = useState(0)
 
   // Pedir armado del corte
@@ -350,7 +352,7 @@ export default function CortesNuevos() {
     for (const f of enArmadoFilas) {
       if (!f.corte) continue
       const e = porArmado.get(f.armado_id) ?? {
-        codigo: f.codigo, estado: f.estado, nombre: f.aceptado_nombre, junto: !!f.grupo,
+        codigo: f.codigo, id: f.armado_id, estado: f.estado, nombre: f.aceptado_nombre, junto: !!f.grupo,
         cant: 0, esc: 0, faltantes: f.faltantes, creado: f.creado_at,
       }
       e.cant += f.cantidad
@@ -624,6 +626,34 @@ export default function CortesNuevos() {
       <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${cls}`} title={e.junto ? 'Corte entero, un solo legajo' : 'Armado de este cliente'}>
         {texto}
       </span>
+    )
+  }
+
+  /** Solo admin: borra el armado de corte abierto de este cliente (sql/armado_sin_asignar_y_quitar.sql).
+   *  Lo que estaba pedido vuelve a quedar pendiente; uno ya cerrado no se toca (ya pasó a Separado). */
+  async function sacarArmado(cod: string, numero: number | null) {
+    const e = estadoCorte.get(cod)
+    if (!supabase || !e || e.estado === 'hecho') return
+    const extra = e.junto ? ' Es parte del corte entero: solo sale el de este cliente.' : ''
+    if (!window.confirm(`¿Sacar el armado del pedido N° ${numero ?? ''}? Se borra lo escaneado de ese armado.${extra}`)) return
+    setSacando(cod)
+    const { error: er } = await supabase.rpc('armado_quitar', { p_id: e.id })
+    setSacando(null)
+    setAviso(er ? { ok: false, texto: `No se pudo sacar el armado: ${er.message}` } : { ok: true, texto: `Se sacó el armado del pedido N° ${numero ?? ''}.` })
+    await cargarEnArmado()
+  }
+  const accionSacar = (p: PedidoCorte, ancho = false) => {
+    const e = estadoCorte.get(p.cab.codigo)
+    if (!isAdmin || !e || e.estado === 'hecho') return null
+    return (
+      <button
+        onClick={() => void sacarArmado(p.cab.codigo, p.cab.numero)}
+        disabled={sacando !== null}
+        title="Borra el armado pedido de este cliente (solo administrador)"
+        className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-brand-600/40 bg-brand-600/10 px-2.5 py-1 text-[11px] font-semibold text-brand-400 transition hover:bg-brand-600/20 disabled:opacity-50 ${ancho ? 'h-10 w-full text-sm' : ''}`}
+      >
+        {sacando === p.cab.codigo ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />} Sacar armado
+      </button>
     )
   }
 
@@ -916,6 +946,7 @@ export default function CortesNuevos() {
                                     <td rowSpan={cols.length} className="border-b border-line px-2 py-2 text-center">
                                       <span className="flex flex-col items-center gap-1">
                                         {chipEstado(cod)}
+                                        {accionSacar(p)}
                                         {accionMarcar(p)}
                                       </span>
                                     </td>
@@ -992,6 +1023,7 @@ export default function CortesNuevos() {
                           </div>
                         </div>
                       ))}
+                      {accionSacar(p, true) && <div className="mt-2.5">{accionSacar(p, true)}</div>}
                       <div className="mt-2.5">{accionMarcar(p, true)}</div>
                     </div>
                   )
