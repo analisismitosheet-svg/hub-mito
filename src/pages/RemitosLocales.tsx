@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock, FileQuestion, Loader2, PackageMinus, PackagePlus, RefreshCw, Search, Truck } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
+import MultiselectFiltro from '@/components/MultiselectFiltro'
 import { coloresUnicos } from '@/lib/coloresUnicos'
 import {
   demora,
@@ -22,7 +23,6 @@ import {
  */
 
 type Listo = Extract<Datos, { estado: 'listo' }>
-type Filtro = 'todos' | EstadoRemito
 type Solapa = 'rem' | 'loc'
 
 const [cRojo, cAmbar, cRosa, cLima, cVioleta, cVerde, cCeleste] = coloresUnicos(['#ef4444', '#f59e0b', '#ec4899', '#84cc16', '#8b5cf6', '#10b981', '#0ea5e9'])
@@ -63,10 +63,11 @@ export default function RemitosLocales() {
   const [datos, setDatos] = useState<Listo | null>(null)
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [filtro, setFiltro] = useState<Filtro>('todos')
+  // Filtros de selección múltiple: conjunto vacío = todos
+  const [estados, setEstados] = useState<Set<string>>(new Set())
   const [solapa, setSolapa] = useState<Solapa>('rem')
-  const [orig, setOrig] = useState('')
-  const [dest, setDest] = useState('')
+  const [origs, setOrigs] = useState<Set<string>>(new Set())
+  const [dests, setDests] = useState<Set<string>>(new Set())
   const [q, setQ] = useState('')
   const [abierto, setAbierto] = useState<string | null>(null)
   const pedido = useRef(0)
@@ -99,8 +100,21 @@ export default function RemitosLocales() {
   }, [cargar])
 
   useEffect(() => {
-    if (!todo && (filtro === 'ok' || filtro === 'reciente')) setFiltro('todos')
-  }, [todo, filtro])
+    if (!todo && (estados.has('ok') || estados.has('reciente'))) {
+      const n = new Set(estados)
+      n.delete('ok')
+      n.delete('reciente')
+      setEstados(n)
+    }
+  }, [todo, estados])
+
+  /** Tocar una tarjeta suma o saca ese estado del filtro (se pueden elegir varias). */
+  const tocarEstado = (id: EstadoRemito) => {
+    const n = new Set(estados)
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    setEstados(n)
+  }
 
   const elegirPeriodo = (n: number) => {
     setPeriodo(n)
@@ -125,16 +139,19 @@ export default function RemitosLocales() {
     const t = q.trim().toUpperCase()
     return (datos?.remitos ?? []).filter(
       (r) =>
-        (!orig || r.orig === orig) &&
-        (!dest || r.dest === dest) &&
+        (!origs.size || origs.has(r.orig)) &&
+        (!dests.size || dests.has(r.dest)) &&
         (!t || r.rem.toUpperCase().includes(t) || r.lineas.some((l) => l.art.toUpperCase().includes(t))),
     )
-  }, [datos, orig, dest, q])
-  const lista = useMemo(() => (filtro === 'todos' ? base : base.filter((r) => r.estado === filtro)), [base, filtro])
+  }, [datos, origs, dests, q])
+  const lista = useMemo(() => (!estados.size ? base : base.filter((r) => estados.has(r.estado))), [base, estados])
 
   const codigos = useMemo(() => Object.keys(datos?.locales ?? {}).sort((a, b) => nombre(a).localeCompare(nombre(b))), [datos, nombre])
+  const opcionesLocal = useMemo(() => codigos.map((c) => ({ id: c, label: nombre(c) })), [codigos, nombre])
 
-  const tarjetas = ESTADOS.filter((e) => todo || (e.id !== 'ok' && e.id !== 'reciente')).map((e) => {
+  const estadosVisibles = ESTADOS.filter((e) => todo || (e.id !== 'ok' && e.id !== 'reciente'))
+  const opcionesEstado = estadosVisibles.map((e) => ({ id: e.id, label: todo && e.textoTodo ? e.textoTodo : e.texto }))
+  const tarjetas = estadosVisibles.map((e) => {
     const rs = base.filter((r) => r.estado === e.id)
     let pie = e.pie
     if (e.id === 'nollego') pie = `${rs.reduce((t, r) => t + unidades(r, 'env'), 0)} u. que el destino no ve`
@@ -145,7 +162,7 @@ export default function RemitosLocales() {
 
   const porLocal = useMemo(() => {
     const g = new Map<string, { n: number; no: number; dif: number; sin: number; f: number; m: number; ok: number }>()
-    for (const r of base) {
+    for (const r of lista) {
       const x = g.get(r.dest) ?? { n: 0, no: 0, dif: 0, sin: 0, f: 0, m: 0, ok: 0 }
       x.n++
       if (r.estado === 'nollego') x.no++
@@ -156,7 +173,7 @@ export default function RemitosLocales() {
       g.set(r.dest, x)
     }
     return [...g.entries()].sort((a, b) => b[1].no * 100 + b[1].dif + b[1].sin - (a[1].no * 100 + a[1].dif + a[1].sin))
-  }, [base])
+  }, [lista])
 
   const viejo = (c: string) => {
     const u = datos?.ultima[c]
@@ -222,14 +239,9 @@ export default function RemitosLocales() {
           Hasta
           <input type="date" value={hasta} max={diaLocal(0)} onChange={(e) => elegirFecha('hasta', e.target.value)} className="bg-transparent text-ink" />
         </label>
-        <select value={orig} onChange={(e) => setOrig(e.target.value)} className="h-10 rounded-xl border border-line bg-surface px-2 text-sm text-ink">
-          <option value="">Origen: todos</option>
-          {codigos.map((c) => <option key={c} value={c}>{nombre(c)}</option>)}
-        </select>
-        <select value={dest} onChange={(e) => setDest(e.target.value)} className="h-10 rounded-xl border border-line bg-surface px-2 text-sm text-ink">
-          <option value="">Destino: todos</option>
-          {codigos.map((c) => <option key={c} value={c}>{nombre(c)}</option>)}
-        </select>
+        <MultiselectFiltro label="Origen" opciones={opcionesLocal} seleccionadas={origs} onChange={setOrigs} />
+        <MultiselectFiltro label="Destino" opciones={opcionesLocal} seleccionadas={dests} onChange={setDests} />
+        <MultiselectFiltro label="Estado" opciones={opcionesEstado} seleccionadas={estados} onChange={setEstados} />
         <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-medium text-ink" title="Trae también los remitos que llegaron bien: la consulta es más pesada">
           <input type="checkbox" checked={todo} onChange={(e) => setTodo(e.target.checked)} /> Ver todo <span className="text-sub/70">(más lento)</span>
         </label>
@@ -257,13 +269,13 @@ export default function RemitosLocales() {
         <div className={`space-y-3 pb-6 ${cargando ? 'opacity-60' : ''}`}>
           {/* Tarjetas = filtro de estado */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <button type="button" onClick={() => setFiltro('todos')} className={`rounded-2xl border bg-surface p-3 text-left ${filtro === 'todos' ? 'border-ink/40' : 'border-line'}`}>
+            <button type="button" onClick={() => setEstados(new Set())} className={`rounded-2xl border bg-surface p-3 text-left ${!estados.size ? 'border-ink/40' : 'border-line'}`}>
               <p className="text-xs text-sub">{todo ? 'Remitos' : 'Con diferencia'}</p>
               <p className="mt-1 font-display text-2xl font-semibold text-ink">{base.length}</p>
               <p className="text-[11px] text-sub/70">{todo ? `de ${datos.total} en el período` : `${datos.ok} llegaron bien (no se muestran)`}</p>
             </button>
             {tarjetas.map((t) => (
-              <button key={t.id} type="button" onClick={() => setFiltro(t.id)} className={`rounded-2xl border bg-surface p-3 text-left ${filtro === t.id ? 'border-ink/40' : 'border-line'}`}>
+              <button key={t.id} type="button" onClick={() => tocarEstado(t.id)} aria-pressed={estados.has(t.id)} className={`rounded-2xl border bg-surface p-3 text-left ${estados.has(t.id) ? 'border-ink/40' : 'border-line'}`}>
                 <p className="flex items-center gap-1.5 text-xs text-sub">
                   <t.icono size={14} style={{ color: t.color }} aria-hidden /> {todo && t.textoTodo ? t.textoTodo : t.texto}
                 </p>

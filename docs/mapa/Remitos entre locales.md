@@ -24,3 +24,6 @@
 - Prueba del 04/12 (19/11 al 04/12): 3.712 remitos, 3.241 bien; 471 con diferencia (33 no llegaron a la base, 396 sin aceptar +2 días, 26 faltantes, 6 de más, 10 sin salida); ~10 s, ~220 KB.
 - Probar en local: copia del Puente (`puente-copia`, :3199) + `mock-remitos-locales` (:4183) + `hub-mito-dev`. Ojo: si existe `vite.config.js` (lo genera `tsc` del build), Vite lee ese y no el `.ts`: regenerarlo con `npx tsc -p tsconfig.node.json`.
 - **Hay que reiniciar el Puente** para que tome la acción nueva (si no, la pantalla dice «hay que reiniciarlo»).
+
+## Filtros de selección múltiple (11/12/2026)
+- **Origen, Destino y Estado** usan `MultiselectFiltro` (se elige uno o varios; vacío = todos). Las tarjetas de estado también suman o sacan su estado (se pueden marcar varias); «Con diferencia»/«Remitos» limpia el estado. La solapa **Por local destino** respeta también el filtro de estado. Al apagar «Ver todo» se sacan «Llegó bien» y «Recién salidos» del filtro.
