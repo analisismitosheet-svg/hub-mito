@@ -258,7 +258,8 @@ function DetalleFactura({
   const visibles = useMemo(() => {
     const t = q.trim().toUpperCase()
     return tarjetas.filter((tj) => {
-      if (t && !tj.lineas.some((l) => [l.articulo, l.descripcion ?? '', l.color, l.talle].some((v) => v.toUpperCase().includes(t)))) return false
+      // con búsqueda se busca en todas las pestañas (el artículo puede estar en Listos)
+      if (t) return tj.lineas.some((l) => [l.articulo, l.codigo ?? '', l.descripcion ?? '', l.color, l.talle, l.numero ?? ''].some((v) => String(v).toUpperCase().includes(t)))
       return enPestana(tj, filtro)
     })
   }, [tarjetas, q, filtro, enPestana])
@@ -342,15 +343,25 @@ function DetalleFactura({
 
       <div className="relative">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sub" aria-hidden />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar artículo"
-          className="h-11 w-full rounded-xl border border-line bg-surface pl-9 pr-3 text-sm text-ink outline-none focus:border-orange-500" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar artículo, descripción, color, talle u OC" enterKeyHint="search"
+          className="h-11 w-full rounded-xl border border-line bg-surface pl-9 pr-10 text-sm text-ink outline-none focus:border-orange-500" />
+        {q && (
+          <button type="button" onClick={() => setQ('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-sub hover:text-ink" aria-label="Borrar búsqueda">
+            <X size={16} aria-hidden />
+          </button>
+        )}
       </div>
+      {q.trim() && (
+        <p className="text-xs text-sub">
+          {visibles.length ? <><b className="text-ink">{visibles.length}</b> artículo(s) en todas las pestañas</> : 'Ningún artículo de esta factura coincide.'}
+        </p>
+      )}
       <div className="grid grid-cols-5 gap-1">
         {([['faltan', 'Faltan'], ['listos', 'Listos'], ['desglosar', 'Desglosar'], ['dif', 'Con dif.'], ['todos', 'Todos']] as const).map(([k, t]) => (
-          <button key={k} type="button" onClick={() => setFiltro(k)}
-            className={`rounded-lg border px-0.5 py-1 text-xs font-bold leading-tight ${filtro === k ? 'border-orange-600 bg-orange-600 text-white' : 'border-line bg-surface2 text-sub'}`}>
+          <button key={k} type="button" onClick={() => { setFiltro(k); setQ('') }}
+            className={`rounded-lg border px-0.5 py-1 text-xs font-bold leading-tight ${filtro === k && !q.trim() ? 'border-orange-600 bg-orange-600 text-white' : 'border-line bg-surface2 text-sub'}`}>
             {t}
-            <span className={`block text-[11px] tabular-nums ${filtro === k ? 'text-white/80' : 'text-sub'}`}>{tarjetas.filter((tj) => enPestana(tj, k)).length}</span>
+            <span className={`block text-[11px] tabular-nums ${filtro === k && !q.trim() ? 'text-white/80' : 'text-sub'}`}>{tarjetas.filter((tj) => enPestana(tj, k)).length}</span>
           </button>
         ))}
       </div>

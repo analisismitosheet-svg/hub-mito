@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Download, Loader2, RefreshCw, RotateCcw, Search } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Download, Loader2, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
 import Layout from '@/components/Layout'
 import BackButton from '@/components/BackButton'
 import DesgloseChips from '@/components/control/DesgloseChips'
@@ -241,6 +241,7 @@ function Detalle({
   const [lineas, setLineas] = useState<LineaControl[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set())
+  const [qArt, setQArt] = useState('')
 
   useEffect(() => {
     let vivo = true
@@ -274,6 +275,13 @@ function Detalle({
     const d = difs.porArticulo.get(x.articulo)
     return d && d.completo ? d.contado - d.picking : null
   }
+
+  // buscador de artículos de la factura (artículo, descripción, color, talle, OC)
+  const tq = qArt.trim().toUpperCase()
+  const filasVisibles = tq
+    ? l.filter((x) => [x.articulo, x.descripcion ?? '', x.color, x.talle, x.numero ?? ''].some((v) => v.toUpperCase().includes(tq))
+      || (x.desglose ?? []).some((d) => `${d.color} ${d.talle} ${d.color_desc ?? ''}`.toUpperCase().includes(tq)))
+    : l
 
   async function exportar() {
     const XLSX = await import('xlsx')
@@ -385,6 +393,20 @@ function Detalle({
       )}
       {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-500">{error}</div>}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1 sm:max-w-sm">
+          <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sub" />
+          <input value={qArt} onChange={(e) => setQArt(e.target.value)} placeholder="Buscar artículo, descripción, color, talle u OC"
+            className="h-10 w-full rounded-xl border border-line bg-surface pl-9 pr-9 text-sm text-ink outline-none focus-visible:border-brand-500" />
+          {qArt && (
+            <button type="button" onClick={() => setQArt('')} className="absolute right-1 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-sub hover:text-ink" aria-label="Borrar búsqueda">
+              <X size={15} aria-hidden />
+            </button>
+          )}
+        </div>
+        {tq && <span className="text-xs text-sub"><b className="text-ink">{filasVisibles.length}</b> de {l.length} renglones</span>}
+      </div>
+
       <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
         <table className="w-full min-w-[760px] text-sm">
           <thead>
@@ -404,7 +426,10 @@ function Detalle({
             {!lineas && !error && (
               <tr><td colSpan={9} className="px-3 py-8 text-center text-sub"><Loader2 size={16} className="mr-2 inline animate-spin" aria-hidden />Cargando…</td></tr>
             )}
-            {l.map((x) => {
+            {lineas && tq && !filasVisibles.length && (
+              <tr><td colSpan={9} className="px-3 py-8 text-center text-sub">Ningún artículo de esta factura coincide con «{qArt.trim()}».</td></tr>
+            )}
+            {filasVisibles.map((x) => {
               const k = claveLinea(x)
               const abierto = abiertos.has(k)
               const primero = !!esPrimero.get(k)
