@@ -74,8 +74,8 @@ export interface LocMat { mats: string[]; locales: { cod: string; nom: string }[
 export interface TotUnidades { vend: number; dev: number; arts: number }
 
 /* ---------------- Talles (Análisis unidades) ---------------- */
-/** cualquier dimensión de «Abrir por» */
-export type DimTalles = Dim
+/** cualquier dimensión de «Abrir por», o «total»: todos los talles juntos (solo con los filtros de arriba) */
+export type DimTalles = Dim | 'total'
 export interface FilaTalle { tal: string; otros: boolean; venta: number; comp: number | null; stock: number }
 export type Talles =
   | { estado: 'calculando'; desde: string; dim: DimTalles; cod: string; valores: { cod: string; unid: number }[] }

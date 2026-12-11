@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Ruler, TriangleAlert } from 'lucide-react'
-import { DIMS_TABLA, TITULO_DIM, pedirTalles, type DimTalles, type PedidoAnalisis, type Talles as DatosTalles } from '@/lib/analisisVentas'
+import { DIMS_TABLA, TITULO_DIM, pedirTalles, type Dim, type DimTalles, type PedidoAnalisis, type Talles as DatosTalles } from '@/lib/analisisVentas'
 
 /**
  * Análisis unidades > «Talles · venta y stock en el tiempo»: los talles de UN valor de «Abrir por» (un material —remeras,
@@ -42,9 +42,9 @@ export default function Talles({
 }: {
   pedido: Pick<PedidoAnalisis, 'desde' | 'hasta' | 'comparar' | 'filtros' | 'camino'>
   color: string
-  etiqueta: (dim: DimTalles, cod: string) => string
+  etiqueta: (dim: Dim, cod: string) => string
 }) {
-  const [dim, setDimSel] = useState<DimTalles>('mat')
+  const [dim, setDimSel] = useState<DimTalles>('total')
   const [linea, setLinea] = useState('')
   const setDim = (d: DimTalles) => { setDimSel(d); setLinea('') }
   const [gran, setGran] = useState<'mes' | 'sem'>('mes')
@@ -65,7 +65,7 @@ export default function Talles({
   const pedidoActual = useRef(0)
 
   // si el material elegido ya no está en el filtro (p. ej. se filtró otro arriba), vuelve a «el que más vende»
-  const filtroLinea = dim === 'local' ? pedido.filtros.locales : dim === 'art' ? undefined : (pedido.filtros as Record<string, string[] | undefined>)[dim]
+  const filtroLinea = dim === 'local' ? pedido.filtros.locales : dim === 'art' || dim === 'total' ? undefined : (pedido.filtros as Record<string, string[] | undefined>)[dim]
   useEffect(() => { if (filtroLinea?.length && linea && !filtroLinea.includes(linea)) setLinea('') }, [filtroLinea, linea])
 
   const clave = JSON.stringify({ pedido, dim, linea, gran })
@@ -161,11 +161,11 @@ export default function Talles({
         <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sub">
           <Ruler size={15} style={{ color }} aria-hidden /> Talles · venta y stock en el tiempo
         </h2>
-        <select value={lineaActual} onChange={(e) => setLinea(e.target.value)} aria-label={TITULO_DIM[dim]}
+        {dim !== 'total' && <select value={lineaActual} onChange={(e) => setLinea(e.target.value)} aria-label={TITULO_DIM[dim]}
           className="h-8 max-w-[260px] rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
           {!lineas.some((l) => l.cod === lineaActual) && <option value={lineaActual}>{lineaActual ? etiqueta(dim, lineaActual) : '—'}</option>}
           {lineas.map((l) => <option key={l.cod} value={l.cod}>{etiqueta(dim, l.cod)} ({num(l.unid)} u.)</option>)}
-        </select>
+        </select>}
         {cargando && <Loader2 size={14} className="animate-spin text-sub" />}
         <div className="ml-auto flex flex-wrap gap-2">
           <Seg valor={vista} onChange={setVista} opciones={[['vs', 'Venta y stock'], ['talle', 'Por talle']]} />
@@ -176,6 +176,10 @@ export default function Talles({
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-sub">Abrir por</span>
+        <button type="button" aria-pressed={dim === 'total'} onClick={() => setDim('total')}
+          className={`rounded-full border px-3 py-1 text-xs ${dim === 'total' ? 'border-violet-400/70 bg-violet-500/15 font-semibold text-ink' : 'border-line text-sub hover:text-ink'}`}>
+          Total talles
+        </button>
         {DIMS_TABLA.map((d) => (
           <button key={d} type="button" aria-pressed={dim === d} onClick={() => setDim(d)}
             className={`rounded-full border px-3 py-1 text-xs ${dim === d ? 'border-violet-400/70 bg-violet-500/15 font-semibold text-ink' : 'border-line text-sub hover:text-ink'}`}>
@@ -199,7 +203,7 @@ export default function Talles({
       )}
       {!datos && !error && <div className="flex items-center gap-2 py-10 text-xs text-sub"><Loader2 size={14} className="animate-spin" /> Calculando…</div>}
 
-      {listo && series.length === 0 && <p className="py-8 text-center text-xs text-sub">Sin venta ni stock por talle para este material con los filtros elegidos.</p>}
+      {listo && series.length === 0 && <p className="py-8 text-center text-xs text-sub">Sin venta ni stock por talle con los filtros elegidos.</p>}
 
       {listo && series.length > 0 && tabla && (
         <>

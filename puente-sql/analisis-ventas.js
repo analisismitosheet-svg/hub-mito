@@ -1750,9 +1750,10 @@ function crear(deps) {
     const cmp = comparado(q, q.desde, q.hasta)
 
     // valores del período (para el selector) y el elegido
-    const dimT = DIMS_TABLA.includes(body?.dim) ? body.dim : 'mat'
+    // «total»: todos los talles juntos (solo con los filtros de arriba), sin elegir un valor
+    const dimT = body?.dim === 'total' ? 'total' : DIMS_TABLA.includes(body?.dim) ? body.dim : 'mat'
     const porValor = new Map()
-    recorrer(q.desde, q.hasta, artBase, locOk, (r, i) => {
+    if (dimT !== 'total') recorrer(q.desde, q.hasta, artBase, locOk, (r, i) => {
       const l = claveDim(dimT, r, i)
       porValor.set(l, (porValor.get(l) ?? 0) + r.c[i])
     })
@@ -1760,7 +1761,7 @@ function crear(deps) {
     const pedido = txt(body?.cod).toUpperCase()
     const cod = pedido || valores[0]?.cod || ''
     const COD = String(cod).toUpperCase()
-    const artOk = dimT === 'local' ? artBase
+    const artOk = dimT === 'local' || dimT === 'total' ? artBase
       : dimT === 'art' ? (ai) => artBase(ai) && String(arts[ai]).toUpperCase() === COD
         : (ai) => artBase(ai) && info(ai)[POS[dimT]] === cod
     // con «local» el valor elegido es un local (los demás quedan afuera); se recalcula después de leer el stock (suma locales nuevos)
