@@ -133,6 +133,8 @@ export default function CortesNuevos() {
   const { isAdmin, can, perfil } = useAuth()
   const puedeMarcar = isAdmin || can('pedidos_venta.separar')
   /** Puede repartir más que el stock libre (confirmando): admin o rol mayorista */
+  /** Sacar un armado de corte abierto: admin o permiso (rol mayorista, sql/cortes_sacar_armado_mayorista.sql) */
+  const puedeSacar = isAdmin || can('mayorista.cortes.sacar_armado')
   const puedePasarse = isAdmin || String(perfil?.rol) === 'mayorista' || (perfil?.roles ?? []).includes('mayorista')
 
   const [articulos, setArticulos] = useState<ArtPendiente[]>([])
@@ -641,7 +643,7 @@ export default function CortesNuevos() {
     )
   }
 
-  /** Solo admin: borra el armado de corte abierto de este cliente (sql/armado_sin_asignar_y_quitar.sql).
+  /** Admin o rol mayorista: borra el armado de corte abierto de este cliente (sql/armado_sin_asignar_y_quitar.sql).
    *  Lo que estaba pedido vuelve a quedar pendiente; uno ya cerrado no se toca (ya pasó a Separado). */
   async function sacarArmado(cod: string, numero: number | null) {
     const e = estadoCorte.get(cod)
@@ -656,12 +658,12 @@ export default function CortesNuevos() {
   }
   const accionSacar = (p: PedidoCorte, ancho = false) => {
     const e = estadoCorte.get(p.cab.codigo)
-    if (!isAdmin || !e || e.estado === 'hecho') return null
+    if (!puedeSacar || !e || e.estado === 'hecho') return null
     return (
       <button
         onClick={() => void sacarArmado(p.cab.codigo, p.cab.numero)}
         disabled={sacando !== null}
-        title="Borra el armado pedido de este cliente (solo administrador)"
+        title="Borra el armado pedido de este cliente"
         className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-brand-600/40 bg-brand-600/10 px-2.5 py-1 text-[11px] font-semibold text-brand-400 transition hover:bg-brand-600/20 disabled:opacity-50 ${ancho ? 'h-10 w-full text-sm' : ''}`}
       >
         {sacando === p.cab.codigo ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />} Sacar armado
