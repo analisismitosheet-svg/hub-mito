@@ -512,8 +512,17 @@ export default function CortesNuevos() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datos, reparto, fuera])
 
+  /** Pasarse del stock libre: solo el admin, confirmando (p. ej. el stock está tomado por un
+   *  cliente posterior y se le tiene que dar al que reservó primero). */
+  function pasarseOk() {
+    if (excedidos.length === 0) return true
+    if (!isAdmin) return false
+    return window.confirm(`Se reparte más de lo que hay libre en ${excedidos.join(', ')}. ¿Seguir igual?`)
+  }
+
   async function pedirArmado() {
     if (!supabase || !art || !aPedir.items.length) return
+    if (!pasarseOk()) return
     setPidiendo(true)
     setAviso(null)
     const { data, error: e } = await supabase.rpc('pedir_armado_corte', {
@@ -545,6 +554,7 @@ export default function CortesNuevos() {
   /* ---------- Marcar armado = Separado en Pedidos de venta (sin piso) ---------- */
   async function marcar(p: PedidoCorte) {
     if (!supabase || !art || !puedeMarcar) return
+    if (!pasarseOk()) return
     const codigo = p.cab.codigo
     const cambios: { c: string; t: string; antes: number; nuevo: number }[] = []
     for (const [k, l] of p.lineas) {
@@ -672,7 +682,7 @@ export default function CortesNuevos() {
     return (
       <button
         onClick={() => void marcar(p)}
-        disabled={!puedeMarcar || fuera.has(cod) || todoArt === 0 || excedidos.length > 0 || marcando !== null}
+        disabled={!puedeMarcar || fuera.has(cod) || todoArt === 0 || (excedidos.length > 0 && !isAdmin) || marcando !== null}
         title={!puedeMarcar ? 'Solo admin o quien tenga «Marcar líneas separadas»' : `Ya lo separaron a mano: marca ${todoArt} u. como separadas sin mandarlo al piso`}
         className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-line px-2.5 py-1 text-[11px] font-semibold text-sub transition hover:border-emerald-500/50 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-35 ${ancho ? 'h-10 w-full text-sm' : ''}`}
       >
@@ -1038,7 +1048,7 @@ export default function CortesNuevos() {
             {/* ---------- Costado ---------- */}
             <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-4">
               {excedidos.length > 0 && (
-                <p className="rounded-xl border border-brand-600/40 bg-brand-600/10 p-2.5 text-xs text-brand-300">Se reparte más de lo que hay en <b>{excedidos.join(', ')}</b>. Corregí antes de pedir el armado.</p>
+                <p className="rounded-xl border border-brand-600/40 bg-brand-600/10 p-2.5 text-xs text-brand-300">Se reparte más de lo que hay en <b>{excedidos.join(', ')}</b>. {isAdmin ? 'Como administrador podés pedirlo igual (te pide confirmar).' : 'Corregí antes de pedir el armado.'}</p>
               )}
 
               {/* Pedir armado del corte */}
@@ -1081,7 +1091,7 @@ export default function CortesNuevos() {
                   </dl>
                   <button
                     onClick={() => void pedirArmado()}
-                    disabled={pidiendo || aPedir.unidades === 0 || excedidos.length > 0}
+                    disabled={pidiendo || aPedir.unidades === 0 || (excedidos.length > 0 && !isAdmin)}
                     className="btn-press mt-3 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-brand-500 to-brand-600 text-sm font-bold text-white shadow-soft transition disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {pidiendo ? <Loader2 size={15} className="animate-spin" /> : <PackageCheck size={15} />} Pedir armado del corte
