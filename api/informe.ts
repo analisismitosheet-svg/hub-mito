@@ -13,8 +13,10 @@
  *   GET/POST /api/informe?evento=whatsapp              -> webhook de Meta: verificación, estado de entrega
  *        (sent/delivered/read/failed) de cada mensaje, guardado en informes_envios por wamid, y mensajes
  *        entrantes, que abren la ventana de 24 h para mandar gratis (whatsapp_ventana)
- *   POST /api/informe?evento=telegram                  -> webhook del bot de Telegram (vincula a cada persona)
- *   POST /api/informe   { telegram: 'estado'|'conectar' } -> estado del bot y conexión del webhook (conectar: solo admin)
+ *   POST /api/informe?evento=telegram[&bot=autorizaciones] -> webhook de cada bot de Telegram (vincula a cada persona;
+ *        el de autorizaciones recibe los botones de las OC)
+ *   POST /api/informe   { telegram: 'estado'|'conectar', bot? } -> estado de un bot (informes o autorizaciones) y
+ *        conexión de los webhooks de los dos (conectar: solo admin)
  *   POST /api/informe   { ocPedir: numero }           -> Órdenes de compras: «Pedir autorización» por WhatsApp
  *   POST /api/informe   { ocPlantilla: 'estado'|'crear' } -> plantilla oc_autorizar_link en Meta (solo admin)
  *   (?evento=diarios además amplía los avisos de OC que nadie respondió en N horas)
@@ -35,7 +37,7 @@ import { mismoSecreto } from '../src/lib/apiAuth.js'
 import { enviarAlVincular, enviarPendientesFranquicias, reenviarPropuesta } from '../src/lib/franquiciasWhatsapp.js'
 import { ampliarAvisosOc, crearPlantillaOc, estadoPlantillaOc, pedirAutorizacionOc, procesarBotonOc, type BotonPulsado } from '../src/lib/ordenesCompraWhatsapp.js'
 import { probarAvisoSalud, revisarSalud } from '../src/lib/saludServidor.js'
-import { completarNombresTelegram, conectarBotTelegram, estadoTelegram, procesarUpdateTelegram, secretoWebhookTelegram, telegramActivo } from '../src/lib/telegram.js'
+import { botAutorizacionesPropio, completarNombresTelegram, conectarBotTelegram, estadoTelegram, procesarUpdateTelegram, secretoWebhookTelegram, telegramActivo, type BotTelegram } from '../src/lib/telegram.js'
 
 const HUB_URL = () => process.env.HUB_URL || 'https://hub-mito.vercel.app'
 
@@ -308,7 +310,8 @@ async function manual(req: Req, res: Res) {
   if (datos.telegram === 'estado') {
     if (!(await tienePermiso(token, ['sistemas.informes.view', 'ordenes_compra.admin', 'mayorista.franquicias.view']))) return res.status(403).json({ error: 'No tenés permiso para esta acción' })
     // De paso, el nombre de los vinculados que todavía no lo tienen (la pantalla muestra «Nombre (+tel)»)
-    const [estado, nombres] = await Promise.all([estadoTelegram(HUB_URL()), completarNombresTelegram().catch(() => 0)])
+    const bot: BotTelegram = datos.bot === 'autorizaciones' ? 'autorizaciones' : 'informes'
+    const [estado, nombres] = await Promise.all([estadoTelegram(HUB_URL(), bot), completarNombresTelegram().catch(() => 0)])
     return res.status(200).json({ ...estado, nombresNuevos: nombres })
   }
   if (datos.telegram === 'conectar') {
@@ -467,17 +470,19 @@ async function webhookWhatsapp(req: Req, res: Res) {
 async function webhookTelegram(req: Req, res: Res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' })
   const secreto = req.headers['x-telegram-bot-api-secret-token']
-  if (!telegramActivo() || typeof secreto !== 'string' || !mismoSecreto(secreto, secretoWebhookTelegram())) {
+  const bot: BotTelegram = req.query?.bot === 'autorizaciones' && botAutorizacionesPropio() ? 'autorizaciones' : 'informes'
+  if (!telegramActivo() || typeof secreto !== 'string' || !mismoSecreto(secreto, secretoWebhookTelegram(bot))) {
     return res.status(401).json({ error: 'No autorizado' })
   }
   // Telegram reintenta si no recibe 200: una falla acá no tiene que repetirse sin fin
   const update = cuerpo(req) as { callback_query?: BotonPulsado } & Parameters<typeof procesarUpdateTelegram>[0]
   if (update.callback_query) {
-    await procesarBotonOc(update.callback_query).catch((e: Error) => console.log(`[telegram] error: ${e.name}`))
+    // Cada botón se contesta con el bot que mandó el mensaje (los viejos de OC salieron por el de informes)
+    await procesarBotonOc(update.callback_query, bot).catch((e: Error) => console.log(`[telegram] error: ${e.name}`))
   } else {
-    const vinculado = await procesarUpdateTelegram(update).catch((e: Error) => { console.log(`[telegram] error: ${e.name}`); return null })
-    // Recién vinculado: le salen las reposiciones de franquicias que tenía esperando
-    if (vinculado) await enviarAlVincular(vinculado).catch((e: Error) => console.log(`[telegram] franquicias: ${e.name}`))
+    const vinculado = await procesarUpdateTelegram(update, bot).catch((e: Error) => { console.log(`[telegram] error: ${e.name}`); return null })
+    // Recién vinculado: le salen las reposiciones de franquicias que tenía esperando (van por el de informes)
+    if (vinculado && bot === 'informes') await enviarAlVincular(vinculado).catch((e: Error) => console.log(`[telegram] franquicias: ${e.name}`))
   }
   return res.status(200).json({ ok: true })
 }

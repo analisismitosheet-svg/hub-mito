@@ -12,7 +12,7 @@
  * - Plantilla «oc_autorizar_link» (es_AR): estado y alta en Meta desde Autorizadores (admin).
  */
 import { enviarConVentana } from './informesServidor.js'
-import { chatDe, enviarDocumentoTelegram, enviarTelegram, llamar, telegramActivo, type BotonTelegram } from './telegram.js'
+import { chatDe, enviarDocumentoTelegram, enviarTelegram, llamar, telegramActivo, type BotonTelegram, type BotTelegram } from './telegram.js'
 
 export const PLANTILLA_OC = 'oc_autorizar_link'
 const IDIOMA = 'es_AR'
@@ -135,12 +135,13 @@ async function mandarPlantilla(envio: EnvioCola, oc: DatosOc): Promise<{ ok: boo
         .replace(/\nQué es:/, extra ? `\n${extra}\nQué es:` : '\nQué es:')
         .replace(/Entrá para verla y responder:[\s\S]*$/, 'Respondé con los botones.')
       const linkExterno = !fila.archivo_path && /^https?:\/\//i.test(fila.archivo_url ?? '') ? fila.archivo_url! : null
-      const t = await enviarTelegram(envio.telefono, cuerpo, null, botonesOc(envio.id, link, linkExterno))
+      // Por el bot de autorizaciones (si no tiene token propio, sale por el de informes)
+      const t = await enviarTelegram(envio.telefono, cuerpo, null, botonesOc(envio.id, link, linkExterno), false, 'autorizaciones')
       if (!t.ok) return { ok: false, detalle: t.detalle }
       // El archivo adjunto de la OC va justo debajo, para verlo sin salir de Telegram
       if (fila.archivo_path) {
         const a = await bajarArchivoOc(fila.archivo_path).catch(() => null)
-        const d = a ? await enviarDocumentoTelegram(envio.telefono, a.archivo, a.nombre, `Archivo de la OC N° ${oc.numero}`, a.tipo) : null
+        const d = a ? await enviarDocumentoTelegram(envio.telefono, a.archivo, a.nombre, `Archivo de la OC N° ${oc.numero}`, a.tipo, 'autorizaciones') : null
         if (!d?.ok) return { ok: true, detalle: `enviado por Telegram (sin el archivo: ${d?.detalle ?? 'no se pudo bajar'})` }
         return { ok: true, detalle: 'enviado por Telegram con el archivo' }
       }
@@ -184,8 +185,8 @@ export interface BotonPulsado {
  * Alguien tocó un botón: un solo toque responde, sin clave ni confirmación (decisión del usuario). El botón
  * solo vale desde el chat vinculado al teléfono de ese envío, y la respuesta queda a nombre de esa persona.
  */
-export async function procesarBotonOc(b: BotonPulsado): Promise<void> {
-  const responder = (text?: string) => llamar('answerCallbackQuery', { callback_query_id: b.id, ...(text ? { text, show_alert: true } : {}) })
+export async function procesarBotonOc(b: BotonPulsado, bot: BotTelegram = 'informes'): Promise<void> {
+  const responder = (text?: string) => llamar('answerCallbackQuery', { callback_query_id: b.id, ...(text ? { text, show_alert: true } : {}) }, bot)
   const m = /^oc:(a|n):(\d+)$/.exec(b.data ?? '')
   const chat = b.message?.chat?.id
   const mensaje = b.message?.message_id
@@ -211,7 +212,7 @@ export async function procesarBotonOc(b: BotonPulsado): Promise<void> {
       ? `No autorizada por ${oc.cancelada_por ?? '—'}.`
       : `Cancelada por ${oc.cancelada_por ?? '—'}.`
   const base = (b.message?.text ?? `OC N° ${envio.numero}`).replace(/\n*Respondé con los botones\.$/, '')
-  await llamar('editMessageText', { chat_id: chat, message_id: mensaje, text: `${base}\n\n${estado}`.slice(0, 4096) })
+  await llamar('editMessageText', { chat_id: chat, message_id: mensaje, text: `${base}\n\n${estado}`.slice(0, 4096) }, bot)
   await responder()
   // Dada la autorización de compra, la financiera se pide sola
   if (oc.etapa === 'compra' && oc.autorizada_por) await pedirFinancieraPendiente(envio.numero).catch(() => undefined)

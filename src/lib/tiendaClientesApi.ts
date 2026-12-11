@@ -97,7 +97,7 @@ export default async function tiendaClientes(req: Req, res: Res) {
     if (telegramActivo()) {
       const aviso = `Nuevo registro en la tienda mayorista: ${comercio} (${contacto})${localidad ? ' · ' + localidad : ''} · Telegram +${tel}${cuit ? ' · CUIT ' + cuit : ''}. Entrá al panel → Clientes para aprobarlo y elegir las marcas.`
       const admins = await adminsActivos()
-      await Promise.all(admins.map((a) => enviarTelegram('+' + a, aviso, null, [[{ text: 'Abrir el panel', url: TIENDA + 'admin#clientes' }]]).catch(() => null)))
+      await Promise.all(admins.map((a) => enviarTelegram('+' + a, aviso, null, [[{ text: 'Abrir el panel', url: TIENDA + 'admin#clientes' }]], false, 'autorizaciones').catch(() => null)))
     }
     return res.status(200).json({ cliente: nuevo, existente: false, vinculado })
   }

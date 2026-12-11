@@ -6,10 +6,10 @@ import {
 } from '@/lib/ordenesCompra'
 
 /* Órdenes de compras · Autorizadores (solo admin): a quién le llega el Telegram para autorizar
-   (de los contactos de «Envío informes y reportes»), el árbol de quién autoriza cada tipo y subtipo (sql/ordenes_compra_arbol.sql) y el estado del bot de Telegram (@informes_mito_bot). */
+   (de los contactos de «Envío informes y reportes»), el árbol de quién autoriza cada tipo y subtipo (sql/ordenes_compra_arbol.sql) y el estado del bot de Telegram de autorizaciones (TELEGRAM_BOT_TOKEN_AUTORIZACIONES; sin él, @informes_mito_bot). */
 
 type Reparto = Awaited<ReturnType<typeof repartoActual>>
-interface EstadoTelegram { configurado: boolean; usuario?: string; conectado?: boolean; error?: string }
+interface EstadoTelegram { configurado: boolean; propio?: boolean; usuario?: string; conectado?: boolean; error?: string }
 
 export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) {
   const [cfg, setCfg] = useState<ConfigOc | null>(null)
@@ -41,7 +41,7 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
     }).catch((e: Error) => setError(e.message))
     void contactosAgenda().then(setContactos).catch((e: Error) => setError(e.message))
     void repartoActual().then(setReparto).catch(() => setReparto(null))
-    void apiInforme<EstadoTelegram>({ telegram: 'estado' }).then(setTelegram).catch((e: Error) => setTelegram({ configurado: true, error: e.message }))
+    void apiInforme<EstadoTelegram>({ telegram: 'estado', bot: 'autorizaciones' }).then(setTelegram).catch((e: Error) => setTelegram({ configurado: true, error: e.message }))
   }, [])
 
   const guardar = async () => {
@@ -89,7 +89,7 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
     setOcupado('telegram')
     try {
       const r = await apiInforme<{ ok: boolean; error?: string }>({ telegram: 'conectar' })
-      setTelegram(r.ok ? await apiInforme<EstadoTelegram>({ telegram: 'estado' }) : { configurado: true, error: r.error })
+      setTelegram(r.ok ? await apiInforme<EstadoTelegram>({ telegram: 'estado', bot: 'autorizaciones' }) : { configurado: true, error: r.error })
     } catch (e) {
       setTelegram({ configurado: true, error: (e as Error).message })
     } finally {
@@ -254,7 +254,7 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
           )}
 
           <div className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-3 text-xs text-sub">
-            <p className="mb-1 font-semibold text-sky-200">Bot de Telegram{telegram?.usuario && <> «@{telegram.usuario}»</>}</p>
+            <p className="mb-1 font-semibold text-sky-200">Bot de autorizaciones{telegram?.usuario && <> «@{telegram.usuario}»</>}</p>
             {!telegram ? <Loader2 size={14} className="animate-spin" /> : !telegram.configurado ? (
               <p className="text-amber-300">Falta TELEGRAM_BOT_TOKEN en Vercel: los pedidos de autorización no salen.</p>
             ) : telegram.error ? (
@@ -269,8 +269,14 @@ export default function AutorizadoresOc({ onCerrar }: { onCerrar: () => void }) 
                 </button>
               </div>
             )}
-            <p className="mt-1.5">Le llega a cada autorizador por Telegram con N° de OC, tipo, proveedor, monto, qué es y quién la cargó, y botones para autorizar o no.
-              Cada persona tiene que vincular su Telegram al bot desde <Link to="/informes" className="text-sky-400 hover:underline">Envío informes y reportes</Link>.</p>
+            <p className="mt-1.5">Le llega a cada autorizador por Telegram con N° de OC, tipo, proveedor, monto, qué es y quién la cargó, y botones para autorizar o no.</p>
+            {telegram?.propio && telegram.usuario ? (
+              <p className="mt-1.5">Cada autorizador abre <a href={`https://t.me/${telegram.usuario}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">t.me/{telegram.usuario}</a> y toca «Iniciar» una vez
+                (si ya está vinculado con el bot de informes, no le pide el número de nuevo). Los informes siguen saliendo por el otro bot.</p>
+            ) : (
+              <p className="mt-1.5">Por ahora sale por el mismo bot de los informes. Para separarlos, cargá TELEGRAM_BOT_TOKEN_AUTORIZACIONES en Vercel.
+                Cada persona tiene que vincular su Telegram desde <Link to="/informes" className="text-sky-400 hover:underline">Envío informes y reportes</Link>.</p>
+            )}
           </div>
           {error && <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">{error}</p>}
         </div>
