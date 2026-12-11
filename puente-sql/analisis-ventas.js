@@ -1371,7 +1371,7 @@ function crear(deps) {
     const artOk = pruebaArt(q)
     const locOk = pruebaLocal(q)
     const buscar = txt(body?.buscar).toUpperCase().slice(0, 60)
-    const top = Math.min(1000, Math.max(20, Number(body?.top) || 100))
+    const top = Math.min(100000, Math.max(20, Number(body?.top) || 100)) // «Todos» manda 100000
     // selección de las tarjetas: [dim, Set(cods)] (valores de hasta 60 caracteres; '' = «sin dato»)
     const sel = [...DIMS_SV, 'art']
       .map((d) => [d, Array.isArray(body?.sel?.[d]) ? new Set(body.sel[d].map((v) => txt(v)).filter((v) => v.length <= 60).slice(0, 200)) : null])

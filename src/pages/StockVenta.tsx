@@ -682,7 +682,7 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
                         className="h-8 w-56 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink" />
                       Mostrar
                       <select value={top} onChange={(e) => setTop(Number(e.target.value))} className="h-8 rounded-lg border border-line bg-surface2 px-2 text-xs text-ink">
-                        <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option><option value={1000}>1000</option>
+                        <option value={50}>50</option><option value={100}>100</option><option value={300}>300</option><option value={1000}>1000</option><option value={100000}>Todos</option>
                       </select>
                       <ControlOrden valor={ordenArt} onCambio={setOrdenArt} base="Más vendidos" />
                       <BotonExcel onClick={() => excelVisual('Articulos', ordenar(listo.arts, ordenArt).flatMap((a) => [
@@ -695,9 +695,9 @@ export default function StockVenta({ embebido = false }: { embebido?: boolean } 
                       ]))} />
                     </div>
                   </div>
-                  <div className="overflow-x-auto">
+                  <div className="max-h-[70vh] overflow-auto">
                     <table className="w-full min-w-[820px] text-[12.5px] tabular-nums [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
-                      <thead className="text-[10px] uppercase tracking-wider text-sub">
+                      <thead className="sticky top-0 z-10 bg-surface text-[10px] uppercase tracking-wider text-sub">
                         <tr className="border-b border-line">
                           <th className="px-2 py-1.5 text-left">Artículo</th>
                           <th className="px-2 py-1.5 text-right">Stock</th>
